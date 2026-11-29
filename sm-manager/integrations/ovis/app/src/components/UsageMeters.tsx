@@ -19,7 +19,7 @@ function level(window: UsageWindow | null): string {
   return window !== null && window.used_percent >= HIGH_PERCENT ? " is-high" : "";
 }
 
-function problemText(t: Translate, usage: ProviderUsage, offered: boolean): string | null {
+export function problemText(t: Translate, usage: ProviderUsage, offered: boolean): string | null {
   const name = PROVIDER_NAME[usage.id];
   if (usage.recorded && (usage.problem === "failed" || usage.problem === "rate_limited")) return null;
   return usage.problem === "expired" ? offered ? t("Sign-in expired.") : t("Sign-in expired. Open {name} to renew it.", { name })
@@ -65,6 +65,41 @@ function CreditsRow({ credits, count }: { credits: UsageCredits; count: UsageCou
   );
 }
 
+/**
+ * One account's limits as rows: each window with its meter and when it starts over, usage beyond the
+ * plan, and limit resets left to use. Shared by the popover and S.T.'s new-conversation page.
+ */
+export function UsageRows({ usage, now, count }: { usage: ProviderUsage; now: number; count: UsageCount }) {
+  const t = useT();
+  return <>
+    {usage.windows.map((window, index) => {
+      const reset = formatResetIn(window.resets_at, now);
+      const value = meterPercent(window, count);
+      return (
+        <div key={index} className={`usage-row${level(window)}`}>
+          <span className="usage-row-label">{windowLabel(window)}</span>
+          {reset && <span className="usage-row-reset">{t("Resets in {time}", { time: reset })}</span>}
+          <span className="usage-row-value">{meterText(window, count)}</span>
+          <span className="usage-bar" role="meter" aria-label={windowLabel(window)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={meterText(window, count)}>
+            <span style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
+          </span>
+        </div>
+      );
+    })}
+    {usage.credits && <CreditsRow credits={usage.credits} count={count} />}
+    {usage.resets && (() => {
+      const expires = formatResetIn(usage.resets.expires_at, now);
+      return (
+        <div className="usage-row">
+          <span className="usage-row-label">{t("Limit resets")}</span>
+          {expires && <span className="usage-row-reset">{t("Expires in {time}", { time: expires })}</span>}
+          <span className="usage-row-value">{t("{n} left", { n: usage.resets.available })}</span>
+        </div>
+      );
+    })()}
+  </>;
+}
+
 function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usage: ProviderUsage; now: number; count: UsageCount; onLocalLogin: ((paneId: string) => void) | undefined; onFollow: (request: Extract<UsageLoginRequest, { provider: "claude" | "codex" }>) => void; watching: boolean }) {
   const t = useT();
   const statusline = useStatuslineSwitch(false);
@@ -90,31 +125,7 @@ function Provider({ usage, now, count, onLocalLogin, onFollow, watching }: { usa
       {statusline.error && <p className="usage-note is-problem" role="alert">{statusline.error}</p>}
       {/* turned on here, the numbers come once Claude next draws its line: say so instead of leaving "expired" alone */}
       {statusline.state?.installed && usage.problem === "expired" && <p className="usage-note" role="status">{t("On. Claude's limits show once Claude Code next draws its status line.")}</p>}
-      {usage.windows.map((window, index) => {
-        const reset = formatResetIn(window.resets_at, now);
-        const value = meterPercent(window, count);
-        return (
-          <div key={index} className={`usage-row${level(window)}`}>
-            <span className="usage-row-label">{windowLabel(window)}</span>
-            {reset && <span className="usage-row-reset">{t("Resets in {time}", { time: reset })}</span>}
-            <span className="usage-row-value">{meterText(window, count)}</span>
-            <span className="usage-bar" role="meter" aria-label={windowLabel(window)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={meterText(window, count)}>
-              <span style={{ width: value > 0 ? `max(4px, ${value}%)` : 0 }} />
-            </span>
-          </div>
-        );
-      })}
-      {usage.credits && <CreditsRow credits={usage.credits} count={count} />}
-      {usage.resets && (() => {
-        const expires = formatResetIn(usage.resets.expires_at, now);
-        return (
-          <div className="usage-row">
-            <span className="usage-row-label">{t("Limit resets")}</span>
-            {expires && <span className="usage-row-reset">{t("Expires in {time}", { time: expires })}</span>}
-            <span className="usage-row-value">{t("{n} left", { n: usage.resets.available })}</span>
-          </div>
-        );
-      })()}
+      <UsageRows usage={usage} now={now} count={count} />
       {usage.windows.length === 0 && !usage.credits && !usage.resets && !problem && <p className="usage-note">{t("No limits reported")}</p>}
     </section>
   );

@@ -1,15 +1,29 @@
 import type { MedoProviderOption } from '../../shared/medo.ts';
-import type { UsageReport } from '../../shared/usage.ts';
+import type { ProviderUsage, UsageReport } from '../../shared/usage.ts';
+import { isHubAccount } from './usage.ts';
 
-/** Only the account the selected CLI actually uses supplies its badge. */
-export function weeklyRemaining(provider: MedoProviderOption | undefined, report: UsageReport | null): { percent: number | null; label?: string; needsCliRefresh?: boolean; note: string } {
-  if (!report) return { percent: null, label: 'Usage unavailable', note: 'Loading weekly usage…' };
-  const account = provider?.usageKey ? report.providers.find((item) => item.id === provider.id && item.key === provider.usageKey) : undefined;
-  if (!account) return { percent: null, label: 'Usage unavailable', note: 'Weekly usage unavailable' };
-  if (account.problem || account.recorded?.stale) return { percent: null, needsCliRefresh: account.problem === 'expired', label: account.problem === 'expired' ? 'Usage needs refresh' : account.problem === 'rate_limited' ? 'Usage temporarily limited' : 'Usage unavailable', note: account.problem === 'expired' ? 'Open the CLI to refresh its usage access, then refresh usage here. Your stored login may still be valid.' : 'Weekly usage unavailable' };
-  const week = account.windows.find((window) => window.kind === 'week' && window.scope === null);
-  if (!week || !Number.isFinite(week.used_percent)) return { percent: null, label: 'Usage unavailable', note: 'Weekly usage unavailable' };
-  if (week.resets_at && report.server_time && Date.parse(week.resets_at) <= Date.parse(report.server_time)) return { percent: null, label: 'Usage needs refresh', note: 'Waiting for updated weekly usage' };
-  const percent = Math.round(Math.max(0, Math.min(100, 100 - week.used_percent)));
-  return { percent, note: `${percent}% of weekly usage remaining` };
+/** The usage service's name for each CLI's subscription. */
+const USAGE_ID = { codex: 'codex', claude: 'claude', agy: 'antigravity' } as const;
+
+/**
+ * The usage account of the sign-in the selected CLI launches with; never another account of the same provider.
+ * Antigravity keeps one sign-in on this PC (its token file or keyring item), so its only listed account is it.
+ */
+export function launchAccount(provider: MedoProviderOption | undefined, report: UsageReport | null): ProviderUsage | undefined {
+  if (!provider || !report) return undefined;
+  const id = USAGE_ID[provider.id];
+  if (provider.usageKey) return report.providers.find((item) => item.id === id && item.key === provider.usageKey);
+  if (provider.id !== 'agy') return undefined;
+  const accounts = report.providers.filter((item) => item.id === id && !isHubAccount(item));
+  return accounts.length === 1 ? accounts[0] : undefined;
+}
+
+/**
+ * An expired usage token is not an expired login: the CLI renews the token the next time it runs,
+ * so the note says how to refresh it and never that the sign-in is gone. null for any other state.
+ */
+export function expiredUsageNote(label: string, account: ProviderUsage | undefined): string | null {
+  return account?.problem === 'expired'
+    ? `${label}’s usage access needs refreshing. Open ${label}, then refresh usage here; your stored login may still be valid.`
+    : null;
 }

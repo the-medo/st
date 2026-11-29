@@ -138,6 +138,28 @@ export async function savePaneImage(options: {
   dataBase64: string;
   name?: string;
 }): Promise<string> {
+  return saveAttachment(options, async () => (await paneGet(options.paneId)).cwd);
+}
+
+/**
+ * The same file, stored for a conversation that has not started yet (S.T.'s new-conversation
+ * page): `cwd` is the existing folder it will start in, so the attachment lands where the pane's
+ * would. The bytes are checked before anything is written, as for a pane.
+ */
+export async function saveFolderAttachment(options: {
+  cwd: string;
+  contentType: string;
+  dataBase64: string;
+  name?: string;
+}): Promise<string> {
+  return saveAttachment(options, async () => options.cwd);
+}
+
+async function saveAttachment(options: {
+  contentType: string;
+  dataBase64: string;
+  name?: string;
+}, folder: () => Promise<string | null | undefined>): Promise<string> {
   const rasterClaim = EXTENSIONS[options.contentType] !== undefined;
   const named = rasterClaim ? null : storedName(options.name);
   // cheap pre-check: reject the ENCODED length before allocating the decode buffer,
@@ -154,9 +176,7 @@ export async function savePaneImage(options: {
     throw new PasteImageError("invalid_image", "file does not contain a supported raster image", 400);
   }
 
-  const pane = await paneGet(options.paneId);
-
-  const directory = preparePasteDirectory(pane.cwd);
+  const directory = preparePasteDirectory(await folder());
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   const unique = `${stamp}-${crypto.randomUUID().slice(0, 8)}`;
   const name = named === null ? `paste-${unique}.${imageExtension}` : `${named.base}-${unique}.${named.extension}`;

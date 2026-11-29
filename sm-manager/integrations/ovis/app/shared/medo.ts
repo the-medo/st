@@ -2,7 +2,7 @@
 export interface MedoStyle { iconText?: string; titleColor?: string; sectionColor?: string; borderColor?: string; iconColor?: string; image?: string }
 export interface MedoFolder { id: string; name: string; position?: 'start' | 'end' }
 export interface MedoProject { id: string; name: string; path: string; appearance?: MedoStyle; folders: MedoFolder[] }
-export type MedoProvider = 'codex' | 'claude';
+export type MedoProvider = 'codex' | 'claude' | 'agy';
 /** Server-owned state, ordered independently of catalogue response arrival and thread metadata. */
 export interface MedoActivity { revision: number; completionId: string | null; unread: boolean; status: string }
 export interface MedoReadReceipt { threadId: string; activity: MedoActivity }

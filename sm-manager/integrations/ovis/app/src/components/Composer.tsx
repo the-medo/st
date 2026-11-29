@@ -108,6 +108,18 @@ export interface ComposerProps {
   onClaim?: (delta: 1 | -1) => void;
   onAbort: () => void;
   onUploadImage: (file: File) => Promise<string>;
+  /**
+   * S.T.: the box of a conversation that has not started yet (MedoNewConversation). No pane exists:
+   * its slash commands and `@` files come from here, and the pane's chips and model picker stay out.
+   */
+  launch?: ComposerLaunch | null;
+}
+
+export interface ComposerLaunch {
+  commands: readonly SlashCommand[];
+  fetchFiles: (query: string, limit: number) => Promise<string[]>;
+  /** Send takes an empty box too: it starts the conversation without a first message */
+  sendEmpty?: boolean;
 }
 
 const UPLOADS_AT_ONCE = 3;
@@ -210,6 +222,7 @@ export function Composer({
   onClaim,
   onAbort,
   onUploadImage,
+  launch = null,
 }: ComposerProps) {
   const t = useT();
   const activeRef = useRef(active);
@@ -263,7 +276,8 @@ export function Composer({
   const caretRef = useRef(caret);
   /** the restored text the box was filled with: only that fill is ever cleared, never the user's own typing */
   const filledFrom = useRef<string | null>(null);
-  const commands = usePaneCommands(paneId, agent);
+  const paneCommands = usePaneCommands(launch ? null : paneId, agent);
+  const commands = launch?.commands ?? paneCommands;
   const [files, setFiles] = useState<string[]>([]);
   const [filesFailed, setFilesFailed] = useState(false);
   const [announcement, setAnnouncement] = useState<{ id: number; text: string } | null>(null);
@@ -331,7 +345,7 @@ export function Composer({
       return;
     }
     const timer = window.setTimeout(() => {
-      void fetchPaneFiles(paneId, trigger.query, 20)
+      void (launch ? launch.fetchFiles(trigger.query, 20) : fetchPaneFiles(paneId, trigger.query, 20))
         .then((next) => {
           if (request === fileRequest.current) { setFiles(next); setFilesFailed(false); }
         })
@@ -340,7 +354,7 @@ export function Composer({
         });
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [paneId, trigger?.kind, trigger?.query]);
+  }, [paneId, trigger?.kind, trigger?.query, launch?.fetchFiles]);
 
   const searchKey = trigger === null ? null : `${trigger.kind}:${trigger.prefix ?? ""}:${trigger.query}`;
 
@@ -747,7 +761,7 @@ export function Composer({
    * `sendAnyway`: the user saw the box a DraftRefusal showed and sends over it; `now`: Ctrl+Enter; `hold`: Alt+Enter. */
   const send = useCallback((clearDraft?: string, sendAnyway = false, now = false, hold = false): boolean => {
     if (composingRef.current) return false;
-    if (viewOnly || !connected || uploading || roomless || sending || (text.trim().length === 0 && carried.length === 0)) return false;
+    if (viewOnly || !connected || uploading || roomless || sending || (text.trim().length === 0 && carried.length === 0 && launch?.sendEmpty !== true)) return false;
     if (terminalTyped?.name === "resume" && onOpenHistory) { setMenuDismissed(true); onOpenHistory(); return true; }
     // the pick alone, unchanged: its space only closed the menu here, and OpenCode would send `/new ` as a prompt
     const picked = carried.length === 0 && text === barePick.current && /^\/\S+ $/u.test(text);
@@ -814,7 +828,7 @@ export function Composer({
     return underSendLock(draftKey, () => {
       try { return claim(); } finally { release(); }
     });
-  }, [attachments, carried, commentsKey, connected, dictation.forget, draftKey, machineId, onClaim, onOpenHistory, onSend, roomless, sending, t, terminalTyped, text, uploading, viewOnly]);
+  }, [attachments, carried, commentsKey, connected, dictation.forget, draftKey, launch?.sendEmpty, machineId, onClaim, onOpenHistory, onSend, roomless, sending, t, terminalTyped, text, uploading, viewOnly]);
   const sendRef = useRef(send);
   sendRef.current = send;
   const connectedRef = useRef(connected);
@@ -1435,9 +1449,11 @@ export function Composer({
             </button>
           )}
           {dictation.shown && <MicButton dictation={dictation} disabled={viewOnly} />}
-          <BackgroundTasks paneId={paneId} count={backgroundTasks} omo={kind === "omo"} subagents={kind === "claude" || kind === "opencode"} plan={plan} />
-          {agent === "claude" && <Artifacts paneId={paneId} status={agentStatus} />}
-          {agent === "omp" && <OmpBtw paneId={paneId} />}
+          {launch === null && <>
+            <BackgroundTasks paneId={paneId} count={backgroundTasks} omo={kind === "omo"} subagents={kind === "claude" || kind === "opencode"} plan={plan} />
+            {agent === "claude" && <Artifacts paneId={paneId} status={agentStatus} />}
+            {agent === "omp" && <OmpBtw paneId={paneId} />}
+          </>}
         </div>
         {/* between the two control groups of the card's last row. The agent's name, its separator and the
             state word are read, not drawn: the mark and the header name the agent, and Stop, the live row and
@@ -1455,7 +1471,7 @@ export function Composer({
                 (.is-bare): the mark, a level if it has one, and the ring stand in the row as they are */}
             <span className={`composer-pill${metadata?.model ? "" : " is-bare"}`}>
               {agent && <AgentMark agent={agent} size={14} />}
-              {import.meta.env.VITE_MEDO_PROJECTS === "1" && agent === "codex" ? <MedoModelPicker paneId={paneId} metadata={metadata} /> : modelShown && <span className="composer-model-info" aria-label={t("Model and reasoning")}>
+              {import.meta.env.VITE_MEDO_PROJECTS === "1" && agent === "codex" && launch === null ? <MedoModelPicker paneId={paneId} metadata={metadata} /> : modelShown && <span className="composer-model-info" aria-label={t("Model and reasoning")}>
                 {/* a name only for an id modelLabel can name for certain; any other id is drawn as received, in the identifier face */}
                 <span className={`composer-model${model ? model.named ? "" : " is-id" : " is-none"}`} title={metadata?.model ?? t("Model not available")}>{model?.text ?? t("Model —")}</span>
                 {/* behind a name the id as received is still read; a touch cannot reach the title */}
@@ -1509,7 +1525,7 @@ export function Composer({
               aria-label={t("Send message")}
               title={sending ? t("Sending…") : t("Send message")}
               aria-busy={sending || undefined}
-              disabled={viewOnly || !connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0)}
+              disabled={viewOnly || !connected || uploading || roomless !== undefined || sending || (text.trim().length === 0 && carried.length === 0 && launch?.sendEmpty !== true)}
               // focus stays in the text box: leaving it closes the soft keyboard and moves the button
               // out from under the tap before the click lands
               onPointerDown={(event) => event.preventDefault()}

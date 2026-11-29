@@ -22,7 +22,7 @@ type SidebarDrag = { kind: 'folder'; projectId: string; id: string } | { kind: '
 type FolderPosition = NonNullable<MedoFolder['position']>;
 const foldersAt = (project: MedoProject, position: FolderPosition) => project.folders.filter((folder) => (folder.position ?? 'end') === position);
 
-function projectColors(style: MedoStyle): CSSProperties {
+export function projectColors(style: MedoStyle): CSSProperties {
   const tinted = Boolean(style.sectionColor || style.borderColor);
   const base = style.sectionColor || 'var(--bg-panel)';
   const tint = style.borderColor || 'var(--text)';
@@ -304,7 +304,7 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
       return <div key={chat.id} className={`medo-chat${chat.id === selectedThreadId || (!selectedThreadId && chat.paneId && chat.paneId === selectedPaneId) ? ' is-selected' : ''}${unread ? ' is-unread' : ''}${chat.done ? ' is-done' : ''}`}>
       <button className="medo-chat-open" draggable={!organizing && opening !== chat.id} onDragStart={(event) => startDrag(event, { kind: 'chat', projectId: chat.project, id: chat.id, folderId: chat.folder })} onDragEnd={clearDrag} disabled={opening === chat.id} onClick={() => void open(chat)} title={chat.title} aria-label={chat.title || 'Untitled conversation'} aria-description={status} aria-busy={opening === chat.id}>
         <span className={`medo-indicator${needsAttention ? ' needs-attention' : working ? ' is-working' : ''}`} title={status} role="img" aria-label={status}>{needsAttention ? <CircleAlert size={14} /> : working ? <LoaderCircle className="medo-spinner" size={14} strokeWidth={2} /> : <Circle size={7} fill={unread || chat.paneId ? 'currentColor' : 'none'} />}</span>
-        <span className="medo-chat-text"><span className="medo-chat-title">{chat.title || 'Untitled conversation'}<span className="medo-chat-provider" title={chat.provider === 'claude' ? 'Claude' : 'Codex'}><AgentMark agent={chat.provider ?? 'codex'} size={13} /></span></span>{needsAttention && <span className="medo-chat-attention">Needs attention</span>}</span>
+        <span className="medo-chat-text"><span className="medo-chat-title">{chat.title || 'Untitled conversation'}<span className="medo-chat-provider" title={chat.provider === 'claude' ? 'Claude' : chat.provider === 'agy' ? 'Antigravity' : 'Codex'}><AgentMark agent={chat.provider ?? 'codex'} size={13} /></span></span>{needsAttention && <span className="medo-chat-attention">Needs attention</span>}</span>
       </button><button className="medo-row-action medo-done-action" disabled={savingDone.has(chat.id)} aria-label={`${chat.done ? 'Mark as active' : 'Mark as done'}: ${chat.title}`} title={chat.done ? 'Mark as active' : 'Mark as done'} aria-pressed={Boolean(chat.done)} onClick={() => void markDone(chat)}>{savingDone.has(chat.id) ? <LoaderCircle className="medo-spinner" size={15} /> : <Check size={15} />}</button><button className="medo-row-action" aria-label={`Actions for ${chat.title}`} aria-haspopup="menu" aria-expanded={chatMenu?.chat.id === chat.id} onClick={(event) => setChatMenu(chatMenu?.chat.id === chat.id ? null : { chat, anchor: event.currentTarget })}><Ellipsis size={15} /></button>
     </div>;
     };
@@ -424,7 +424,7 @@ function ProjectEditor({ project, onClose, onSave, onFolder }: { project: MedoPr
     <form className="medo-folder-edit" onSubmit={(event) => { event.preventDefault(); void onFolder({ operation: 'create', name }).then((ok) => { if (ok) setName(''); }); }}><input aria-label="New folder name" placeholder="New folder" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} /><button className="btn" disabled={!name.trim()}><Plus size={16} />Add</button></form><p className="medo-muted">Folders and appearance sync across your PCs. Removing a folder keeps its conversations.</p></MedoDialog>;
 }
 
-function ProjectIcon({ style }: { style: MedoStyle }) {
+export function ProjectIcon({ style }: { style: MedoStyle }) {
   return <span className="medo-project-icon" aria-hidden="true">{style.image ? <ProjectImage name={style.image} /> : style.iconText || <Folder size={16} />}</span>;
 }
 function ProjectImage({name}:{name:string}) { const url=useResourceUrl(`/api/medo/icon?name=${encodeURIComponent(name)}`);return url?<img src={url} alt=""/>:null; }

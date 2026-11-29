@@ -1,5 +1,6 @@
 """Private adapter: the existing sidebar store and explicitly owned Ovis terminals."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import fcntl
 import json
@@ -13,7 +14,7 @@ import tempfile
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from integrations.ovis.bridge import server as sidebar, organization, resources, questions, claude_sessions
+from integrations.ovis.bridge import server as sidebar, organization, resources, questions, claude_sessions, agy_sessions
 from integrations.ovis.bridge.chat_service import request, Bridge
 from integrations.ovis.bridge import assistant, activity
 root = sidebar.ROOT
@@ -60,9 +61,29 @@ def claude_model_catalog():
     return claude_configuration()['model-options']['models']
 
 
+AGY_MODEL = re.compile(r'[a-z0-9][a-z0-9._-]{0,119}')
+
+
+def agy_model_catalog():
+    """`agy models` lists one `id<TAB>label` per line; each id already names its reasoning level."""
+    reply = subprocess.run([agy_sessions.binary(), 'models'], text=True, capture_output=True, timeout=30, check=True,
+                           stdin=subprocess.DEVNULL, cwd=str(Path.home()))
+    models = []
+    for line in reply.stdout.splitlines():
+        name, _, label = line.partition('\t')
+        if label.strip() and AGY_MODEL.fullmatch(name.strip()):
+            models.append({'id': name.strip(), 'label': label.strip(), 'efforts': [], 'defaultEffort': ''})
+    if not models: raise ValueError('Antigravity returned no model choices.')
+    return models
+
+
 def provider_defaults(provider, cwd, model=''):
-    if provider not in ('codex', 'claude') or not isinstance(model, str) or len(model) > 120:
+    if provider not in ('codex', 'claude', 'agy') or not isinstance(model, str) or len(model) > 120:
         raise ValueError('Choose a provider and model.')
+    if provider == 'agy':
+        launch_choices(provider, model, '')
+        # Antigravity keeps its default model to itself; each listed model names its own reasoning level.
+        return {'model': model or None, 'effort': None, 'efforts': []}
     if provider == 'claude':
         launch_choices(provider, model, '')
         try:
@@ -115,30 +136,46 @@ def claude_model_options(rows):
 
 def provider_options():
     codex = {'id': 'codex', 'label': 'Codex', 'installed': os.access(sidebar.CODEX, os.X_OK), 'models': [], 'error': None}
-    try:
-        codex['models'] = [{'id': m['model'], 'label': m.get('displayName') or m['model'],
-                            'efforts': [e['reasoningEffort'] for e in m['supportedReasoningEfforts']],
-                            'defaultEffort': m['defaultReasoningEffort'], 'isDefault': m.get('isDefault', False)} for m in model_catalog()]
-    except Exception:
-        codex['error'] = 'Model choices are unavailable. You can start with the Codex default.'
     claude = {'id': 'claude', 'label': 'Claude', 'installed': os.access(claude_binary(), os.X_OK), 'error': None,
               'models': [{'id': name, 'label': 'Latest '+name.title(), 'efforts': ['low', 'medium', 'high', 'xhigh', 'max'],
                           'defaultEffort': ''} for name in ('opus', 'sonnet', 'haiku')]}
-    if claude['installed']:
+    agy = {'id': 'agy', 'label': 'Antigravity', 'installed': os.access(agy_sessions.binary(), os.X_OK), 'models': [], 'error': None,
+           'defaultModelLabel': 'Agent default'}
+    # Each CLI answers on its own; one slow catalogue does not hold the others back.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        codex_models = pool.submit(model_catalog)
+        claude_models = pool.submit(claude_model_catalog) if claude['installed'] else None
+        agy_models = pool.submit(agy_model_catalog) if agy['installed'] else None
+    try:
+        codex['models'] = [{'id': m['model'], 'label': m.get('displayName') or m['model'],
+                            'efforts': [e['reasoningEffort'] for e in m['supportedReasoningEfforts']],
+                            'defaultEffort': m['defaultReasoningEffort'], 'isDefault': m.get('isDefault', False)} for m in codex_models.result()]
+    except Exception:
+        codex['error'] = 'Model choices are unavailable. You can start with the Codex default.'
+    if claude_models:
         try:
-            claude['models'], claude['defaultModelLabel'] = claude_model_options(claude_model_catalog())
+            claude['models'], claude['defaultModelLabel'] = claude_model_options(claude_models.result())
         except Exception:
             claude['error'] = 'Could not read Claude’s model list. Choose a latest alias or enter a model ID.'
-    return {'providers': [codex, claude]}
+    if agy_models:
+        try:
+            agy['models'] = agy_models.result()
+        except Exception:
+            agy['error'] = 'Could not read Antigravity’s model list. You can start with its default model.'
+    return {'providers': [codex, claude, agy]}
 
 
 def launch_choices(provider, model, effort, cwd=None):
-    if provider not in ('codex', 'claude'):
-        raise ValueError('Choose Codex or Claude.')
+    if provider not in ('codex', 'claude', 'agy'):
+        raise ValueError('Choose Codex, Claude or Antigravity.')
     if not isinstance(model, str) or not isinstance(effort, str):
         raise ValueError('Choose a model and reasoning level.')
     if model and not re.fullmatch(r'[A-Za-z0-9][\w.:/-]*(?:\[[A-Za-z0-9]+\])?', model):
         raise ValueError('Choose a valid model.')
+    if provider == 'agy':
+        if (model and not AGY_MODEL.fullmatch(model)) or effort:
+            raise ValueError('Choose an Antigravity model; it names its own reasoning level.')
+        return ['--model', model] if model else []
     if provider == 'claude':
         if (model and (len(model) > 120 or not re.fullmatch(r'(?:opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9-]*)(?:\[1m\])?', model))) or effort not in ('', 'low', 'medium', 'high', 'xhigh', 'max'):
             raise ValueError('Choose a Claude model and reasoning level.')
@@ -233,7 +270,8 @@ def launch(project, thread=None, title="New conversation", folder=None, provider
         raise ValueError('This project folder is no longer available.')
     preferences = Path(os.environ.get('OVIS_STATE_DIR', str(Path.home()/'.local/state/medo-ovis')))
     choices = launch_choices(provider, model, effort, project['path']) if thread is None else []
-    permissions = (claude_permission_args(preferences) if provider == 'claude' else codex_permission_args(preferences)) if thread is None else []
+    # Antigravity has no saved preset in Ovis: it starts with its own permission settings.
+    permissions = (claude_permission_args(preferences) if provider == 'claude' else codex_permission_args(preferences) if provider == 'codex' else []) if thread is None else []
     # All web instances using this catalog share launch ownership, even when
     # their device preferences and cookies live in separate OVIS_STATE_DIRs.
     state = sidebar.ROOT
@@ -242,6 +280,8 @@ def launch(project, thread=None, title="New conversation", folder=None, provider
         fcntl.flock(lock, fcntl.LOCK_EX)
         if provider == 'claude':
             return launch_claude(project, thread, title, choices, permissions, folder)
+        if provider == 'agy':
+            return launch_agy(project, thread, title, choices, folder)
         if thread:
             rows = sidebar.read_rows()
             for terminal in sidebar.hc('ls', '--json')['terminals']:
@@ -304,6 +344,35 @@ def launch_claude(project, thread, title, choices, permissions, folder=None):
             organization.place_launched_chat(sidebar.ROOT, project['id'], folder,
                 'ovis-'+key, 'claude:'+session, project['id'])
     return {'address':result['address'], 'reused':False, 'pid':result.get('pid')}
+
+
+def launch_agy(project, thread, title, choices, folder=None):
+    # Called under the shared launch lock. Antigravity names a new conversation on its first
+    # message, so a new terminal is bound later, by the presence lock its process holds.
+    store = agy_sessions.store()
+    binary = agy_sessions.binary()
+    if not os.access(binary, os.X_OK):
+        raise ValueError('Antigravity CLI is not installed on this server.')
+    if thread:
+        for terminal in sidebar.hc('ls', '--json')['terminals']:
+            if terminal.get('state') != 'live': continue
+            detail = sidebar.hc('get', terminal['address'], '--json')
+            if agy_sessions.terminal_conversation(detail, store) == thread:
+                return {'address': terminal['address'], 'reused': True}
+        # A standalone agy may already show this conversation; do not open a second writer.
+        if any(agy_sessions.process_conversation(pid, store) == thread for pid in agy_sessions.running()):
+            raise ValueError('This Antigravity conversation is open in another terminal. Close it before reopening here.')
+    key = uuid.uuid4().hex[:20]
+    labels = ['--label', 'medo.ovis.provider=agy', '--label', 'medo.ovis.starting=1']
+    if thread: labels += ['--label', 'medo.ovis.agy='+thread]
+    elif folder: labels += ['--label', 'medo.ovis.folder='+folder]
+    result = sidebar.hc('run', '--bg', '--keep', '--no-parent', '--json', '--name', 'ovis-'+key,
+        '--cwd', project['path'],
+        '--label', 'herdr.space=medo-ovis-'+project['id'], '--label', 'herdr.tab=medo-ovis-'+key,
+        '--label', 'ovis.tab='+title, '--label', 'ovis.workspace='+project['name'],
+        '--label', 'medo.ovis.project='+project['id'], *labels,
+        '--label', 'where='+project['name'], '--', binary, *(['--conversation', thread] if thread else choices))
+    return {'address': result['address'], 'reused': False, 'pid': result.get('pid')}
 
 
 def launch_folder(terminal, thread, rows):
@@ -398,6 +467,13 @@ def handle(p):
         cwd = str(Path(cwd).expanduser().resolve())
         if not Path(cwd).is_dir(): raise ValueError('Choose an existing folder to see its defaults.')
         return provider_defaults(p.get('provider'), cwd, p.get('model', ''))
+    if op == 'agy-history':
+        conversation = p.get('threadId', '').removeprefix('agy:')
+        entry = agy_sessions.load(sidebar.ROOT).get(conversation)
+        if not entry: raise ValueError('Choose a saved Antigravity conversation.')
+        path = agy_sessions.transcript(conversation, entry)
+        if not path: return None
+        return {'path': str(path), 'root': str(Path(entry['store']) / 'brain')}
     if op == 'claude-history':
         session = p.get('threadId', '').removeprefix('claude:')
         entry = claude_sessions.load(sidebar.ROOT).get(session)
@@ -440,6 +516,11 @@ def handle(p):
             raise ValueError('Use a conversation name between 1 and 140 characters.')
         thread = p.get('threadId')
         if not isinstance(thread, str): raise ValueError('Choose a saved conversation.')
+        if thread.startswith('agy:'):
+            conversation = thread[4:]
+            if conversation not in agy_sessions.load(sidebar.ROOT): raise ValueError('Choose a saved Antigravity conversation.')
+            agy_sessions.update(sidebar.ROOT, conversation, {'renamed': name})
+            return {'ok': True, 'title': name}
         if thread.startswith('claude:'):
             session = thread[7:]
             if session not in claude_sessions.load(sidebar.ROOT): raise ValueError('Choose a saved Claude conversation.')
@@ -467,12 +548,37 @@ def handle(p):
         drafts = []
         claude_live = {}
         claude_saved = claude_sessions.load(sidebar.ROOT)
+        agy_live = {}
+        agy_saved = agy_sessions.load(sidebar.ROOT)
+        agy_store = agy_sessions.store()
         for terminal in sidebar.hc('ls', '--json')['terminals']:
             if terminal.get('state') != 'live' or not (terminal.get('name') or '').startswith('ovis-'): continue
             detail = sidebar.hc('get', terminal['address'], '--json')
             project = detail.get('labels', {}).get('medo.ovis.project')
             if not project: continue
             labels = detail.get('labels', {})
+            if labels.get('medo.ovis.provider') == 'agy':
+                conversation = agy_sessions.terminal_conversation(detail, agy_store)
+                if conversation:
+                    if labels.get('medo.ovis.starting') == '1':
+                        sidebar.hc('label', detail['address'], 'medo.ovis.starting=0')
+                    if conversation not in agy_saved:
+                        cwd = (detail.get('foreground') or {}).get('cwd') or detail.get('cwd')
+                        if cwd:
+                            agy_saved[conversation] = agy_sessions.register(sidebar.ROOT, conversation, {'id': project, 'path': cwd})
+                    if labels.get('medo.ovis.folder'):
+                        # applied once per launch; a later manual move wins
+                        organization.place_launched_chat(sidebar.ROOT, project, labels['medo.ovis.folder'],
+                            terminal['name'], 'agy:'+conversation, project)
+                    agy_live.setdefault(conversation, detail)
+                elif labels.get('medo.ovis.starting') == '1' and labels.get('medo.ovis.agy'):
+                    # A resume still starting holds no lock yet; only its unconsumed start hint names it.
+                    agy_live.setdefault(labels['medo.ovis.agy'], detail)
+                elif (detail.get('foreground') or {}).get('name') in (None, 'agy'):
+                    # No conversation until the first message: a new chat stays reachable as a draft.
+                    drafts.append({'address': detail['address'], 'project': project,
+                                   'folder': labels.get('medo.ovis.folder'), 'title': 'New conversation'})
+                continue
             if labels.get('medo.ovis.provider') == 'claude':
                 session = claude_sessions.terminal_session(detail, claude_sessions.config_dir())
                 if session:
@@ -514,22 +620,33 @@ def handle(p):
         activity.observe(sidebar.ROOT, sidebar.CODEX_HOME, rows, result['chats'])
         result['drafts'] = drafts
         folders = organization.load(sidebar.ROOT)
-        for session, entry in claude_saved.items():
-            chat = claude_sessions.metadata(session, entry)
+        agy_titles = agy_sessions.summaries(agy_store, list(agy_saved))
+        native = [(claude_sessions.metadata(session, entry), claude_live.get(session)) for session, entry in claude_saved.items()]
+        native += [(agy_sessions.metadata(conversation, entry, agy_titles.get(conversation)), agy_live.get(conversation))
+                   for conversation, entry in agy_saved.items()]
+        for chat, terminal in native:
             chat['done'] = folders.get('done', {}).get(chat['id']) is True
             if not any(project['id'] == chat['project'] for project in result['projects']):
                 chat['project'] = 'other'
             group = folders['projects'].get(chat['project'], {})
             folder = group.get('chats', {}).get(chat['id'])
             chat['folder'] = folder if any(f['id'] == folder for f in group.get('folders', [])) else None
-            terminal = claude_live.get(session)
             if terminal:
                 chat.update(paneId=terminal['address'], status=(terminal.get('status') or {}).get('state', 'idle'))
             result['chats'].append(chat)
-        if claude_saved and any(c.get('project') == 'other' for c in result['chats']) and not any(x['id'] == 'other' for x in result['projects']):
+        if (claude_saved or agy_saved) and any(c.get('project') == 'other' for c in result['chats']) and not any(x['id'] == 'other' for x in result['projects']):
             result['projects'].append({'id': 'other', 'name': 'Other conversations', 'path': '', 'folders': []})
         return result
     if op == 'open':
+        if str(p.get('threadId', '')).startswith('agy:'):
+            conversation = p['threadId'][4:]
+            entry = agy_sessions.load(sidebar.ROOT).get(conversation)
+            if not entry: raise ValueError('Choose a saved Antigravity conversation.')
+            if entry['store'] != str(agy_sessions.store()):
+                raise ValueError('This conversation belongs to a different Antigravity configuration.')
+            project = next((x for x in sidebar.config()['projects'] if x['id'] == entry['project']), {'id': entry['project'], 'name': 'Other conversations'})
+            title = agy_sessions.metadata(conversation, entry, agy_sessions.summaries(agy_sessions.store(), [conversation]).get(conversation))['title']
+            return launch({**project, 'path': entry['cwd']}, conversation, title, provider='agy')
         if str(p.get('threadId', '')).startswith('claude:'):
             session = p['threadId'][7:]
             entry = claude_sessions.load(sidebar.ROOT).get(session)
@@ -560,7 +677,8 @@ def handle(p):
         cfg = sidebar.config()
         return organization.update(root, [x['id'] for x in cfg['projects']] + ['other'],
             {**{x['id']: sidebar.project_for(x, cfg) for x in sidebar.read_rows()},
-             **{'claude:'+key: entry['project'] for key, entry in claude_sessions.load(sidebar.ROOT).items()}}, p['change'])
+             **{'claude:'+key: entry['project'] for key, entry in claude_sessions.load(sidebar.ROOT).items()},
+             **{'agy:'+key: entry['project'] for key, entry in agy_sessions.load(sidebar.ROOT).items()}}, p['change'])
     if op == 'style': return sidebar.save_style(p['projectId'], p['style'])
     if op == 'icon-put': return sidebar.put_icon(p['base64'])
     if op == 'icon-get': return sidebar.get_icon(p['name'])

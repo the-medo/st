@@ -312,7 +312,18 @@ async function claudeFound(ctx: UsageContext, home: ClaudeHome): Promise<Found[]
 function claudeSignIn(source: string | null): SignIn | null {
   const oauth = record(record(parseJson(source))["claudeAiOauth"]);
   const token = text(oauth["accessToken"]);
-  return token ? { token, expiresAt: number(oauth["expiresAt"]), plan: text(oauth["subscriptionType"]) } : null;
+  return token ? { token, expiresAt: number(oauth["expiresAt"]), plan: claudePlan(oauth) } : null;
+}
+
+/**
+ * The subscription with the usage multiple its rate-limit tier names (`default_claude_max_5x`), as
+ * Anthropic names its Max plans: "max 20x", or "team 5x" for a Team seat given those limits. The
+ * price is in neither field, so none is guessed.
+ */
+function claudePlan(oauth: Record<string, unknown>): string | null {
+  const plan = text(oauth["subscriptionType"]);
+  const multiple = /_(\d{1,3}x)$/.exec(text(oauth["rateLimitTier"]) ?? "")?.[1];
+  return plan && multiple ? `${plan} ${multiple}` : plan;
 }
 
 /** `seconds`: the window's length, which Claude names in the key (`five_hour`, `seven_day`) */

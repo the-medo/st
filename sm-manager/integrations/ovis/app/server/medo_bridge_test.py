@@ -381,8 +381,14 @@ class ClaudeModelTests(unittest.TestCase):
 
     def test_unavailable_native_inventory_has_an_honest_alias_fallback(self):
         with patch.object(bridge, 'model_catalog', return_value=[]), patch.object(bridge.os, 'access', return_value=True), \
-             patch.object(bridge, 'claude_model_catalog', side_effect=RuntimeError('unavailable')):
-            claude = bridge.provider_options()['providers'][1]
+             patch.object(bridge, 'claude_model_catalog', side_effect=RuntimeError('unavailable')), \
+             patch.object(bridge, 'agy_model_catalog', side_effect=RuntimeError('unavailable')) as agy:
+            providers = bridge.provider_options()['providers']
+        claude = providers[1]
+        # Antigravity's own failure is reported on its own card, not Claude's.
+        agy.assert_called_once()
+        self.assertEqual([p['id'] for p in providers], ['codex', 'claude', 'agy'])
+        self.assertIn('Could not read Antigravity', providers[2]['error'])
         self.assertTrue(claude['installed'])
         self.assertIn('Could not read', claude['error'])
         self.assertEqual(claude['models'][0]['label'], 'Latest Opus')
@@ -581,6 +587,177 @@ class ClaudeProviderTests(unittest.TestCase):
         outside.write_text('private')
         path.symlink_to(outside)
         self.assertIsNone(bridge.claude_sessions.transcript(self.session, entry))
+
+
+class AgyProviderTests(unittest.TestCase):
+    conversation = '00000000-0000-4000-8000-0000000000a9'
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.store = self.root / 'agy'
+        (self.store / 'presence').mkdir(parents=True)
+        self.project = {'id': 'fixture', 'name': 'Fixture', 'path': str(self.root / 'project')}
+        Path(self.project['path']).mkdir()
+        for change in [patch.object(bridge.sidebar, 'ROOT', self.root / 'sidebar'),
+                       patch.dict(os.environ, {'OVIS_STATE_DIR': str(self.root / 'state'), 'ANTIGRAVITY_APP_DATA_DIR': str(self.store), 'ST_OVIS_AGY_BIN': '/fixture/agy'}),
+                       patch.object(bridge.os, 'access', return_value=True)]:
+            change.start(); self.addCleanup(change.stop)
+
+    def fake_process(self, pid, held, name='agy', birth='456'):
+        proc = self.root / 'proc'
+        (proc / str(pid) / 'fd').mkdir(parents=True, exist_ok=True)
+        (proc / str(pid) / 'stat').write_text(f'{pid} ({name}) ' + ' '.join(['S'] + ['0']*18 + [birth]))
+        (proc / str(pid) / 'comm').write_text(name + '\n')
+        for index, target in enumerate(held):
+            (proc / str(pid) / 'fd' / str(index + 3)).symlink_to(target)
+        return proc
+
+    def test_new_agy_conversation_uses_its_own_flags_and_no_borrowed_permissions(self):
+        state = self.root / 'state'
+        state.mkdir()
+        (state / 'preferences.json').write_text(json.dumps({'settings': {'claudeLaunchMode': 'plan', 'codexLaunchMode': 'fullAccess'}}))
+        with patch.object(bridge.sidebar, 'hc', return_value={'address': 't1', 'pid': 7}) as hc, patch.object(bridge, 'Bridge') as codex:
+            result = bridge.launch(self.project, provider='agy', model='gemini-4-hydrogen-high', folder='ideas')
+        args = hc.call_args.args
+        self.assertEqual(args[args.index('--') + 1:], ('/fixture/agy', '--model', 'gemini-4-hydrogen-high'))
+        for label in ['medo.ovis.provider=agy', 'medo.ovis.starting=1', 'medo.ovis.folder=ideas', 'medo.ovis.project=fixture']:
+            self.assertIn(label, args)
+        self.assertNotIn('--permission-mode', args)
+        self.assertNotIn('--sandbox', args)
+        self.assertEqual(result, {'address': 't1', 'reused': False, 'pid': 7})
+        # Antigravity names the conversation on its first message: nothing is indexed before it.
+        self.assertEqual(bridge.agy_sessions.load(bridge.sidebar.ROOT), {})
+        codex.assert_not_called()
+
+    def test_invalid_agy_choices_never_launch(self):
+        with patch.object(bridge.sidebar, 'hc') as hc:
+            for model, effort in [('--help', ''), ('Gemini Pro', ''), ('gemini-4-hydrogen-high', 'high')]:
+                with self.subTest(model=model, effort=effort), self.assertRaises(ValueError):
+                    bridge.launch(self.project, provider='agy', model=model, effort=effort)
+            hc.assert_not_called()
+
+    def test_models_come_from_the_cli_and_defaults_name_no_guessed_model(self):
+        listing = 'Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\nclaude-opus-4-6-thinking\tClaude Opus 4.6 (Thinking)\n'
+        with patch.object(bridge.subprocess, 'run', return_value=Mock(stdout=listing)) as run:
+            models = bridge.agy_model_catalog()
+        self.assertEqual(run.call_args.args[0], ['/fixture/agy', 'models'])
+        self.assertEqual([m['id'] for m in models], ['gemini-4-hydrogen-high', 'claude-opus-4-6-thinking'])
+        self.assertEqual(models[0]['label'], 'Gemini 4 Hydrogen (High)')
+        self.assertEqual(models[0]['efforts'], [])
+        self.assertEqual(bridge.provider_defaults('agy', self.project['path']), {'model': None, 'effort': None, 'efforts': []})
+
+    def test_presence_lock_binds_only_a_live_agy_process_to_one_conversation(self):
+        lock = self.store / 'presence' / (self.conversation + '.lock')
+        lock.write_text('')
+        proc = self.fake_process(123, [lock])
+        self.assertEqual(bridge.agy_sessions.process_conversation(123, self.store, proc), self.conversation)
+        other = self.store / 'presence' / '00000000-0000-4000-8000-0000000000b1.lock'
+        other.write_text('')
+        for pid, held, name in [(124, [lock, other], 'agy'), (125, [lock], 'bash'), (126, [self.root / 'elsewhere' / 'presence' / lock.name], 'agy'), (127, [], 'agy')]:
+            with self.subTest(pid=pid):
+                proc = self.fake_process(pid, held, name)
+                self.assertIsNone(bridge.agy_sessions.process_conversation(pid, self.store, proc))
+        self.assertIsNone(bridge.agy_sessions.process_conversation(True, self.store, proc))
+
+    def index(self, terminals, details):
+        with patch.object(bridge.sidebar, 'read_rows', return_value=[]), \
+             patch.object(bridge.sidebar, 'catalog', side_effect=lambda **_: {'projects': [{**self.project, 'folders': [{'id': 'ideas', 'name': 'Ideas'}]}], 'chats': []}), \
+             patch.object(bridge.sidebar, 'config', return_value={'projects': [self.project]}), \
+             patch.object(bridge.sidebar, 'hc', side_effect=lambda *args: {'terminals': terminals} if args[0] == 'ls' else details.get(args[1], {})) as hc:
+            return bridge.handle({'operation': 'index'}), hc
+
+    def test_a_new_agy_terminal_is_a_draft_until_its_first_message_names_the_conversation(self):
+        root = bridge.sidebar.ROOT
+        root.mkdir()
+        (root / 'organization.json').write_text(json.dumps({'revision': 0, 'projects': {'fixture': {'folders': [{'id': 'ideas', 'name': 'Ideas'}], 'chats': {}}}}))
+        terminal = {'address': 't1', 'name': 'ovis-key', 'state': 'live'}
+        detail = {'address': 't1', 'name': 'ovis-key', 'cwd': self.project['path'], 'pid': 50, 'foreground': {'name': 'agy', 'pid': 51, 'cwd': self.project['path']},
+                  'labels': {'medo.ovis.project': 'fixture', 'medo.ovis.provider': 'agy', 'medo.ovis.starting': '1', 'medo.ovis.folder': 'ideas'}}
+        with patch.object(bridge.agy_sessions, 'terminal_conversation', return_value=None):
+            catalog, _ = self.index([terminal], {'t1': detail})
+        self.assertEqual(catalog['drafts'], [{'address': 't1', 'project': 'fixture', 'folder': 'ideas', 'title': 'New conversation'}])
+        self.assertEqual(catalog['chats'], [])
+        with patch.object(bridge.agy_sessions, 'terminal_conversation', return_value=self.conversation):
+            catalog, hc = self.index([terminal], {'t1': detail})
+        self.assertEqual(catalog['drafts'], [])
+        chat = catalog['chats'][0]
+        self.assertEqual((chat['id'], chat['provider'], chat['paneId'], chat['folder']), ('agy:'+self.conversation, 'agy', 't1', 'ideas'))
+        self.assertIn(('label', 't1', 'medo.ovis.starting=0'), [call.args for call in hc.call_args_list])
+        self.assertEqual(bridge.agy_sessions.load(root)[self.conversation]['cwd'], self.project['path'])
+        # The launch folder applies once; a later manual unfile wins over the label.
+        bridge.organization.update(root, ['fixture'], {'agy:'+self.conversation: 'fixture'}, {
+            'operation': 'move', 'projectId': 'fixture', 'threadId': 'agy:'+self.conversation, 'folderId': None})
+        with patch.object(bridge.agy_sessions, 'terminal_conversation', return_value=self.conversation):
+            catalog, _ = self.index([terminal], {'t1': detail})
+        self.assertIsNone(catalog['chats'][0]['folder'])
+
+    def test_saved_agy_history_keeps_identity_title_and_resumes_in_its_own_folder(self):
+        entry = bridge.agy_sessions.register(bridge.sidebar.ROOT, self.conversation, self.project)
+        path = self.store / 'brain' / self.conversation / '.system_generated' / 'logs' / 'transcript_full.jsonl'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({'type': 'USER_INPUT', 'content': 'Plan the garden release'}) + '\n')
+        catalog, _ = self.index([], {})
+        chat = catalog['chats'][0]
+        self.assertEqual((chat['id'], chat['title']), ('agy:'+self.conversation, 'Plan the garden release'))
+        self.assertNotIn('paneId', chat)
+        with patch.object(bridge, 'Bridge') as codex:
+            bridge.handle({'operation': 'rename', 'threadId': 'agy:'+self.conversation, 'name': 'Garden release'})
+            codex.assert_not_called()
+        self.assertEqual(bridge.agy_sessions.metadata(self.conversation, bridge.agy_sessions.load(bridge.sidebar.ROOT)[self.conversation])['title'], 'Garden release')
+        history = bridge.handle({'operation': 'agy-history', 'threadId': 'agy:'+self.conversation})
+        self.assertEqual(history, {'path': str(path.resolve()), 'root': str(self.store / 'brain')})
+        with patch.object(bridge.sidebar, 'config', return_value={'projects': [self.project]}), \
+             patch.object(bridge.agy_sessions, 'running', return_value=[]), \
+             patch.object(bridge.sidebar, 'hc', side_effect=lambda *args: {'terminals': []} if args[0] == 'ls' else {'address': 't2'}) as hc:
+            bridge.handle({'operation': 'open', 'threadId': 'agy:'+self.conversation})
+        run = next(call.args for call in hc.call_args_list if call.args[0] == 'run')
+        self.assertEqual(run[run.index('--') + 1:], ('/fixture/agy', '--conversation', self.conversation))
+        self.assertEqual(run[run.index('--cwd') + 1], entry['cwd'])
+        self.assertIn('medo.ovis.agy='+self.conversation, run)
+
+    def test_resume_reuses_the_terminal_holding_the_conversation_and_refuses_a_second_writer(self):
+        bridge.agy_sessions.register(bridge.sidebar.ROOT, self.conversation, self.project)
+        terminal = {'address': 't1', 'state': 'live'}
+        with patch.object(bridge.sidebar, 'hc', side_effect=lambda *args: {'terminals': [terminal]} if args[0] == 'ls' else terminal) as hc, \
+             patch.object(bridge.agy_sessions, 'terminal_conversation', return_value=self.conversation):
+            self.assertEqual(bridge.launch(self.project, self.conversation, provider='agy'), {'address': 't1', 'reused': True})
+        self.assertFalse(any(call.args[0] == 'run' for call in hc.call_args_list))
+        with patch.object(bridge.sidebar, 'hc', side_effect=lambda *args: {'terminals': []}) as hc, \
+             patch.object(bridge.agy_sessions, 'running', return_value=[99]), \
+             patch.object(bridge.agy_sessions, 'process_conversation', return_value=self.conversation), self.assertRaises(ValueError):
+            bridge.launch(self.project, self.conversation, provider='agy')
+        self.assertFalse(any(call.args[0] == 'run' for call in hc.call_args_list))
+
+    def test_new_conversation_title_and_time_ignore_appended_metadata_and_zero_time(self):
+        import sqlite3
+        entry = bridge.agy_sessions.register(bridge.sidebar.ROOT, self.conversation, self.project)
+        path = self.store / 'brain' / self.conversation / '.system_generated' / 'logs' / 'transcript_full.jsonl'
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({'type': 'USER_INPUT', 'content': '<USER_REQUEST>\nReply with READY.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>The current local time is: 2026-11-28T01:45:22+01:00.</ADDITIONAL_METADATA>'}) + '\n')
+        db = sqlite3.connect(self.store / 'conversation_summaries.db')
+        db.execute('CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, last_modified_time TEXT)')
+        db.execute('INSERT INTO conversation_summaries VALUES (?, ?, ?)', (self.conversation, '', '0001-01-01T00:00:00Z'))
+        db.commit(); db.close()
+        summary = bridge.agy_sessions.summaries(self.store, [self.conversation, '../not-an-id'])
+        chat = bridge.agy_sessions.metadata(self.conversation, entry, summary[self.conversation])
+        self.assertEqual(chat['title'], 'Reply with READY.')
+        self.assertEqual(chat['updated'], path.stat().st_mtime_ns // 1_000_000)
+        db = sqlite3.connect(self.store / 'conversation_summaries.db')
+        db.execute('UPDATE conversation_summaries SET title = ?, last_modified_time = ?', ('Ready check', '2026-11-28T00:45:30Z'))
+        db.commit(); db.close()
+        chat = bridge.agy_sessions.metadata(self.conversation, entry, bridge.agy_sessions.summaries(self.store, [self.conversation])[self.conversation])
+        self.assertEqual((chat['title'], chat['updated']), ('Ready check', 1795826730000))
+
+    def test_outside_transcript_symlink_is_not_read(self):
+        entry = bridge.agy_sessions.register(bridge.sidebar.ROOT, self.conversation, self.project)
+        path = self.store / 'brain' / self.conversation / '.system_generated' / 'logs' / 'transcript_full.jsonl'
+        path.parent.mkdir(parents=True)
+        outside = self.root / 'outside.jsonl'
+        outside.write_text('private')
+        path.symlink_to(outside)
+        self.assertIsNone(bridge.agy_sessions.transcript(self.conversation, entry))
 
 
 if __name__=='__main__':unittest.main()

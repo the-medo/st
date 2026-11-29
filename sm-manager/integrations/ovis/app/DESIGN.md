@@ -6768,3 +6768,58 @@ Loading the catalogue never replaces these with explicit model/effort flags.
 Selecting a different model leaves reasoning on its resolved Default. Choices
 are kept while switching providers within the composer, but a new composer
 starts fresh; recent conversation history is not a source of defaults.
+
+## S.T. new-conversation message box and project title
+
+The New conversation page writes its first message in the same `Composer` a conversation uses, docked
+at the bottom of the page as it is there. The Codex and Claude apps and T3 Code also write a new thread's
+first message in the box that sends its later ones, so pasting or dropping images, attaching files,
+dictation, `/` commands and the draft behave the same before and after the conversation exists. The
+page has no pane yet: the box takes the selected CLI's commands and skills for the destination folder
+(`/api/agent/commands`), suggests `@` files from that folder (`/api/medo/files`) and stores attachments
+in the folder's `.ovis/` directory (`/api/medo/attachment`), where the pane's own attachments would go.
+Both routes accept only an existing folder and the owner's full access. Pane chips (background tasks,
+artifacts, the model picker) stay out; the page's own model and reasoning selectors remain. Sending
+starts the conversation with that message through the existing page-bound first-message queue. A
+failed start keeps the draft and names the reason above the box; an unsent draft is kept for the next
+new page. Send also takes an empty box (`ComposerLaunch.sendEmpty`): it starts the conversation with
+no first message, so the page needs no second start button.
+
+The project is chosen in the title, “New conversation in [project]”, as a select-only combobox
+(WAI-ARIA practices) drawn with the project's icon or image and its title, section and border colors,
+the same appearance as the sidebar and S.T.'s Artifacts project filter. **Other folder…** reveals the
+folder field. Unselected agent cards carry no “Choose agent” label; the selected card still says so.
+
+Agents are listed one under another. Each row is the choice (logo, name, Selected) beside that agent's
+own account (the sign-in it launches with): its plan, account, every limit window the usage service
+reports with a meter and reset time, usage credits and limit resets left with their soonest expiry.
+Every agent's limits stay in view, so the choice is made against them. The rows are the usage
+popover's own (`UsageRows`); a wide row puts each limit on one line with fixed columns, so all meters
+align, and a narrow one keeps the popover's stacked rows. Resets are only listed: Ovis has no request
+that spends one. Missing or failed readings say so instead of showing a meter. One **Refresh usage**,
+beside the title, serves every agent; the agent rows follow the title without a heading of their own.
+
+The selected agent's model and reasoning selectors sit right above the message box, as a
+conversation's own model picker sits with its composer, in the page's wide labelled field style. The page has no Back button: nothing lies
+behind it, and the sidebar (a drawer on a phone) opens any conversation.
+
+Claude's plan adds the usage multiple its sign-in's rate-limit tier names (`default_claude_max_5x`
+reads "Team 5x"). Neither provider states a price: Codex reports only `pro` (its usage, token and
+account records), so no price or Pro tier is guessed.
+
+## S.T. Antigravity conversations
+
+Antigravity CLI (`agy`) is the third agent on the New conversation page. Its models come from
+`agy models`; each ID names its own reasoning level, so Reasoning reads "Set by the model" and no
+`--effort` is passed. It launches through Herdr like Claude, without Codex or Claude permission presets.
+
+Unlike Claude, agy names a conversation itself on its first message, so a new terminal is listed as a
+draft until then. A terminal is bound to a conversation only by the one presence lock
+(`<store>/presence/<id>.lock`) its own live `agy` process holds, with the process birth time checked
+around the read, as upstream's agy store reader does: never by folder, recency or a launch label. A
+resume's label names its conversation only while the start hint is unconsumed. The private
+`agy-conversations.json` records only conversations started or resumed in S.T.; titles and change times
+come from Antigravity's summary database (read-only), the first prompt without Antigravity's request
+envelope otherwise. Saved history uses upstream's agy transcript reader on the indexed file inside
+the store. Usage is the single local Antigravity account the usage service lists; a hub account or two
+local accounts leave it unknown rather than guessed.

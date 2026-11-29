@@ -1,23 +1,57 @@
-.medo-new-page{flex:1;min-height:0;overflow:auto;padding:32px 24px 48px;background:var(--bg)}
-.medo-new-content{width:min(100%,760px);margin:auto}.medo-new-header{display:flex;align-items:center;gap:16px;margin-bottom:28px}.medo-new-header h1{font-size:24px;line-height:1.3;margin:0;color:var(--text-strong)}.medo-new-back{display:flex;align-items:center;gap:5px;flex:none}
+.medo-new-page{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
+.medo-new-scroll{flex:1;min-height:0;overflow:auto;padding:32px var(--space-4) 20px}
+.medo-new-content{width:min(100%,var(--chat-w));margin:0 auto}.medo-new-header{display:flex;align-items:center;gap:8px 16px;margin-bottom:20px}.medo-new-header>.medo-usage-refresh{margin-left:auto}
+.medo-new-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0;font-size:24px;line-height:1.3;margin:0;color:var(--text-strong)}
 .medo-new-form{display:flex;flex-direction:column;gap:18px}.medo-new-form label{display:flex;flex-direction:column;gap:7px;margin:0;font-weight:500;color:var(--text-dim)}
-.medo-new-form input,.medo-new-form select,.medo-new-form textarea{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px}
-.medo-new-form select{height:40px;font-size:13px}.medo-new-form input:focus-visible,.medo-new-form select:focus-visible,.medo-new-form textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.medo-new-destination{display:flex;flex-direction:column;gap:12px}.medo-new-folder{display:flex;gap:8px}.medo-new-folder input{flex:1}
-.medo-new-project-fields{display:flex;gap:12px}.medo-new-project-fields>label{flex:1;min-width:0}
-.medo-provider-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding-top:8px}
-.medo-new-page .medo-provider-card{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:26px 12px 14px;border:1px solid var(--border);border-radius:16px;background:var(--bg);transition:border-color .15s,background .15s;min-height:172px}
-.medo-new-page .medo-provider-card:hover{background:var(--bg-hover);border-color:var(--border-strong)}
-.medo-new-page .medo-provider-card.is-selected{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--bg));box-shadow:0 0 0 1px var(--accent)}
-.medo-provider-logo{display:flex;align-items:center;justify-content:center;height:68px;color:var(--text-strong)}.medo-provider-logo .agent-mark{display:flex}
-.medo-provider-name{font-size:16px;font-weight:650;color:var(--text-strong)}
+.medo-new-form input,.medo-new-form select{width:100%;min-width:0;font:inherit;color:var(--text);background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:10px 12px}
+.medo-new-form select{height:40px;font-size:13px}.medo-new-page input:focus-visible,.medo-new-page select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.medo-new-destination{display:flex;gap:12px}.medo-new-destination>label{flex:1;min-width:0}.medo-new-folder{display:flex;gap:8px}.medo-new-folder input{flex:1}
+
+/* the agents, one row each: the choice on the left, its own account's limits on the right */
+.medo-provider-choices{display:flex;flex-direction:column;gap:12px}
+.medo-agent-row{display:grid;grid-template-columns:132px minmax(0,1fr);align-items:center;gap:20px;padding:14px 20px 14px 12px;border:1px solid var(--border);border-radius:16px;background:var(--bg);cursor:pointer;transition:border-color .15s,background .15s}
+.medo-agent-row:hover:not(.is-disabled){background:var(--bg-hover);border-color:var(--border-strong)}
+.medo-agent-row.is-selected,.medo-agent-row.is-selected:hover:not(.is-disabled){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,var(--bg));box-shadow:0 0 0 1px var(--accent)}
+.medo-agent-row.is-disabled{cursor:default}.medo-agent-row.is-disabled .medo-provider-card{opacity:.6}
+.medo-new-page .medo-provider-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:6px 4px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;cursor:inherit}
+.medo-new-page .medo-provider-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.medo-provider-logo{display:flex;align-items:center;justify-content:center;height:52px;color:var(--text-strong)}.medo-provider-logo .agent-mark{display:flex}
+.medo-provider-name{font-size:15px;font-weight:650;color:var(--text-strong)}
 .medo-provider-selection{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-dim);min-height:16px}.is-selected .medo-provider-selection{color:var(--accent)}
-.medo-weekly-badge{position:absolute;top:-10px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;padding:4px 10px;border-radius:20px;border:1px solid var(--border-strong);background:var(--bg-panel);font-size:11px;line-height:16px;color:var(--text-dim)}
-.medo-weekly-badge strong{color:var(--text-strong);font-weight:650}.medo-weekly-badge.is-low,.medo-weekly-badge.is-low strong{color:var(--status-blocked)}
+.medo-new-page .medo-usage-refresh{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;font-weight:400;color:var(--text-dim);border:0;background:none;padding:4px 0;cursor:pointer}
+.medo-new-page .medo-usage-refresh:hover{color:var(--text)}.medo-new-page .medo-usage-refresh .is-spinning{animation:medo-progress 1s linear infinite}
+
+.medo-launch-usage{container-type:inline-size;display:flex;flex-direction:column;gap:10px;min-width:0;padding-left:20px;border-left:1px solid var(--border)}
+.medo-launch-usage-head{display:flex;align-items:center;gap:8px;min-width:0}
+.medo-launch-usage .usage-account{flex:0 1 auto;text-align:left}
+.medo-launch-usage-rows{display:flex;flex-direction:column;gap:10px}
+.medo-launch-usage .usage-row{font-size:13px}.medo-launch-usage .usage-bar{height:6px}
+.medo-launch-usage .usage-note{font-size:12px;line-height:1.5}
+@container (min-width:400px){
+  /* fixed label, value and reset columns: every meter of every agent starts and ends together */
+  .medo-launch-usage-rows{display:grid;grid-template-columns:8.5rem minmax(0,1fr) 9ch 16ch;column-gap:14px;row-gap:10px}
+  .medo-launch-usage .usage-row{grid-column:1/-1;grid-template-columns:subgrid;align-items:center}
+  .medo-launch-usage .usage-row>*{grid-row:1}
+  .medo-launch-usage .usage-row-label{grid-column:1}.medo-launch-usage .usage-bar{grid-column:2}
+  .medo-launch-usage .usage-row-value{grid-column:3;white-space:nowrap}.medo-launch-usage .usage-row-reset{grid-column:4;text-align:right}
+  /* a row with no meter (credits, resets) lends its value the meter's room, still ending with the others */
+  .medo-launch-usage .usage-row:not(:has(> .usage-bar)) > .usage-row-value{grid-column:2/4}
+}
+
+.medo-new-note{font-size:12px;line-height:1.5;color:var(--text-dim);margin:0}
+.medo-new-dock{flex:none;display:flex;flex-direction:column;gap:8px;padding-top:12px}
+.medo-new-page .composer{background:transparent}
+.medo-new-dock-row{width:min(calc(100% - 2 * var(--space-4)),var(--chat-w));margin:0 auto}.medo-new-dock>.medo-error{margin-block:0}
+/* the selected agent's model and reasoning right above the box, wide and labelled as the page's other fields */
 .medo-new-models{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px}
-.medo-new-form textarea{resize:vertical;min-height:180px;max-height:50dvh;font-size:14px;line-height:1.6;padding:13px 14px}
-.medo-new-form textarea::placeholder{color:var(--text-dim)}.medo-new-note{font-size:12px;line-height:1.5;color:var(--text-dim);margin:0}
-.medo-new-actions{display:flex;justify-content:space-between;align-items:center;gap:12px}.medo-new-page .medo-usage-refresh{font-size:11px;color:var(--text-dim);border:0;background:none;padding:6px 0}
-.medo-new-page .medo-new-submit{display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 14px;border-radius:9px;font-weight:600;color:var(--primary-text)}.medo-new-form .medo-error{margin:0}
-@media(max-width:480px){.medo-new-page{padding:22px 16px 32px}.medo-new-header{margin-bottom:24px;gap:12px}.medo-new-header h1{font-size:20px}.medo-provider-choices{gap:12px}.medo-new-page .medo-provider-card{min-height:158px;padding-inline:8px}.medo-weekly-badge{padding-inline:7px;font-size:10px}.medo-new-models{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}.medo-new-form{gap:16px}}
-@media(prefers-reduced-motion:reduce){.medo-provider-card{transition:none}}
+.medo-new-models label,.medo-new-model-id{display:flex;flex-direction:column;gap:7px;margin:0;min-width:0;font-weight:500;color:var(--text-dim)}
+.medo-new-models select,.medo-new-model-id input{width:100%;min-width:0;height:40px;font:inherit;font-size:13px;color:var(--text);background:var(--bg-input);border:1px solid var(--border);border-radius:9px;padding:0 12px}
+@media(max-width:480px){
+  .medo-new-scroll{padding:22px var(--space-4) 16px}.medo-new-header{margin-bottom:24px}.medo-new-title{font-size:20px}.medo-new-form{gap:16px}.medo-new-destination{flex-direction:column}
+  .medo-agent-row{grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 14px}
+  .medo-new-page .medo-provider-card{flex-direction:row;justify-content:flex-start;gap:10px;padding:0}
+  .medo-provider-logo{height:32px}.medo-provider-logo svg,.medo-provider-logo img{width:32px;height:32px}.medo-provider-selection{margin-left:auto}
+  .medo-launch-usage{padding-left:0;border-left:0}
+  .medo-new-models{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){.medo-agent-row{transition:none}.medo-new-page .medo-usage-refresh .is-spinning{animation:none}}
