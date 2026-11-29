@@ -135,6 +135,20 @@ describe("providers", () => {
     ]);
   });
 
+  it("names Claude's usage multiple beside its plan when the sign-in states its rate-limit tier", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR, subscriptionType: "team", rateLimitTier: "default_claude_max_5x" } });
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 7, resets_at: null } } });
+    const [usage] = (await new UsageService(context(), only("claude")).report()).providers;
+    expect(usage!.plan).toBe("team 5x");
+  });
+
+  it("keeps the plan alone for a rate-limit tier that names no multiple", async () => {
+    write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR, subscriptionType: "pro", rateLimitTier: "default_claude_ai" } });
+    replies.set(CLAUDE_USAGE, { body: { five_hour: { utilization: 7, resets_at: null } } });
+    const [usage] = (await new UsageService(context(), only("claude")).report()).providers;
+    expect(usage!.plan).toBe("pro");
+  });
+
   it("reads Claude's extra usage in its currency, against its monthly cap", async () => {
     write(join(home, ".claude", ".credentials.json"), { claudeAiOauth: { accessToken: "k", expiresAt: NOW + HOUR } });
     replies.set(CLAUDE_USAGE, { body: {

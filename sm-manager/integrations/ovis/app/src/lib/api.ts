@@ -987,14 +987,29 @@ export function assertAttachable(file: Blob): void {
 
 /** Any file: an image is stored as a paste, anything else under its own (sanitised) name. */
 export async function uploadPaneImage(paneId: string, image: Blob, machineId = "local"): Promise<string> {
+  return postAttachment(machinePath(machineId, "pane/image"), { pane_id: paneId }, image);
+}
+
+/** S.T.: the same file for a conversation that has not started yet, stored in the folder it will start in. */
+export async function uploadFolderAttachment(cwd: string, image: Blob): Promise<string> {
+  return postAttachment("/api/medo/attachment", { cwd }, image);
+}
+
+/** S.T.: `@` file suggestions from the folder a conversation that has not started yet will start in. */
+export async function fetchFolderFiles(cwd: string, query: string, limit = 20): Promise<string[]> {
+  const search = new URLSearchParams({ cwd, q: query, limit: String(limit) });
+  return (await getJson<{ files: string[] }>(`/api/medo/files?${search.toString()}`)).files;
+}
+
+async function postAttachment(url: string, fields: Record<string, string>, image: Blob): Promise<string> {
   assertAttachable(image);
   const data_base64 = base64FromBytes(new Uint8Array(await image.arrayBuffer()));
-  const response = await apiFetch(machinePath(machineId, "pane/image"), {
+  const response = await apiFetch(url, {
     method: "POST",
     headers: { "content-type": "application/json", "x-herdr-machine": "1" },
-    body: JSON.stringify({ pane_id: paneId, content_type: image.type, data_base64, ...(image instanceof File ? { name: image.name } : {}) }),
+    body: JSON.stringify({ ...fields, content_type: image.type, data_base64, ...(image instanceof File ? { name: image.name } : {}) }),
   });
-  if (!response.ok) throw await errorFrom(machinePath(machineId, "pane/image"), response);
+  if (!response.ok) throw await errorFrom(url, response);
   return ((await response.json()) as { path: string }).path;
 }
 

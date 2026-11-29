@@ -118,6 +118,7 @@ export async function handleMedoRequest(request: Request, url: URL, readOnly: bo
       return output !== null ? new Response(output, { headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } })
         : jsonResponse({ error: { code: 'output_not_found', message: 'This tool output is unavailable.' } }, 404);
     }
+    if (url.pathname === '/api/medo/files' || url.pathname === '/api/medo/attachment') return await launchFolderRequest(request, url);
     if (request.method === 'GET' && url.pathname === '/api/medo/defaults') {
       const result = await call({ operation: 'defaults', provider: url.searchParams.get('provider'),
         projectId: url.searchParams.get('projectId') ?? undefined, cwd: url.searchParams.get('cwd') ?? undefined,
@@ -132,7 +133,8 @@ export async function handleMedoRequest(request: Request, url: URL, readOnly: bo
         homeSignIn(ctx, 'claude', ctx.env['CLAUDE_CONFIG_DIR'] ? { kind: 'dir', dir: ctx.env['CLAUDE_CONFIG_DIR'] } : { kind: 'default' }).catch(() => null),
       ]);
       return jsonResponse({ providers: result.providers.map((provider) => {
-        const signIn = provider.id === 'codex' ? codex : claude;
+        // Antigravity's single sign-in is matched by the page from the usage report itself.
+        const signIn = provider.id === 'codex' ? codex : provider.id === 'claude' ? claude : null;
         return { ...provider, usageKey: signIn && signIn !== 'unknown' ? signIn.key : null };
       }) }, 200, { 'cache-control': 'no-store' });
     }
@@ -175,7 +177,7 @@ export async function handleMedoRequest(request: Request, url: URL, readOnly: bo
     }
     if (url.pathname === '/api/medo/new') {
       const provider = payload['provider'] ?? 'codex';
-      if (provider !== 'codex' && provider !== 'claude') return badRequest('invalid_provider', 'Choose Codex or Claude.');
+      if (provider !== 'codex' && provider !== 'claude' && provider !== 'agy') return badRequest('invalid_provider', 'Choose Codex, Claude or Antigravity.');
       if ((payload['model'] !== undefined && typeof payload['model'] !== 'string') || (payload['effort'] !== undefined && typeof payload['effort'] !== 'string')) return badRequest('invalid_model', 'Choose a model and reasoning level.');
       const prompt = payload['prompt'];
       const fault = firstMessageFault(prompt, provider);
@@ -213,6 +215,42 @@ export async function handleMedoRequest(request: Request, url: URL, readOnly: bo
   }
 }
 
+/**
+ * The message box of a conversation that has not started yet: `@` file suggestions and attachments
+ * use the existing folder it will start in, where a pane's would use the pane's own folder.
+ */
+async function launchFolderRequest(request: Request, url: URL): Promise<Response> {
+  const { expandedDirectory } = await import('./directories.ts');
+  const folder = (value: unknown) => typeof value === 'string' && value.trim() ? expandedDirectory(value.trim()) : null;
+  if (url.pathname === '/api/medo/files') {
+    if (request.method !== 'GET') return badRequest('method_not_allowed', 'Use GET to search files.');
+    const cwd = folder(url.searchParams.get('cwd'));
+    if (!cwd) return badRequest('invalid_cwd', 'Choose an existing folder.');
+    const limit = Number(url.searchParams.get('limit') ?? '20');
+    if (!Number.isInteger(limit) || limit < 1) return badRequest('invalid_limit', 'limit must be a positive integer');
+    const { paneFiles } = await import('./files.ts');
+    return jsonResponse({ files: await paneFiles(cwd, url.searchParams.get('q') ?? '', Math.min(limit, 100)) }, 200, { 'cache-control': 'no-store' });
+  }
+  if (request.method !== 'POST') return badRequest('method_not_allowed', 'Use POST to attach a file.');
+  const { PasteImageError, readImageBody, saveFolderAttachment } = await import('./paste.ts');
+  try {
+    let payload: unknown;
+    try { payload = JSON.parse(await readImageBody(request)); }
+    catch (error) { if (error instanceof PasteImageError) throw error; return badRequest('invalid_json', 'request body must be JSON'); }
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return badRequest('invalid_body', 'request body must be a JSON object');
+    const { cwd: value, content_type: contentType, data_base64: dataBase64, name } = payload as Record<string, unknown>;
+    if ((contentType !== undefined && typeof contentType !== 'string') || (dataBase64 !== undefined && typeof dataBase64 !== 'string') || (name !== undefined && typeof name !== 'string'))
+      return badRequest('invalid_image', 'content_type, data_base64 and name must be strings');
+    const cwd = folder(value);
+    if (!cwd) return badRequest('invalid_cwd', 'Choose an existing folder.');
+    const path = await saveFolderAttachment({ cwd, contentType: contentType ?? '', dataBase64: dataBase64 ?? '', ...(name === undefined ? {} : { name }) });
+    return jsonResponse({ ok: true, path });
+  } catch (error) {
+    if (error instanceof PasteImageError) return jsonResponse({ error: { code: error.code, message: error.message } }, error.status);
+    throw error;
+  }
+}
+
 /** Resolve only registered native Claude history, then bind reads to that file. */
 async function savedClaudeTranscript(threadId: string, call = medoCall) {
   const data = await call({ operation: 'claude-history', threadId });
@@ -223,8 +261,20 @@ async function savedClaudeTranscript(threadId: string, call = medoCall) {
 }
 
 export async function readMedoConversation(paneId: string, page: ConversationPage, saved = false, call = medoCall): Promise<RecognizedConversation | null> {
-  if (process.env['MEDO_PROJECTS'] !== '1' || !/^(t[\da-z]+|medo:(?:claude:)?[0-9a-f-]{36})$/.test(paneId)) return null;
+  if (process.env['MEDO_PROJECTS'] !== '1' || !/^(t[\da-z]+|medo:(?:claude:|agy:)?[0-9a-f-]{36})$/.test(paneId)) return null;
   if (paneId.startsWith('medo:') && !saved) return null;
+  if (paneId.startsWith('medo:agy:')) {
+    // Only an indexed conversation's own transcript, inside Antigravity's store, is read.
+    const data = await call({ operation: 'agy-history', threadId: paneId.slice(5) });
+    const authorized = data ? authorizedTranscript(data.path, data.root) : null;
+    if (data && !authorized) throw new Error('The saved Antigravity conversation is unavailable.');
+    if (!authorized) return { source: 'agy-transcript', history_id: paneId, turns: [], version: 'empty', cursor: null, metadata: { model: null, reasoning_effort: null }, activity: 'idle' };
+    const { agyTranscriptPage } = await import('./conversation.ts');
+    const [dev, ino] = authorized.identity.split(':').map(Number);
+    const result = await agyTranscriptPage(authorized.path, page, undefined, { dev: dev!, ino: ino! });
+    if (page.history_id && page.history_id !== result.history_id) throw new HistoryChanged();
+    return result;
+  }
   if (paneId.startsWith('medo:claude:')) {
     const authorized = await savedClaudeTranscript(paneId.slice(5), call);
     if (!authorized) return { source: 'claude-transcript', history_id: paneId, turns: [], version: 'empty', cursor: null, metadata: { model: null, reasoning_effort: null }, activity: 'idle' };

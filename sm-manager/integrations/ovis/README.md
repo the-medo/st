@@ -30,7 +30,8 @@ these variables in a private service environment file:
 | `ST_OVIS_SIDEBAR_DATA` | Existing directory containing projects/organization/appearance JSON and icon data. `MEDO_SIDEBAR_ROOT` remains a data-only compatibility alias. |
 | `ST_OVIS_CODEX_SOCKET` | Existing managed daemon control socket. Defaults beneath `CODEX_HOME`. |
 | `ST_OVIS_CHAT_SOCKET` | Existing shared chat-bridge socket. Defaults to the user's runtime directory. |
-| `ST_OVIS_HC_BIN`, `ST_OVIS_CODEX_BIN`, `ST_OVIS_CLAUDE_BIN` | Explicit installed executable paths when needed. |
+| `ST_OVIS_HC_BIN`, `ST_OVIS_CODEX_BIN`, `ST_OVIS_CLAUDE_BIN`, `ST_OVIS_AGY_BIN` | Explicit installed executable paths when needed. |
+| `ANTIGRAVITY_APP_DATA_DIR` | Antigravity CLI's data directory; defaults to `~/.gemini/antigravity-cli`. |
 | `CLAUDE_CONFIG_DIR` | Claude's existing configuration/transcript directory; defaults to `~/.claude`. |
 | `ST_OVIS_ATTACHMENTS` | Existing bridge attachment directory. |
 | `OVIS_STATE_DIR` | Ovis preferences/device state, separate per deployment. |
@@ -47,7 +48,7 @@ the already-running shared service.
 
 ## Conversation providers
 
-S.T.'s New conversation dialog offers Codex (initially selected) and Claude,
+S.T.'s New conversation page offers Codex (initially selected), Claude and Antigravity,
 with model/reasoning choices and remaining weekly usage for each CLI's current
 account. It uses the existing CLI sign-in and usage reader without refreshing
 credentials. Missing or stale usage is shown as unavailable. Claude model aliases
@@ -60,6 +61,21 @@ sessions created or subsequently switched in S.T. are indexed. Native session
 records plus process birth times identify live conversations; a saved launch
 label cannot bind a later `/clear` or `/resume` to the previous history. The
 sidebar supports saved reading and resume without copying transcript content.
+
+Antigravity (`agy`) also launches directly through Herdr with its own model list
+(each model names its reasoning level) and its own permission settings. It names
+a conversation on the first message, so a new terminal is a draft until then. The
+private `agy-conversations.json` then records the conversation ID, project and
+working directory. A live terminal is bound to its conversation only by the
+presence lock its own `agy` process holds; titles and change times come from
+Antigravity's read-only summary database, and saved history from its transcript.
+Its usage is the single local Antigravity account the usage reader lists. A
+folder used for the first time asks Antigravity's own trust question in the
+conversation; the first message waits for it.
+
+The first message is written in the conversation's own message box. Before the
+conversation exists, its attachments are stored in the destination folder's
+`.ovis/` directory and `@` suggestions come from that folder.
 
 First messages use Ovis's existing page-bound queue. Loss of page ownership
 holds the message for the user; a queue failure after launch keeps the message

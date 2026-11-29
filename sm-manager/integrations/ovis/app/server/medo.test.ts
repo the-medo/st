@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handleMedoRequest, medoConversation } from './medo.ts';
@@ -239,6 +239,84 @@ test('default resolution carries project and model context and is never cached b
     expect(result.headers.get('cache-control')).toBe('no-store');
     expect((await result.json()).effort).toBe('high');
   } finally {
+    if (previous === undefined) delete process.env.MEDO_PROJECTS;
+    else process.env.MEDO_PROJECTS = previous;
+  }
+});
+
+test('a conversation that has not started attaches files and suggests @ files from its existing folder', async () => {
+  const previous = process.env.MEDO_PROJECTS;
+  const previousPaste = process.env.OVIS_PASTE_DIR;
+  process.env.MEDO_PROJECTS = '1';
+  delete process.env.OVIS_PASTE_DIR;
+  const folder = mkdtempSync(join(tmpdir(), 'medo-launch-folder-'));
+  writeFileSync(join(folder, 'README.md'), '# fixture\n');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const attach = (body: unknown, readOnly = false) => {
+    const url = new URL('http://fixture/api/medo/attachment');
+    return handleMedoRequest(new Request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), url, readOnly);
+  };
+  try {
+    const image = { cwd: folder, content_type: 'image/png', data_base64: png.toString('base64'), name: 'screen.png' };
+    expect((await attach(image, true))?.status).toBe(403);
+    const saved = await attach(image);
+    expect(saved?.status).toBe(200);
+    const { path } = await saved!.json() as { path: string };
+    expect(path.startsWith(join(folder, '.ovis', 'paste-'))).toBe(true);
+    expect(readFileSync(path)).toEqual(png);
+    expect(readFileSync(join(folder, '.ovis', '.gitignore'), 'utf8')).toBe('*\n');
+    // A folder that does not exist is never created, and bytes that are not the claimed image are refused.
+    expect((await attach({ ...image, cwd: join(folder, 'missing') }))?.status).toBe(400);
+    expect(existsSync(join(folder, 'missing'))).toBe(false);
+    expect((await attach({ ...image, cwd: '' }))?.status).toBe(400);
+    expect((await attach({ ...image, data_base64: Buffer.from('not a png').toString('base64') }))?.status).toBe(400);
+    expect((await attach({ ...image, content_type: 7 }))?.status).toBe(400);
+
+    const files = new URL('http://fixture/api/medo/files');
+    files.searchParams.set('cwd', folder);
+    files.searchParams.set('q', 'read');
+    expect((await handleMedoRequest(new Request(files), files, true))?.status).toBe(403);
+    const found = (await handleMedoRequest(new Request(files), files, false))!;
+    expect(found.status).toBe(200);
+    expect(found.headers.get('cache-control')).toBe('no-store');
+    expect((await found.json()).files).toEqual(['README.md']);
+    files.searchParams.set('cwd', join(folder, 'missing'));
+    expect((await handleMedoRequest(new Request(files), files, false))?.status).toBe(400);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    if (previous === undefined) delete process.env.MEDO_PROJECTS;
+    else process.env.MEDO_PROJECTS = previous;
+    if (previousPaste !== undefined) process.env.OVIS_PASTE_DIR = previousPaste;
+  }
+});
+
+test('Antigravity starts like the other agents and its saved history reads only its own store', async () => {
+  const previous = process.env.MEDO_PROJECTS;
+  process.env.MEDO_PROJECTS = '1';
+  const directory = mkdtempSync(join(tmpdir(), 'medo-agy-'));
+  try {
+    const created = new URL('http://fixture/api/medo/new');
+    const call = mock(async (payload: Record<string, unknown>) => payload['operation'] === 'new' ? { address: 't1', reused: false } : null);
+    const start = await handleMedoRequest(new Request(created, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'fixture', provider: 'agy', model: 'gemini-4-hydrogen-high', effort: '' }) }), created, false, { call });
+    expect(start?.status).toBe(200);
+    expect(call).toHaveBeenCalledWith({ projectId: 'fixture', provider: 'agy', model: 'gemini-4-hydrogen-high', effort: '', operation: 'new' });
+    const saved = (paneId: string, answer: unknown) => {
+      const url = new URL('http://fixture/api/medo/conversation');
+      url.searchParams.set('pane_id', paneId);
+      return handleMedoRequest(new Request(url), url, false, { call: mock(async () => answer) });
+    };
+    const id = 'medo:agy:00000000-0000-4000-8000-0000000000a9';
+    const empty = await saved(id, null);
+    expect(empty?.status).toBe(200);
+    expect(await empty!.json()).toMatchObject({ source: 'agy-transcript', history_id: id, turns: [] });
+    // a transcript path outside the store it names is refused, never read
+    const root = join(directory, 'brain');
+    mkdirSync(root);
+    writeFileSync(join(directory, 'outside.jsonl'), 'private');
+    expect((await saved(id, { path: join(directory, 'outside.jsonl'), root }))?.status).toBe(400);
+    expect((await saved('medo:agy:../../etc/passwd', null))?.status).toBe(400);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
     if (previous === undefined) delete process.env.MEDO_PROJECTS;
     else process.env.MEDO_PROJECTS = previous;
   }

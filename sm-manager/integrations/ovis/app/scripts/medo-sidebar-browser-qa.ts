@@ -33,6 +33,7 @@ try {
   let catalog: MedoCatalog = { projects: [{ id: 'garden', name: 'Garden', path: '/fixture/garden', folders: [] }],
     chats: [chat('a', 'Automation work'), chat('b', 'Sidebar work')], drafts: [{ address: 'draft', project: 'garden', title: 'New conversation' }], organizationRevision: 0 };
   const opens: Route[] = [], selects: Route[] = [], polls: Route[] = [], creates: Route[] = [], moves: Route[] = [];
+  const attachments: Record<string, unknown>[] = [], fileSearches: (string | null)[] = [];
   const arrivals = new EventEmitter();
   const hold = (list: Route[], route: Route) => { list.push(route); arrivals.emit('request'); };
   let holdPoll = false;
@@ -40,6 +41,7 @@ try {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/defaults')) {
       const params = new URL(route.request().url()).searchParams;
+      if (params.get('provider') === 'agy') { await route.fulfill({ json: { model: null, effort: null, efforts: [] } }); return; }
       const claude = params.get('provider') === 'claude';
       const alternate = params.get('cwd') === '/fixture/alternate';
       const model = params.get('model') || (claude ? alternate ? 'claude-opus-4-6' : 'claude-opus-5-5' : 'test-codex');
@@ -57,12 +59,16 @@ try {
           models: [{ id: 'opus', label: 'Latest Opus · Opus 5.5', resolvedModel: 'claude-opus-5-5', alias: true },
             { id: 'claude-opus-5-5', label: 'Opus 5.5', resolvedModel: 'claude-opus-5-5', alias: false },
             { id: 'claude-opus-5', label: 'Opus 5', resolvedModel: 'claude-opus-5', alias: false }].map((model) => ({ ...model, defaultEffort: '', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] })) },
+        { id: 'agy', label: 'Antigravity', installed: true, usageKey: null, error: null, defaultModelLabel: 'Agent default',
+          models: [{ id: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)', efforts: [], defaultEffort: '' }] },
       ] } }); return;
     }
     if (path.endsWith('/catalog')) {
       if (holdPoll) { hold(polls, route); return; }
       await route.fulfill({ json: catalog }); return;
     }
+    if (path.endsWith('/attachment')) { attachments.push(route.request().postDataJSON()); await route.fulfill({ json: { ok: true, path: '/fixture/garden/.ovis/paste-fixture.png' } }); return; }
+    if (path.endsWith('/files')) { fileSearches.push(new URL(route.request().url()).searchParams.get('cwd')); await route.fulfill({ json: { files: ['README.md'] } }); return; }
     if (path.endsWith('/open')) { hold(opens, route); return; }
     if (path.endsWith('/new')) { hold(creates, route); return; }
     if (path.endsWith('/organize')) { hold(moves, route); return; }
@@ -70,8 +76,10 @@ try {
   });
   let usage = { providers: [
     { id: 'codex', key: 'codex:other-account', windows: [{ kind: 'week', scope: null, used_percent: 99 }], problem: null },
-    { id: 'codex', key: 'codex:current', windows: [{ kind: 'session', scope: null, used_percent: 95 }, { kind: 'week', scope: null, used_percent: 27 }], problem: null },
-    { id: 'claude', key: 'claude:current', windows: [{ kind: 'week', scope: 'Sonnet', used_percent: 10 }, { kind: 'week', scope: null, used_percent: 59 }], problem: null },
+    { id: 'codex', key: 'codex:current', plan: 'pro', account: 'owner@example.test', resets: { available: 1, expires_at: new Date(Date.now() + 28 * 86_400_000).toISOString() },
+      windows: [{ kind: 'session', scope: null, used_percent: 95, resets_at: new Date(Date.now() + 3 * 60_000 + 30_000).toISOString() }, { kind: 'week', scope: null, used_percent: 27 }], problem: null },
+    { id: 'antigravity', key: 'antigravity:me', plan: 'ultra', windows: [{ kind: 'session', scope: null, used_percent: 18 }, { kind: 'week', scope: null, used_percent: 24 }], problem: null },
+    { id: 'claude', key: 'claude:current', plan: 'max', windows: [{ kind: 'week', scope: 'Sonnet', used_percent: 10 }, { kind: 'week', scope: null, used_percent: 59 }], problem: null },
   ] };
   await page.route('**/api/usage*', (route) => route.fulfill({ json: usage }));
   await page.route('**/fixture/select?*', (route) => { hold(selects, route); });
@@ -149,10 +157,43 @@ try {
   assert.equal(creates.length, 0);
   assert.equal(await page.getByRole('dialog').count(), 0);
   assert.equal(await composer.getByRole('textbox', { name: 'Message', exact: true }).evaluate((element) => document.activeElement === element), true);
-  await composer.getByText('73%', { exact: true }).waitFor();
-  await composer.getByText('41%', { exact: true }).waitFor();
+  // No way back to drop: the sidebar is the way out.
+  assert.equal(await composer.getByRole('button', { name: /back/i }).count(), 0);
   assert.equal(await composer.getByRole('radio', { name: 'Codex', exact: true }).getAttribute('aria-checked'), 'true');
-  assert.equal(await composer.getByRole('combobox', { name: 'Project', exact: true }).inputValue(), 'garden');
+  // Every agent's own limits stay in view beside its logo: plan, each limit with its meter, and resets left.
+  const codexUsage = composer.getByRole('region', { name: 'Codex usage', exact: true });
+  const claudeUsage = composer.getByRole('region', { name: 'Claude usage', exact: true });
+  assert.equal(await claudeUsage.getByRole('meter', { name: 'Weekly', exact: true }).getAttribute('aria-valuenow'), '41');
+  assert.equal(await claudeUsage.getByRole('meter', { name: 'Weekly · Sonnet', exact: true }).getAttribute('aria-valuenow'), '90');
+  await claudeUsage.getByText('max', { exact: true }).waitFor();
+  const agyUsage = composer.getByRole('region', { name: 'Antigravity usage', exact: true });
+  assert.equal(await agyUsage.getByRole('meter', { name: 'Session', exact: true }).getAttribute('aria-valuenow'), '82');
+  assert.equal(await agyUsage.getByRole('meter', { name: 'Weekly', exact: true }).getAttribute('aria-valuenow'), '76');
+  await agyUsage.getByText('ultra', { exact: true }).waitFor();
+  assert.equal(await composer.locator('.medo-agent-row .medo-provider-card + .medo-launch-usage').count(), 3);
+  assert.equal(new Set(await composer.locator('.medo-agent-row').evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().left)))).size, 1, 'Agents are stacked');
+  assert.equal(await codexUsage.getByRole('meter', { name: 'Session', exact: true }).getAttribute('aria-valuenow'), '5');
+  assert.equal(await codexUsage.getByRole('meter', { name: 'Weekly', exact: true }).getAttribute('aria-valuenow'), '73');
+  await codexUsage.getByText(/^Resets in [34]m$/).waitFor();
+  await codexUsage.getByText('pro', { exact: true }).waitFor();
+  await codexUsage.getByText('owner@example.test', { exact: true }).waitFor();
+  await codexUsage.getByText('Limit resets', { exact: true }).waitFor();
+  await codexUsage.getByText('1 left', { exact: true }).waitFor();
+  // The selected agent's model and reasoning sit right above the message box.
+  assert.equal(await composer.locator('.medo-new-dock .medo-new-models select[aria-label="Model"]').count(), 1);
+  // Refresh usage sits beside the title, which the agents follow without a heading of their own.
+  assert.equal(await composer.locator('.medo-new-header > .medo-usage-refresh').count(), 1);
+  assert.equal(await composer.getByText('Agent', { exact: true }).count(), 0);
+  assert.equal(await composer.locator('.medo-new-dock').evaluate((dock) => {
+    const options = dock.querySelector('.medo-new-models')!.getBoundingClientRect(); const box = dock.querySelector('.composer-surface')!.getBoundingClientRect();
+    return options.bottom <= box.top && box.top - options.bottom < 60;
+  }), true);
+  assert.equal(await composer.getByRole('combobox', { name: 'Project', exact: true }).getAttribute('data-value'), 'garden');
+  assert.equal((await composer.getByRole('heading', { level: 1 }).textContent())?.replace(/\s+/g, ' ').trim(), 'New conversation in Garden');
+  assert.equal(await composer.locator('.medo-pick-trigger .medo-pick-badge>span:last-child').evaluate((element) => element.scrollWidth <= element.clientWidth), true, 'The project name fits the title');
+  // Unselected agent cards no longer carry a call to action; the selected one says so.
+  assert.equal(await composer.getByText('Choose agent', { exact: true }).count(), 0);
+  assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).innerText().then((text) => text.includes('Selected')), false);
   // Even after native catalogues/defaults arrive, both inherited choices stay selected.
   await composer.getByRole('combobox', { name: 'Model', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Codex model' }).waitFor({ state: 'attached' });
   await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Medium' }).waitFor({ state: 'attached' });
@@ -162,6 +203,7 @@ try {
   if (evidence) await page.screenshot({ path: join(evidence, 'new-conversation-codex-desktop.png') });
   await composer.getByRole('radio', { name: 'Claude', exact: true }).click();
   await composer.getByRole('combobox', { name: 'Model', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Opus 5.5' }).waitFor({ state: 'attached' });
+  assert.equal(await codexUsage.getByRole('meter', { name: 'Weekly', exact: true }).getAttribute('aria-valuenow'), '73');
   await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Medium' }).waitFor({ state: 'attached' });
   if (evidence) await page.screenshot({ path: join(evidence, 'new-conversation-defaults.png') });
   await composer.getByRole('combobox', { name: 'Model', exact: true }).selectOption('opus');
@@ -185,7 +227,9 @@ try {
   if (evidence) await page.screenshot({ path: join(evidence, 'new-conversation-mobile.png') });
   assert.equal(await composer.evaluate((element) => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().left >= 0 && element.getBoundingClientRect().right <= window.innerWidth), true);
   await page.setViewportSize({ width: 1100, height: 720 });
-  await composer.getByRole('button', { name: 'Start conversation', exact: true }).dblclick();
+  // The conversation's own message box starts it; no separate start button.
+  assert.equal(await composer.getByRole('button', { name: /start/i }).count(), 0);
+  await composer.getByRole('button', { name: 'Send message', exact: true }).dblclick();
   await waitCount(creates, 1);
   assert.deepEqual(creates[0]!.request().postDataJSON(), { projectId: 'garden', provider: 'claude', model: 'claude-opus-5-5', effort: 'high', prompt: 'Help me plan the next release.' });
   await creates.shift()!.fulfill({ json: { address: 'new', reused: false, first_message: { id: 'queued-1' } } });
@@ -200,32 +244,58 @@ try {
   await page.locator('.medo-sidebar-head').getByRole('button', { name: 'New conversation', exact: true }).click();
   await composer.getByRole('radio', { name: 'Codex', exact: true }).waitFor();
   assert.equal(await composer.getByRole('radio', { name: 'Codex', exact: true }).getAttribute('aria-checked'), 'true');
-  await composer.getByText('Usage unavailable', { exact: true }).first().waitFor();
+  await composer.getByText('No usage is reported for the account Codex uses on this server.', { exact: true }).waitFor();
+  assert.equal(await composer.getByRole('meter').count(), 0);
   assert.equal(await composer.getByText('100%', { exact: true }).count(), 0);
   await composer.getByRole('radio', { name: 'Codex', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
+  assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'true');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await composer.getByRole('radio', { name: 'Antigravity', exact: true }).getAttribute('aria-checked'), 'true');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await composer.getByRole('radio', { name: 'Codex', exact: true }).getAttribute('aria-checked'), 'true');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
   assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'true');
   await page.keyboard.press('Escape');
   assert.equal(await composer.isVisible(), true);
   await composer.getByRole('combobox', { name: 'Model', exact: true }).selectOption('__custom__');
   await composer.getByRole('textbox', { name: 'Model ID', exact: true }).fill('--help');
-  assert.equal(await composer.getByRole('button', { name: 'Start conversation', exact: true }).isDisabled(), true);
+  // An invalid model ID is named above the box instead of starting anything.
+  await composer.getByRole('button', { name: 'Send message', exact: true }).click();
+  await composer.getByRole('alert').filter({ hasText: 'Enter a full Claude model ID.' }).waitFor();
+  assert.equal(creates.length, 0);
   await composer.getByRole('textbox', { name: 'Model ID', exact: true }).fill('claude-opus-4-6');
   const reasoningDefault = composer.getByRole('combobox', { name: 'Reasoning', exact: true }).locator('option[value=""]');
   await reasoningDefault.filter({ hasText: 'Default · High' }).waitFor({ state: 'attached' });
-  await composer.getByRole('combobox', { name: 'Project', exact: true }).selectOption('');
+  await composer.getByRole('combobox', { name: 'Project', exact: true }).click();
+  await composer.getByRole('listbox', { name: 'Projects', exact: true }).getByRole('option', { name: 'Other folder…', exact: true }).click();
+  assert.equal(await composer.getByRole('combobox', { name: 'Project', exact: true }).getAttribute('data-value'), '');
   await composer.getByRole('textbox', { name: 'Folder', exact: true }).fill('/fixture/alternate');
   await reasoningDefault.filter({ hasText: 'Default · Low' }).waitFor({ state: 'attached' });
-  await composer.getByRole('combobox', { name: 'Project', exact: true }).selectOption('garden');
+  // The picker follows the select-only combobox keys: arrows move, Enter chooses, Escape closes.
+  await composer.getByRole('combobox', { name: 'Project', exact: true }).focus();
+  await page.keyboard.press('ArrowDown');
+  const projectOptions = composer.getByRole('listbox', { name: 'Projects', exact: true });
+  await projectOptions.waitFor();
+  assert.deepEqual(await projectOptions.getByRole('option').allInnerTexts(), ['Garden', 'Other folder…']);
+  assert.deepEqual(await projectOptions.locator('.medo-pick-badge>span:last-child').evaluateAll((names) => names.map((name) => name.scrollWidth <= name.clientWidth)), [true, true]);
+  await page.keyboard.press('Escape');
+  assert.equal(await projectOptions.count(), 0);
+  assert.equal(await composer.isVisible(), true);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  assert.equal(await composer.getByRole('combobox', { name: 'Project', exact: true }).getAttribute('data-value'), 'garden');
   await reasoningDefault.filter({ hasText: 'Default · High' }).waitFor({ state: 'attached' });
-  await composer.getByRole('button', { name: 'Start conversation', exact: true }).click();
+  // Send with an empty box starts the conversation without a first message.
+  assert.equal(await composer.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '');
+  await composer.getByRole('button', { name: 'Send message', exact: true }).click();
   await waitCount(creates, 1);
   assert.deepEqual(creates[0]!.request().postDataJSON(), { projectId: 'garden', provider: 'claude', model: 'claude-opus-4-6', effort: '' });
   await creates.shift()!.fulfill({ status: 400, json: { error: { message: 'Model unavailable for this account' } } });
   await composer.getByRole('alert').filter({ hasText: 'Model unavailable' }).waitFor();
   assert.equal(await composer.getByRole('textbox', { name: 'Model ID', exact: true }).inputValue(), 'claude-opus-4-6');
-  await composer.getByRole('button', { name: 'Back to conversation', exact: true }).click();
-  await composer.waitFor({ state: 'hidden' });
 
   // An early global + adopts the catalogue's destination once it arrives.
   holdPoll = true;
@@ -233,12 +303,42 @@ try {
   await waitCount(polls, 1);
   await page.locator('.medo-sidebar-head').getByRole('button', { name: 'New conversation', exact: true }).click();
   await composer.waitFor();
-  assert.equal(await composer.getByRole('combobox', { name: 'Project', exact: true }).inputValue(), '');
+  assert.equal(await composer.getByRole('combobox', { name: 'Project', exact: true }).getAttribute('data-value'), '');
   holdPoll = false;
   await polls.shift()!.fulfill({ json: catalog });
-  await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('.medo-new-page select[aria-label="Project"]')?.value === 'garden');
+  await page.waitForFunction(() => document.querySelector<HTMLElement>('.medo-new-page [role="combobox"][aria-label="Project"]')?.dataset['value'] === 'garden');
   await composer.getByRole('combobox', { name: 'Model', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Codex model' }).waitFor({ state: 'attached' });
-  await composer.getByRole('button', { name: 'Back to conversation', exact: true }).click();
+  // Before a pane exists the box still attaches files and suggests @ files, from the folder it will start in.
+  const message = composer.getByRole('textbox', { name: 'Message', exact: true });
+  await composer.locator('.composer input[type="file"]').setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+  await composer.locator('.composer-attachment.is-ready').waitFor();
+  assert.deepEqual(attachments.map((body) => [body['cwd'], body['content_type'], body['name']]), [['/fixture/garden', 'image/png', 'screen.png']]);
+  assert.equal((await message.inputValue()).startsWith('@/fixture/garden/.ovis/paste-fixture.png'), true);
+  await message.press('End');
+  await message.pressSequentially(' see @REA');
+  await composer.getByRole('option', { name: 'README.md', exact: true }).waitFor();
+  assert.deepEqual([...new Set(fileSearches)], ['/fixture/garden']);
+  if (evidence) await page.screenshot({ path: join(evidence, 'new-conversation-attachment.png') });
+  await page.keyboard.press('Escape');
+  await message.fill('');
+
+  // Antigravity: its own model list; each model names its reasoning level, so Reasoning is left to it.
+  await composer.getByRole('radio', { name: 'Antigravity', exact: true }).click();
+  const agyModel = composer.getByRole('combobox', { name: 'Model', exact: true });
+  await agyModel.locator('option[value=""]').filter({ hasText: 'Default · Agent default' }).waitFor({ state: 'attached' });
+  await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Set by the model' }).waitFor({ state: 'attached' });
+  assert.equal(await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).isDisabled(), true);
+  assert.equal(await composer.getByRole('combobox', { name: 'Model', exact: true }).locator('option[value="__custom__"]').count(), 0);
+  await agyModel.selectOption('gemini-4-hydrogen-high');
+  assert.equal(await message.getAttribute('placeholder'), 'Message Agy…');
+  if (evidence) await page.screenshot({ path: join(evidence, 'new-conversation-antigravity.png') });
+  await message.fill('Map the garden beds.');
+  await composer.getByRole('button', { name: 'Send message', exact: true }).click();
+  await waitCount(creates, 1);
+  assert.deepEqual(creates[0]!.request().postDataJSON(), { projectId: 'garden', provider: 'agy', model: 'gemini-4-hydrogen-high', effort: '', prompt: 'Map the garden beds.' });
+  await creates.shift()!.fulfill({ json: { address: 'agy-new', reused: false, first_message: { id: 'queued-agy' } } });
+  await waitCount(selects, 1);
+  await selects.shift()!.fulfill({ json: {} });
   await composer.waitFor({ state: 'hidden' });
 
   // Project order persists through fresh catalogues; stale polls cannot undo a move.
@@ -615,7 +715,7 @@ try {
   await composer.waitFor();
   assert.equal(await composer.getByRole('combobox', { name: 'Conversation folder', exact: true }).inputValue(), 'ideas');
   assert.equal(await composer.getByRole('radio', { name: 'Codex', exact: true }).getAttribute('aria-checked'), 'true');
-  await composer.getByRole('button', { name: 'Start conversation', exact: true }).dblclick();
+  await composer.getByRole('button', { name: 'Send message', exact: true }).dblclick();
   await waitCount(creates, 1);
   const folderCreate = creates.shift()!;
   assert.deepEqual(folderCreate.request().postDataJSON(), { projectId: 'garden', folderId: 'ideas', provider: 'codex', model: '', effort: '' });
