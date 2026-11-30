@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 PREFIX = "/planner"
 MAX_BODY = 8 * 1024 * 1024
 MAX_RESPONSE = 32 * 1024 * 1024
-PAGES = {"/", "/tasks", "/calendar", "/contacts", "/notes", "/journals"}
+PAGES = {"/", "/tasks", "/calendar", "/contacts", "/journals"}
 
 
 class DaveUnavailable(Exception):

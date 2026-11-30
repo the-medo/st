@@ -158,7 +158,7 @@ class Events(integration.Daemon):
         fake=Fake()
         events=[{'method':'item/permissions/requestApproval','id':97,'params':{'threadId':'native-thread','permissions':{'network':{'enabled':True}},'reason':'Synthetic spoken approval'}},
             {'method':'item/permissions/requestApproval','id':98,'params':{'threadId':'native-thread','permissions':{'network':{'enabled':True}},'reason':'Synthetic access check'}},
-            {'method':'item/tool/call','id':99,'params':{'threadId':'native-thread','tool':'save_record','arguments':{'kind':'note','title':'Contract test','body':'Isolated'},'callId':'call-1'}},
+            {'method':'item/tool/call','id':99,'params':{'threadId':'native-thread','tool':'save_note','arguments':{'title':'Contract test','body':'Isolated'},'callId':'call-1'}},
             {'method':'item/completed','params':{'threadId':'native-thread','item':{'type':'agentMessage','text':json.dumps({'display_text':'Saved','speech_text':'Saved','status':'completed'})}}},
             {'method':'turn/completed','params':{'threadId':'native-thread','turn':{'status':'completed'}}}]
         self.ask('room','Save my synthetic note');job=rpc({'op':'claim_job'},'owner')
@@ -171,7 +171,7 @@ class Events(integration.Daemon):
         with patch('agent.connection',return_value=fake):
             result=execute(job,{'effective_route':'notes'},CATALOG,emit)
         with sqlite3.connect(self.data/'stapp.sqlite') as db:
-            self.assertEqual(db.execute('SELECT title,body FROM records').fetchall(),[('Contract test','Isolated')])
+            self.assertEqual(db.execute('SELECT title,content_text FROM notes').fetchall(),[('Contract test','Isolated')])
         self.assertEqual(result['confirmed_tools'][0]['call_id'],'call-1')
         self.assertEqual(fake.requests[-1],('thread/unsubscribe',{'threadId':'native-thread'}))
         self.assertTrue(next(x for x in fake.messages if x.get('id')==99)['result']['success'])

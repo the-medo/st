@@ -1,5 +1,8 @@
 mod assistant;
+mod enex;
 mod notes;
+mod notes_http;
+mod notes_store;
 mod photos;
 mod planner;
 mod store;
@@ -31,16 +34,17 @@ use tokio::{
 };
 use tower_http::services::ServeDir;
 #[derive(Clone)]
-struct App {
-    store: Arc<Mutex<Store>>,
-    data: PathBuf,
+pub(crate) struct App {
+    pub(crate) store: Arc<Mutex<Store>>,
+    pub(crate) data: PathBuf,
     owner: String,
     origin: String,
     panel_key: String,
+    gateway_token: String,
     claims: Arc<Mutex<HashMap<String, (Instant, String)>>>,
     planner: Option<planner::Client>,
 }
-type HttpError = (StatusCode, String);
+pub(crate) type HttpError = (StatusCode, String);
 fn err(e: impl std::fmt::Display) -> HttpError {
     (StatusCode::BAD_REQUEST, e.to_string())
 }
@@ -54,8 +58,19 @@ fn is_panel(a: &App, h: &HeaderMap) -> bool {
             .and_then(|x| x.strip_prefix("Bearer "))
             == Some(&a.panel_key)
 }
-fn auth(a: &App, h: &HeaderMap) -> Result<(), HttpError> {
+fn is_gateway(a: &App, h: &HeaderMap) -> bool {
+    let bearer = h
+        .get("authorization")
+        .and_then(|x| x.to_str().ok())
+        .and_then(|x| x.strip_prefix("Bearer "));
+    if !a.gateway_token.is_empty() && bearer == Some(&a.gateway_token) {
+        return true;
+    }
+    !a.panel_key.is_empty() && bearer == Some(&a.panel_key)
+}
+pub(crate) fn auth(a: &App, h: &HeaderMap) -> Result<(), HttpError> {
     if is_panel(a, h)
+        || is_gateway(a, h)
         || (!a.owner.is_empty()
             && h.get("tailscale-user-login").and_then(|x| x.to_str().ok()) == Some(&a.owner))
     {
@@ -69,23 +84,29 @@ fn auth(a: &App, h: &HeaderMap) -> Result<(), HttpError> {
 }
 async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) -> Response {
     let h = req.headers();
+    let path = req.uri().path().to_string();
     let origin = h.get("origin").and_then(|x| x.to_str().ok());
     let host = h.get("host").and_then(|x| x.to_str().ok()).unwrap_or("");
-    if !(host == a.origin.trim_start_matches("https://")
-        || host.split(':').next() == Some("127.0.0.1")
-        || host.split(':').next() == Some("localhost"))
-        || origin.is_some_and(|o| o != a.origin)
-        || h.get("sec-fetch-site").is_some_and(|v| v == "cross-site")
+    let loopback_host = host.split(':').next() == Some("127.0.0.1")
+        || host.split(':').next() == Some("localhost");
+    let trusted_notes_proxy = path.starts_with("/api/notes") && loopback_host && is_gateway(&a, h);
+    if !trusted_notes_proxy
+        && (!(host == a.origin.trim_start_matches("https://") || loopback_host)
+            || origin.is_some_and(|o| o != a.origin)
+            || h.get("sec-fetch-site").is_some_and(|v| v == "cross-site"))
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let embedded = req.uri().path().starts_with("/api/asset/app/");
+    let embedded = path.starts_with("/api/asset/app/");
+    let is_attachment = path.starts_with("/api/notes/attachments/");
     let mut resp = next.run(req).await;
     resp.headers_mut()
         .insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
     resp.headers_mut()
         .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    resp.headers_mut().insert(header::CONTENT_SECURITY_POLICY,(if embedded {"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"} else {"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}).parse().unwrap());
+    if !is_attachment {
+        resp.headers_mut().insert(header::CONTENT_SECURITY_POLICY,(if embedded {"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"} else {"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}).parse().unwrap());
+    }
     resp
 }
 async fn snapshot(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, HttpError> {
@@ -97,7 +118,7 @@ async fn display_snapshot(a: &App) -> Result<Value> {
     if let Some(client) = &a.planner {
         let remote = client.display().await;
         let records = value["records"].as_array_mut().unwrap();
-        records.retain(|r| r["kind"] == "note");
+        records.clear();
         records.extend(
             remote["records"]
                 .as_array()
@@ -328,7 +349,20 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
         }
         if matches!(
             name,
-            "list_notes" | "get_note" | "save_note" | "delete_note"
+            "list_notes"
+                | "search_notes"
+                | "get_note"
+                | "save_note"
+                | "delete_note"
+                | "list_notebooks"
+                | "create_notebook"
+                | "rename_notebook"
+                | "delete_notebook"
+                | "list_tags"
+                | "empty_trash"
+                | "add_attachment"
+                | "delete_attachment"
+                | "import_enex"
         ) {
             return a.store.lock().unwrap().notes(device, v);
         }
@@ -367,10 +401,12 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
             return a.store.lock().unwrap().call(device, &show);
         }
         if name == "save_record" && v["args"]["kind"] == "note" {
-            anyhow::ensure!(
-                v["args"].get("id").is_none_or(|id| id.is_i64()),
-                "Notes use local integer IDs"
-            );
+            let mut forwarded = v.clone();
+            forwarded["name"] = json!("save_note");
+            if let Some(obj) = forwarded["args"].as_object_mut() {
+                obj.remove("kind");
+            }
+            return a.store.lock().unwrap().notes(device, &forwarded);
         }
         if let Some(client) = &a.planner {
             let remote = matches!(
@@ -389,15 +425,7 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
                     if name == "list_task_projects" {
                         return Ok(remote["projects"].clone());
                     }
-                    let mut records = a.store.lock().unwrap().snapshot()?["records"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter(|r| r["kind"] == "note")
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    records.extend(remote["records"].as_array().into_iter().flatten().cloned());
-                    return Ok(json!(records));
+                    return Ok(remote["records"].clone());
                 }
                 let mut args = v["args"].clone();
                 let action = match name {
@@ -533,6 +561,7 @@ async fn main() -> Result<()> {
     let app = App {
         store: Arc::new(Mutex::new(store)),
         panel_key: env::var("STAPP_PANEL_KEY").unwrap_or_default(),
+        gateway_token: env::var("STAPP_GATEWAY_TOKEN").unwrap_or_default(),
         owner: env::var("STAPP_OWNER").unwrap_or_default(),
         origin: env::var("STAPP_ORIGIN").unwrap_or_default(),
         data,
@@ -551,7 +580,7 @@ async fn main() -> Result<()> {
         Path::new(&web).join("index.html").is_file(),
         "Build the kiosk first"
     );
-    let routes = Router::new()
+    let display_routes = Router::new()
         .route(
             "/api/health",
             get(|| async { Json(json!({"status":"ok"})) }),
@@ -563,7 +592,10 @@ async fn main() -> Result<()> {
         .route("/api/frame", get(frame).post(upload_frame))
         .route("/api/asset/{kind}/{name}", get(asset))
         .fallback_service(ServeDir::new(web))
-        .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024));
+    let routes = Router::new()
+        .merge(notes_http::router())
+        .merge(display_routes)
         .layer(middleware::from_fn_with_state(app.clone(), headers))
         .with_state(app);
     let port = env::var("STAPP_PORT")

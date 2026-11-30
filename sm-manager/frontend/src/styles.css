@@ -7,7 +7,7 @@
 body {
   margin: 0;
 }
-@scope (.st-app) to (.st-ovis-root, .st-artifact-editor-canvas) {
+@scope (.st-app) to (.st-ovis-root, .st-artifact-editor-canvas, .st-notes-root) {
   :scope {
     min-height: 100dvh;
   }
@@ -590,25 +590,28 @@ body {
     font-size: 11px;
   }
   :scope:has(.st-ovis-section:not([hidden])),
-  :scope:has(.st-planner-section:not([hidden])) {
+  :scope:has(.st-planner-section:not([hidden])),
+  :scope:has(.st-notes-section:not([hidden])) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
   }
-  .st-main:has(> :is(.st-ovis-section, .st-planner-section):not([hidden])) {
+  .st-main:has(> :is(.st-ovis-section, .st-planner-section, .st-notes-section):not([hidden])) {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-height: 0;
   }
   .st-ovis-section,
-  .st-planner-section {
+  .st-planner-section,
+  .st-notes-section {
     flex: 1;
     min-height: 0;
     margin-inline: -18px;
     overflow: hidden;
   }
-  .st-planner-section {
+  .st-planner-section,
+  .st-notes-section {
     display: flex;
     flex-direction: column;
   }
@@ -621,7 +624,8 @@ body {
   }
   @media (max-width: 1000px) {
     .st-ovis-section,
-    .st-planner-section {
+    .st-planner-section,
+    .st-notes-section {
       margin-inline: -12px;
     }
   }
@@ -637,7 +641,8 @@ body {
       margin-top: 0;
     }
     .st-ovis-section,
-    .st-planner-section {
+    .st-planner-section,
+    .st-notes-section {
       margin-inline: -10px;
     }
     .st-panel > .panel-heading {

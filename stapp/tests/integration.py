@@ -141,7 +141,6 @@ class Daemon(unittest.TestCase):
             starts="2026-11-17T12:00",
             zone="Europe/Budapest",
         )["id"]
-        note = self.tool("save_record", kind="note", title="Ideas")["id"]
         event = self.tool(
             "save_record",
             kind="event",
@@ -153,7 +152,7 @@ class Daemon(unittest.TestCase):
         def row(state, id):
             return next(r for r in state["records"] if r["id"] == id)
 
-        state = self.edit(task, {"version": 0, "done": True})
+        self.edit(task, {"version": 0, "done": True})
         renamed = row(self.edit(task, {"version": 1, "title": "Oat milk"}), task)
         self.assertEqual(
             (renamed["done"], renamed["starts"], renamed["zone"]),
@@ -162,14 +161,9 @@ class Daemon(unittest.TestCase):
         self.assertEqual(
             row(self.edit(task, {"version": 2, "done": False}), task)["done"], False
         )
-        body = "One idea.\nAnother line. 🌙"
-        updated = self.edit(note, {"version": 0, "title": "Moon", "body": body})
-        self.assertGreater(updated["revision"], state["revision"])
-        self.tool("save_record", kind="note", id=note, title="Moonlight")
         for id, patch, token, status in [
-            (note, {"version": 1, "title": "stale", "body": "lost"}, "test-panel", 409),
+            (task, {"version": 1, "title": "stale"}, "test-panel", 409),
             (task, {"version": 3, "title": "unauthorized"}, "wrong-token", 401),
-            (note, {"version": 2, "title": " ", "body": "invalid"}, "test-panel", 400),
             (event, {"version": 0, "title": "different"}, "test-panel", 400),
             (task, {"version": 3, "title": "task", "body": "no"}, "test-panel", 400),
             (9999, {"version": 0, "done": True}, "test-panel", 404),
@@ -178,14 +172,8 @@ class Daemon(unittest.TestCase):
                 self.edit(id, patch, token)
             self.assertEqual(error.exception.code, status)
             error.exception.close()
-        self.stop()
-        self.start()
-        saved = row(json.loads(self.http("/api/display", "test-panel")[0]), note)
-        self.assertEqual(
-            (saved["title"], saved["body"], saved["version"]), ("Moonlight", body, 2)
-        )
 
-    def test_migrate_title_only_note(self):
+    def test_migration_detaches_notes_from_faceplate(self):
         self.stop()
         path = self.data / "stapp.sqlite"
         for suffix in ["", "-wal", "-shm"]:
@@ -193,20 +181,13 @@ class Daemon(unittest.TestCase):
         with sqlite3.connect(path) as db:
             db.executescript((root / "apps/stappd/migrations/001.sql").read_text())
             db.executescript((root / "apps/stappd/migrations/002.sql").read_text())
-            id = db.execute(
-                "INSERT INTO records(kind,title) VALUES('note','Original')"
-            ).lastrowid
+            db.execute(
+                "INSERT INTO records(kind,title) VALUES('note','Old faceplate note')"
+            )
         self.start()
-        note = json.loads(self.http("/api/display", "test-panel")[0])["records"][0]
-        self.assertEqual(
-            (note["title"], note["body"], note["version"]), ("Original", "", 0)
-        )
-        self.assertEqual(
-            self.edit(id, {"version": 0, "title": "Original", "body": "New details"})[
-                "records"
-            ][0]["body"],
-            "New details",
-        )
+        snap = json.loads(self.http("/api/display", "test-panel")[0])
+        self.assertNotIn("notes", snap["spec"]["widgets"])
+        self.assertEqual([r for r in snap["records"] if r["kind"] == "note"], [])
 
     def test_device_delivery_and_resume(self):
         pc = self.ask("pc", "private")
@@ -255,16 +236,47 @@ class Daemon(unittest.TestCase):
                 return json.loads(result.stdout)
             self.assertNotEqual(result.returncode, 0)
             return result.stderr
-        note = cli("notes", "add", "Printer", "--body-file", "-", input="Use PETG\nCheck nozzle")
-        edited = cli("notes", "edit", str(note["id"]), "--title", "Printer setup")
+        note = cli("notes", "add", "Printer", "--notebook", "Workshop", "--tag", "3d", "--pin", "--body-file", "-", input="Use PETG\nCheck nozzle")
+        self.assertTrue(note["is_pinned"])
+        self.assertEqual(cli("notes", "list", "--pinned")[0]["id"], note["id"])
+        edited = cli("notes", "edit", str(note["id"]), "--title", "Printer setup", "--unpin")
         self.assertEqual(edited["body"], note["body"])
+        self.assertFalse(edited["is_pinned"])
+        self.assertEqual(cli("notes", "list", "--pinned"), [])
         self.assertGreater(edited["version"], note["version"])
         self.assertIn("changed", cli("notes", "edit", str(note["id"]), "--version", str(note["version"]), "--body", "stale", ok=False))
         self.assertEqual(cli("notes", "list", "--search", "petg")[0]["title"], "Printer setup")
-        revision = json.loads(self.http("/api/display", "test-panel")[0])["revision"]
+        self.assertEqual(cli("notes", "list", "--notebook", "Workshop", "--tag", "3d")[0]["id"], note["id"])
+        self.assertEqual(cli("notes", "tags", "list")[0]["name"], "3d")
+
+        # Notebook rename & add/delete with --move-to
+        nb = next(nb for nb in cli("notes", "notebooks", "list") if nb["name"] == "Workshop")
+        renamed_nb = cli("notes", "notebooks", "rename", str(nb["id"]), "Lab")
+        self.assertEqual(renamed_nb["name"], "Lab")
+        target_nb = cli("notes", "notebooks", "add", "Archive")
+        self.assertTrue(cli("notes", "notebooks", "delete", str(nb["id"]), "--move-to", str(target_nb["id"]))["deleted"])
+        self.assertEqual(cli("notes", "get", str(note["id"]))["notebook_name"], "Archive")
+
+        # Clear tags & attachments add/delete
+        cleared = cli("notes", "edit", str(note["id"]), "--clear-tags")
+        self.assertEqual(cleared["tags"], [])
+        sample = self.data / "sample.png"
+        sample.write_bytes(b"\x89PNG\r\n\x1a\ncli-attachment")
+        att = cli("notes", "attachments", "add", str(note["id"]), str(sample))
+        self.assertEqual(att["mime"], "image/png")
+        self.assertEqual(len(cli("notes", "get", str(note["id"]))["attachments"]), 1)
+        self.assertTrue(cli("notes", "attachments", "delete", att["id"])["deleted"])
+
+        # Soft delete -> trashed -> restore -> delete -> empty trash
         self.assertTrue(cli("notes", "delete", str(note["id"]))["deleted"])
-        self.assertGreater(json.loads(self.http("/api/display", "test-panel")[0])["revision"], revision)
         self.assertEqual(cli("notes", "list"), [])
+        self.assertEqual(cli("notes", "list", "--trashed")[0]["id"], note["id"])
+        restored = cli("notes", "edit", str(note["id"]), "--restore")
+        self.assertFalse(restored["is_trashed"])
+        self.assertEqual(len(cli("notes", "list")), 1)
+        self.assertTrue(cli("notes", "delete", str(note["id"]))["deleted"])
+        self.assertEqual(cli("notes", "trash", "empty")["deleted"], 1)
+        self.assertEqual(cli("notes", "list", "--trashed"), [])
         self.assertIn("Planner unavailable", cli("tasks", "add", "Must not fall back to SQLite", ok=False))
         for device in ("pc", "room"):
             self.assertIn("active assistant request", cli("--device", device, "notes", "list", ok=False))
@@ -306,7 +318,7 @@ class Daemon(unittest.TestCase):
         self.assertEqual(self.event(job, "poll"), "oat milk")
 
     def test_records_views_and_frame(self):
-        for kind in ("task", "note", "event"):
+        for kind in ("task", "event"):
             self.tool(
                 "save_record",
                 kind=kind,
@@ -314,7 +326,7 @@ class Daemon(unittest.TestCase):
                 starts="2026-11-18T08:00",
                 zone="Europe/Prague",
             )
-        self.assertEqual(len(self.tool("list_records")), 3)
+        self.assertEqual(len(self.tool("list_records")), 2)
         self.tool(
             "save_view",
             name="morning",
@@ -352,6 +364,60 @@ class Daemon(unittest.TestCase):
         self.assertEqual(
             json.loads(self.http("/api/frame", "test-panel")[0])["display"], "SCR-SM1"
         )
+
+    def test_notes_http_api_and_attachments(self):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/notes",
+            data=json.dumps({
+                "title": "Workshop Notes",
+                "notebook": "Workshop",
+                "content_html": "<p>Use <strong>PETG</strong> filament</p>",
+                "tags": ["3d", "printer"],
+            }).encode(),
+            headers={"Authorization": "Bearer test-panel", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(resp.status, 201)
+            created = json.loads(resp.read())
+        note_id = created["id"]
+        self.assertEqual(created["notebook_name"], "Workshop")
+        self.assertEqual(created["tags"], ["3d", "printer"])
+
+        sb = json.loads(self.http("/api/notes/sidebar", "test-panel")[0])
+        self.assertEqual(sb["counts"]["all"], 1)
+        self.assertEqual(sb["notebooks"][0]["name"], "Workshop")
+
+        found = json.loads(self.http("/api/notes?q=PETG", "test-panel")[0])
+        self.assertEqual(found["total"], 1)
+        self.assertEqual(found["notes"][0]["id"], note_id)
+
+        # Upload attachment via multipart
+        boundary = "----st-test-boundary"
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aF1MAAAAASUVORK5CYII="
+        )
+        mp_body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="pixel.png"\r\n'
+            f"Content-Type: image/png\r\n\r\n"
+        ).encode() + png + f"\r\n--{boundary}--\r\n".encode()
+        up_req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/api/notes/{note_id}/attachments",
+            data=mp_body,
+            headers={
+                "Authorization": "Bearer test-panel",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(up_req) as resp:
+            self.assertEqual(resp.status, 201)
+            att = json.loads(resp.read())
+        att_data, att_headers = self.http(f"/api/notes/attachments/{att['id']}", "test-panel")
+        self.assertEqual(att_data, png)
+        self.assertEqual(att_headers["Content-Type"], "image/png")
+        self.assertEqual(att_headers["X-Content-Type-Options"], "nosniff")
 
     def test_worker_loss_and_new_project(self):
         project = rpc({"op": "create_project", "name": "demo"}, "pc")

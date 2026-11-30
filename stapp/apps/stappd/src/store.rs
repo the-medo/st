@@ -14,6 +14,7 @@ pub enum EditResult {
 pub struct Store {
     pub db: Connection,
     pub root: PathBuf,
+    pub assets_dir: PathBuf,
 }
 fn event(db: &Connection, id: &str, kind: &str, body: &str) -> Result<()> {
     db.execute(
@@ -64,12 +65,16 @@ impl Store {
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 6 {
             tx.execute_batch(include_str!("../migrations/006.sql"))?;
         }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 7 {
+            tx.execute_batch(include_str!("../migrations/007.sql"))?;
+        }
         tx.commit()?;
         db.execute(
             "INSERT OR IGNORE INTO projects VALUES('assistant',?,'local')",
             [data.join("assistant").to_string_lossy().as_ref()],
         )?;
-        Ok(Self { db, root })
+        let assets_dir = crate::notes_store::default_assets_dir(data);
+        Ok(Self { db, root, assets_dir })
     }
     pub fn call(&mut self, device: &str, v: &Value) -> Result<Value> {
         let op = field(v, "op")?;
@@ -363,7 +368,7 @@ impl Store {
         )?;
         let records = rows(
             &self.db,
-            "SELECT id,kind,title,starts,zone,done,body,version FROM records ORDER BY id DESC LIMIT 200",
+            "SELECT id,kind,title,starts,zone,done,body,version FROM records WHERE kind != 'note' ORDER BY id DESC LIMIT 200",
             [],
             |r| {
                 Ok(

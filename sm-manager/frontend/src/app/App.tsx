@@ -45,6 +45,9 @@ const Faceplate = lazy(() =>
 const Assistant = lazy(() =>
   import("../features/Assistant").then((m) => ({ default: m.Assistant })),
 );
+const Notes = lazy(() =>
+  import("../features/notes/Notes").then((m) => ({ default: m.Notes })),
+);
 export function App() {
   const location = useLocation(),
     navigate = useNavigate();
@@ -55,6 +58,10 @@ export function App() {
   const planner = location.pathname.startsWith("/planner/");
   const agents =
     location.pathname === "/agents" || location.pathname.startsWith("/agents/");
+  const notes =
+    location.pathname === "/notes" || location.pathname.startsWith("/notes/");
+  const [notesOpened, setNotesOpened] = useState(notes);
+  if (notes && !notesOpened) setNotesOpened(true);
   const [agentsTitle, setAgentsTitle] = useState("Agents");
   const workmode = isWorkmode(location.search);
   const agentsAddress = useRef("/agents");
@@ -69,7 +76,9 @@ export function App() {
         : "Connected";
   const title = agents
     ? agentsTitle
-    : location.pathname === "/"
+    : notes
+      ? "Notes"
+      : location.pathname === "/"
       ? "Home"
       : (navigation.find((n) => `/${n[0]}` === location.pathname)?.[1] ??
         location.pathname
@@ -119,7 +128,7 @@ export function App() {
           id="dashboard"
           data-view={location.pathname.slice(1) || "home"}
           className="st-content"
-          hidden={planner || agents}
+          hidden={planner || agents || notes}
         >
           {config.error && (
             <Notice retry={config.refresh}>{config.error}</Notice>
@@ -161,6 +170,8 @@ export function App() {
               ))}
               <Route path="/planner/*" element={null} />
               <Route path="/agents/*" element={null} />
+              <Route path="/notes" element={null} />
+              <Route path="/notes/*" element={null} />
               <Route
                 path="*"
                 element={
@@ -172,6 +183,11 @@ export function App() {
             </Routes>
           </Suspense>
         </div>
+        {notesOpened && (
+          <Suspense fallback={notes ? <Notice>Loading Notes…</Notice> : null}>
+            <Notes active={notes} workmode={workmode} />
+          </Suspense>
+        )}
         {config.data?.planner && (
           <Planner active={planner} onFrameLoad={shortcuts.connectPlanner} />
         )}

@@ -38,8 +38,10 @@
         "stapp/assistant/manuals/notes.md"
       ],
       "tools": [
-        "list_records",
-        "save_record"
+        "search_notes",
+        "get_note",
+        "save_note",
+        "list_notebooks"
       ],
       "acknowledgement": "I’ll look at your notes."
     },

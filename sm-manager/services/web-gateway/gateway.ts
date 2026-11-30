@@ -5,6 +5,8 @@ export type GatewayConfig = {
   publicOrigin: string;
   monitorOrigin: string;
   ovisOrigin: string;
+  stappOrigin?: string;
+  stappToken?: string;
   ownerLogin?: string;
   ownerAuth?: OwnerAuthConfig;
   ovisToken?: string;
@@ -32,7 +34,7 @@ const blocked =
 // Cross-site links may open the app shell; APIs, assets and embedded documents
 // still require the usual origin checks. Keep these routes aligned with web.py.
 const shellPath =
-  /^\/(?:overview|projects|containers|github|storage|artifacts|zed|dbs|air-quality|faceplate|assistant|agents(?:\/(?:chat|session)\/.*)?|planner\/(?:tasks|calendar|contacts|notes|journals))?$/;
+  /^\/(?:overview|projects|containers|github|storage|artifacts|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|agents(?:\/(?:chat|session)\/.*)?|planner\/(?:tasks|calendar|contacts|journals))?$/;
 const closeCode = (code: number) =>
   code === 1000 || code === 1001 || (code >= 3000 && code <= 4999)
     ? code
@@ -40,10 +42,12 @@ const closeCode = (code: number) =>
 export function createGateway(config: GatewayConfig) {
   const publicUrl = new URL(config.publicOrigin),
     monitor = new URL(config.monitorOrigin),
-    ovis = new URL(config.ovisOrigin);
+    ovis = new URL(config.ovisOrigin),
+    stapp = config.stappOrigin ? new URL(config.stappOrigin) : null;
   if (
     !["127.0.0.1", "localhost", "[::1]"].includes(monitor.hostname) ||
-    !["127.0.0.1", "localhost", "[::1]"].includes(ovis.hostname)
+    !["127.0.0.1", "localhost", "[::1]"].includes(ovis.hostname) ||
+    (stapp && !["127.0.0.1", "localhost", "[::1]"].includes(stapp.hostname))
   )
     throw new Error("Upstreams must use loopback");
   const auth = config.ownerAuth
@@ -60,9 +64,13 @@ export function createGateway(config: GatewayConfig) {
     async fetch(request, server) {
       if (
         request.method === "POST" &&
-        /^\/api\/artifacts\/[a-f0-9]{32}\/publish$/.test(
+        (/^\/api\/artifacts\/[a-f0-9]{32}\/publish$/.test(
           new URL(request.url).pathname,
-        )
+        ) ||
+          new URL(request.url).pathname === "/notes/api/import/enex" ||
+          /^\/notes\/api\/\d+\/attachments$/.test(
+            new URL(request.url).pathname,
+          ))
       )
         server.timeout(request, 255);
       const url = new URL(request.url),
@@ -122,17 +130,34 @@ export function createGateway(config: GatewayConfig) {
         url.pathname.startsWith("/agents/assets/") ||
         url.pathname.startsWith("/agents/media/") ||
         url.pathname.startsWith("/agents/page-media/");
+      const notesRoute =
+        url.pathname === "/notes/api" ||
+        url.pathname.startsWith("/notes/api/");
       if (
-        ovisRoute &&
+        (ovisRoute || notesRoute) &&
         !auth &&
         host === publicUrl.host &&
         config.ownerLogin &&
         request.headers.get("tailscale-user-login")?.toLowerCase() !==
           config.ownerLogin.toLowerCase()
       )
-        return new Response("Agents owner access required", { status: 403 });
-      const target = new URL(ovisRoute ? ovis : monitor);
-      target.pathname = ovisRoute ? url.pathname.slice(7) : url.pathname;
+        return new Response(
+          notesRoute ? "Notes owner access required" : "Agents owner access required",
+          { status: 403 },
+        );
+      if (notesRoute && !stapp)
+        return Response.json(
+          { error: "Notes service is not configured" },
+          { status: 503, headers: { "cache-control": "no-store" } },
+        );
+      const target = new URL(
+        ovisRoute ? ovis : notesRoute && stapp ? stapp : monitor,
+      );
+      target.pathname = ovisRoute
+        ? url.pathname.slice(7)
+        : notesRoute
+          ? "/api/notes" + url.pathname.slice(10)
+          : url.pathname;
       target.search = url.search;
       if (
         ovisRoute &&
@@ -174,6 +199,13 @@ export function createGateway(config: GatewayConfig) {
       // The private backend credential is added only after ingress authorization; it never reaches a browser.
       if (ovisRoute && config.ovisToken)
         headers.set("authorization", `Bearer ${config.ovisToken}`);
+      if (notesRoute && stapp) {
+        headers.set("host", stapp.host);
+        headers.delete("origin");
+        headers.delete("sec-fetch-site");
+        if (config.stappToken)
+          headers.set("authorization", `Bearer ${config.stappToken}`);
+      }
       if (url.pathname === "/agents/ws") {
         if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
           return new Response("WebSocket upgrade required", { status: 426 });
@@ -311,7 +343,9 @@ export function createGateway(config: GatewayConfig) {
           {
             error: ovisRoute
               ? "Agents temporarily unavailable"
-              : "Monitor temporarily unavailable",
+              : notesRoute
+                ? "Notes temporarily unavailable"
+                : "Monitor temporarily unavailable",
           },
           { status: 503, headers: { "cache-control": "no-store" } },
         );

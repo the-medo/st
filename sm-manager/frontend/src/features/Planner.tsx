@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { isWorkmode, withWorkmode } from "../lib/workmode";
 import { themeName } from "@st/theme";
 import { Notice } from "../components/Ui";
-const pages = new Set(["tasks", "calendar", "contacts", "notes", "journals"]);
+const pages = new Set(["tasks", "calendar", "contacts", "journals"]);
 export function plannerPath(value: unknown): string | null {
   if (typeof value !== "string" || !value.startsWith("/planner/")) return null;
   const u = new URL(value, location.origin);

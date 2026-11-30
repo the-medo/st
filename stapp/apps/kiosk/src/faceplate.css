@@ -74,7 +74,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .time-label { font-size: 11px; font-weight: 600; letter-spacing: .05em; opacity: .85; }
 .landscape .connection { color: #fff; background: #161619bd; border: 1px solid #ffffff28; border-radius: 99px; line-height: 1; padding: 7px 10px; }
 .widgets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(155px,48%),1fr); gap: clamp(7px,1vw,16px); overflow-x: auto; min-height: 0; }
-.widgets.standard { grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr); }
+.widgets.standard { grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); }
 .widget { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
   padding: clamp(10px,1.6vh,21px) clamp(9px,1.4vw,23px); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .widget-title { gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); flex-shrink: 0; }

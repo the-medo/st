@@ -37,6 +37,8 @@ test("cross-site links open app pages without allowing cross-site APIs or embedd
       "/agents/session/example",
       "/assistant",
       "/artifacts",
+      "/notes",
+      "/notes/42",
       "/planner/tasks",
       "/planner/calendar",
     ])
@@ -46,6 +48,8 @@ test("cross-site links open app pages without allowing cross-site APIs or embedd
       "/api/night-mode",
       "/agents/api/medo/catalog",
       "/agents/ws",
+      "/notes/api/sidebar",
+      "/planner/notes",
       "/planner/api/tasks",
       "/planner/calendar?st-embedded=1",
       "/assets/example.js",
@@ -313,5 +317,62 @@ test("local ingress drops proxy assertions while public ingress preserves Tailsc
   } finally {
     gateway.stop(true);
     backend.stop(true);
+  }
+});
+
+test("proxies /notes/api/* to stappd with owner check and injected bearer token", async () => {
+  const stapp = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (r) =>
+      Response.json({
+        path: new URL(r.url).pathname,
+        auth: r.headers.get("authorization"),
+        host: r.headers.get("host"),
+        origin: r.headers.get("origin"),
+      }),
+  });
+  const monitor = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("monitor"),
+  });
+  const gateway = createGateway({
+    port: 0,
+    publicOrigin: "https://st.example.test",
+    monitorOrigin: `http://127.0.0.1:${monitor.port}`,
+    ovisOrigin: `http://127.0.0.1:${monitor.port}`,
+    stappOrigin: `http://127.0.0.1:${stapp.port}`,
+    stappToken: "secret-panel-key",
+    ownerLogin: "owner@example.test",
+  });
+  try {
+    const base = `http://127.0.0.1:${gateway.port}`;
+    const ok = await fetch(`${base}/notes/api/sidebar`, {
+      headers: {
+        host: "st.example.test",
+        origin: "https://st.example.test",
+        "tailscale-user-login": "owner@example.test",
+      },
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({
+      path: "/api/notes/sidebar",
+      auth: "Bearer secret-panel-key",
+      host: `127.0.0.1:${stapp.port}`,
+      origin: null,
+    });
+    const denied = await fetch(`${base}/notes/api/sidebar`, {
+      headers: {
+        host: "st.example.test",
+        origin: "https://st.example.test",
+        "tailscale-user-login": "other@example.test",
+      },
+    });
+    expect(denied.status).toBe(403);
+  } finally {
+    gateway.stop(true);
+    stapp.stop(true);
+    monitor.stop(true);
   }
 });

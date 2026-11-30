@@ -52,6 +52,20 @@ def render_units(config, runtime, service_path):
                'monitorOrigin': f"http://127.0.0.1:{settings['monitor_port']}",
                'ovisOrigin': f"http://127.0.0.1:{settings['ovis_port']}",
                'ownerLogin': settings['owner_login'], 'ovisToken': token}
+    stapp_dir = Path.home() / '.config/stapp'
+    panel_key = stapp_dir / 'panel.key'
+    if panel_key.is_file():
+        stapp_port = 18641
+        host_env = stapp_dir / 'host.env'
+        if host_env.is_file():
+            for line in host_env.read_text().splitlines():
+                if line.startswith('STAPP_PORT='):
+                    try:
+                        stapp_port = int(line.split('=', 1)[1].strip())
+                    except ValueError:
+                        pass
+        gateway['stappOrigin'] = f'http://127.0.0.1:{stapp_port}'
+        gateway['stappToken'] = panel_key.read_text().strip()
     identity_origin = settings['identity_origin']
     if identity_origin != config['public_url']:
         gateway['ownerAuth'] = {'origin': identity_origin,

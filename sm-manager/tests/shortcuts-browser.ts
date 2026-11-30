@@ -58,7 +58,7 @@ export async function verifyShortcuts(page: Page, base: string) {
       .evaluate((el) => getComputedStyle(el).strokeDashoffset),
     "0px",
   );
-  assert.equal(await page.locator(".st-shortcut-key:visible").count(), 14);
+  assert.equal(await page.locator(".st-shortcut-key:visible").count(), 16);
   if (process.env.ST_SHORTCUT_EVIDENCE)
     await page.screenshot({
       path: `${process.env.ST_SHORTCUT_EVIDENCE}-ready.png`,

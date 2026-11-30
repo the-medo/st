@@ -21,6 +21,7 @@ import {
   LayoutDashboard,
   Monitor,
   MoreHorizontal,
+  NotebookPen,
   PanelsTopLeft,
   Wind,
   X,
@@ -43,6 +44,7 @@ export const navigation = [
   ["containers", "Containers", "containers", "N"],
   ["github", "GitHub", "github", "G"],
   ["storage", "Storage", "storage", "S"],
+  ["notes", "Notes", "notes", "E"],
   ["zed", "Zed", "/zed.svg", "Z"],
   ["dbs", "DBs", "/db.svg", "D"],
 ] as const;
@@ -56,6 +58,7 @@ const icons = {
   home: House,
   tasks: CheckSquare,
   calendar: CalendarDays,
+  notes: NotebookPen,
   assistant: AudioLines,
   faceplate: Monitor,
   air: Wind,
@@ -240,6 +243,7 @@ export function MainNavigation({
     path: "/assistant",
     label: "Assistant",
     icon: "assistant",
+    key: "V",
   };
   const devices: Destination[] = [
     { path: "/faceplate", label: "Faceplate", icon: "faceplate", key: "F" },

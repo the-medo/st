@@ -72,14 +72,23 @@ planner's available occurrence window. Recurring calendar creation is not expose
 ## Notes and task projects
 
 ```sh
-st notes list --search printer
-st notes add "Printer setup" --body "Use the PETG profile"
+st notes list --search printer [--notebook NAME] [--tag TAG] [--pinned] [--trashed] [--sort updated_desc|created_desc|title_asc] [--limit N]
+st notes add "Printer setup" --notebook Workshop --tag 3d --body "Use the PETG profile" [--pin]
 st notes add "Meeting notes" --body-file ./meeting.txt
 printf 'First line\nSecond line\n' | st notes add "Checklist" --body-file -
 st notes get NOTE_ID
-st notes edit NOTE_ID --title "Printer settings"
+st notes edit NOTE_ID --title "Printer settings" [--notebook NAME] [--tag TAG | --clear-tags] [--pin | --unpin] [--restore]
 st notes edit NOTE_ID --body-file ./updated.txt
-st notes delete NOTE_ID
+st notes delete NOTE_ID [--permanent]
+st notes notebooks list
+st notes notebooks add "Workshop" [--stack Home]
+st notes notebooks rename NOTEBOOK_ID "Lab"
+st notes notebooks delete NOTEBOOK_ID [--move-to TARGET_NOTEBOOK_ID]
+st notes tags list
+st notes attachments add NOTE_ID ./diagram.png [--mime image/png]
+st notes attachments delete ATTACHMENT_ID
+st notes trash empty
+st notes import-enex ./enex [--notebook NAME]
 
 st planner projects list
 st planner projects add "House" --color '#4f9f80' --visible true

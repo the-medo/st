@@ -50,13 +50,11 @@ const plannerKeys = {
   contacts: "O",
   calendar: "C",
   tasks: "T",
-  notes: "N",
   journals: "J",
 };
 const newLabels: Record<string, string> = {
   contacts: "New",
   tasks: "New task",
-  notes: "New note",
   journals: "New journal",
 };
 

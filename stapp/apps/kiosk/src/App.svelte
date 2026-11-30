@@ -15,7 +15,7 @@
   const date = new Intl.DateTimeFormat(undefined, {weekday: 'long', month: 'long', day: 'numeric'});
   const zone = new Intl.DateTimeFormat(undefined, {timeZoneName:'short'});
   const storageKey = 'stapp-panel';
-  let panel: Panel = $state({ view:'home', revision:0, spec:{kind:'dashboard',widgets:['calendar','tasks','notes']}, records:[], views:['home','clock'] });
+  let panel: Panel = $state({ view:'home', revision:0, spec:{kind:'dashboard',widgets:['calendar','tasks']}, records:[], views:['home','clock'] });
   let theme = $derived(findTheme(panel.theme));
   let seam = $derived(theme.id === 'dune' ? seamLight : seamDark);
   let now = $state(new Date());

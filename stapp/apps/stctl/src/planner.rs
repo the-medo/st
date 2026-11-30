@@ -301,10 +301,70 @@ fn date(value: &str) -> std::result::Result<String, String> {
     }
 }
 #[derive(Subcommand)]
+pub enum NotebookOp {
+    List,
+    Add {
+        name: String,
+        #[arg(long)]
+        stack: Option<String>,
+    },
+    Rename {
+        id: i64,
+        name: String,
+        #[arg(long)]
+        stack: Option<String>,
+    },
+    Delete {
+        id: i64,
+        /// Move existing notes into this target notebook ID before deleting.
+        #[arg(long)]
+        move_to: Option<i64>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TagOp {
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum TrashOp {
+    /// Permanently delete all trashed notes and unreferenced attachments.
+    Empty,
+}
+
+#[derive(Subcommand)]
+pub enum AttachmentOp {
+    /// Attach a local file to a note (stored on the configured NAS assets directory).
+    Add {
+        note_id: i64,
+        path: PathBuf,
+        #[arg(long)]
+        mime: Option<String>,
+    },
+    /// Remove an attachment by ID (and delete its blob if unreferenced).
+    Delete {
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum NoteOp {
     List {
         #[arg(long)]
         search: Option<String>,
+        #[arg(long)]
+        notebook: Option<String>,
+        #[arg(long)]
+        tag: Option<String>,
+        #[arg(long)]
+        pinned: bool,
+        #[arg(long)]
+        trashed: bool,
+        #[arg(long, value_parser = ["updated_desc", "created_desc", "title_asc"])]
+        sort: Option<String>,
+        #[arg(long)]
+        limit: Option<i64>,
     },
     Get {
         id: i64,
@@ -313,6 +373,12 @@ pub enum NoteOp {
         title: String,
         #[command(flatten)]
         body: Body,
+        #[arg(long)]
+        notebook: Option<String>,
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        #[arg(long)]
+        pin: bool,
     },
     Edit {
         id: i64,
@@ -321,12 +387,48 @@ pub enum NoteOp {
         #[command(flatten)]
         body: Body,
         #[arg(long)]
+        notebook: Option<String>,
+        #[arg(long = "tag", conflicts_with = "clear_tags")]
+        tags: Vec<String>,
+        #[arg(long)]
+        clear_tags: bool,
+        #[arg(long, conflicts_with = "unpin")]
+        pin: bool,
+        #[arg(long)]
+        unpin: bool,
+        #[arg(long)]
+        restore: bool,
+        #[arg(long)]
         version: Option<i64>,
     },
     Delete {
         id: i64,
         #[arg(long)]
         version: Option<i64>,
+        #[arg(long)]
+        permanent: bool,
+    },
+    Notebooks {
+        #[command(subcommand)]
+        command: NotebookOp,
+    },
+    Tags {
+        #[command(subcommand)]
+        command: TagOp,
+    },
+    Trash {
+        #[command(subcommand)]
+        command: TrashOp,
+    },
+    Attachments {
+        #[command(subcommand)]
+        command: AttachmentOp,
+    },
+    /// Import an Evernote .enex file or a directory of .enex files.
+    ImportEnex {
+        path: PathBuf,
+        #[arg(long)]
+        notebook: Option<String>,
     },
 }
 #[derive(Args, Default)]
@@ -381,16 +483,36 @@ pub struct Client<'a> {
     pub ssh: Option<&'a str>,
     pub device: &'a str,
 }
+fn is_note_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "list_notes"
+            | "search_notes"
+            | "get_note"
+            | "save_note"
+            | "delete_note"
+            | "list_notebooks"
+            | "create_notebook"
+            | "rename_notebook"
+            | "delete_notebook"
+            | "list_tags"
+            | "empty_trash"
+            | "add_attachment"
+            | "delete_attachment"
+            | "import_enex"
+    )
+}
+
 impl Client<'_> {
     pub fn call(&self, name: &str, args: Value) -> Result<Value> {
         st_core::exchange(
-            &json!({"op":"tools","name":name,"args":args,"planner": !name.ends_with("_note") && !name.ends_with("_notes")}),
+            &json!({"op":"tools","name":name,"args":args,"planner": !is_note_tool(name)}),
             self.ssh,
             self.device,
         )
     }
     fn write(&self, name: &str, args: Value) -> Result<Value> {
-        let request = json!({"op":"tools","name":name,"args":args,"planner": !name.ends_with("_note") && !name.ends_with("_notes"),"key":Uuid::new_v4().to_string()});
+        let request = json!({"op":"tools","name":name,"args":args,"planner": !is_note_tool(name),"key":Uuid::new_v4().to_string()});
         st_core::exchange(&request, self.ssh, self.device).with_context(|| {
             // Keep the exact version and key after a lost response; never re-read and
             // accidentally complete another occurrence. JSON is data, not shell code.
@@ -605,17 +727,70 @@ impl Client<'_> {
     }
     pub fn notes(&self, command: NoteOp) -> Result<Value> {
         match command {
-            NoteOp::List { search } => Ok(json!(self.records("note", search.as_deref())?)),
+            NoteOp::List {
+                search,
+                notebook,
+                tag,
+                pinned,
+                trashed,
+                sort,
+                limit,
+            } => {
+                let mut args = json!({});
+                if let Some(q) = search {
+                    args["q"] = json!(q);
+                }
+                if let Some(nb) = notebook {
+                    args["notebook"] = json!(nb);
+                }
+                if let Some(t) = tag {
+                    args["tag"] = json!(t);
+                }
+                if pinned {
+                    args["pinned"] = json!(true);
+                }
+                if trashed {
+                    args["trashed"] = json!(true);
+                }
+                if let Some(s) = sort {
+                    args["sort"] = json!(s);
+                }
+                if let Some(l) = limit {
+                    args["limit"] = json!(l);
+                }
+                self.call("list_notes", args)
+            }
             NoteOp::Get { id } => self.call("get_note", json!({"id":id})),
-            NoteOp::Add { title, body } => {
+            NoteOp::Add {
+                title,
+                body,
+                notebook,
+                tags,
+                pin,
+            } => {
                 let mut args = json!({"title":title});
                 body.apply(&mut args)?;
+                if let Some(nb) = notebook {
+                    args["notebook"] = json!(nb);
+                }
+                if !tags.is_empty() {
+                    args["tags"] = json!(tags);
+                }
+                if pin {
+                    args["is_pinned"] = json!(true);
+                }
                 self.write("save_note", args)
             }
             NoteOp::Edit {
                 id,
                 title,
                 body,
+                notebook,
+                tags,
+                clear_tags,
+                pin,
+                unpin,
+                restore,
                 version,
             } => {
                 let mut args = json!({});
@@ -623,6 +798,22 @@ impl Client<'_> {
                     args["title"] = json!(title);
                 }
                 body.apply(&mut args)?;
+                if let Some(nb) = notebook {
+                    args["notebook"] = json!(nb);
+                }
+                if clear_tags {
+                    args["tags"] = json!([]);
+                } else if !tags.is_empty() {
+                    args["tags"] = json!(tags);
+                }
+                if pin {
+                    args["is_pinned"] = json!(true);
+                } else if unpin {
+                    args["is_pinned"] = json!(false);
+                }
+                if restore {
+                    args["is_trashed"] = json!(false);
+                }
                 ensure!(
                     !args.as_object().unwrap().is_empty(),
                     "Supply at least one field to edit"
@@ -634,12 +825,77 @@ impl Client<'_> {
                 };
                 self.write("save_note", args)
             }
-            NoteOp::Delete { id, version } => {
+            NoteOp::Delete {
+                id,
+                version,
+                permanent,
+            } => {
                 let version = match version {
                     Some(v) => json!(v),
                     None => self.call("get_note", json!({"id":id}))?["version"].clone(),
                 };
-                self.write("delete_note", json!({"id":id,"version":version}))
+                self.write(
+                    "delete_note",
+                    json!({"id":id,"version":version,"permanent":permanent}),
+                )
+            }
+            NoteOp::Notebooks { command } => match command {
+                NotebookOp::List => self.call("list_notebooks", json!({})),
+                NotebookOp::Add { name, stack } => {
+                    let mut args = json!({"name": name});
+                    if let Some(s) = stack {
+                        args["stack"] = json!(s);
+                    }
+                    self.call("create_notebook", args)
+                }
+                NotebookOp::Rename { id, name, stack } => {
+                    let mut args = json!({"id": id, "name": name});
+                    if let Some(s) = stack {
+                        args["stack"] = json!(s);
+                    }
+                    self.call("rename_notebook", args)
+                }
+                NotebookOp::Delete { id, move_to } => {
+                    let mut args = json!({"id": id});
+                    if let Some(target) = move_to {
+                        args["move_to"] = json!(target);
+                    }
+                    self.call("delete_notebook", args)
+                }
+            },
+            NoteOp::Tags { command } => match command {
+                TagOp::List => self.call("list_tags", json!({})),
+            },
+            NoteOp::Trash { command } => match command {
+                TrashOp::Empty => self.call("empty_trash", json!({})),
+            },
+            NoteOp::Attachments { command } => match command {
+                AttachmentOp::Add {
+                    note_id,
+                    path,
+                    mime,
+                } => {
+                    let abs = std::fs::canonicalize(&path)
+                        .with_context(|| format!("Locate {}", path.display()))?;
+                    let mut args = json!({
+                        "note_id": note_id,
+                        "path": abs.to_string_lossy(),
+                    });
+                    if let Some(m) = mime {
+                        args["mime"] = json!(m);
+                    }
+                    self.call("add_attachment", args)
+                }
+                AttachmentOp::Delete { id } => self.call("delete_attachment", json!({"id": id})),
+            },
+            NoteOp::ImportEnex { path, notebook } => {
+                let abs = std::fs::canonicalize(&path)
+                    .with_context(|| format!("Locate {}", path.display()))?;
+                let mut args = json!({"path": abs.to_string_lossy()});
+                if let Some(nb) = notebook {
+                    args["notebook"] = json!(nb);
+                }
+                self.call("import_enex", args)
             }
         }
     }
