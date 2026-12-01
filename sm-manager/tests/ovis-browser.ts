@@ -1,4 +1,5 @@
 import { resourcesFixture, verifyResourcesPanel } from "./resources-browser";
+import { verifyArtifactLinks } from "./artifact-links-browser";
 import { chromium } from "playwright-core";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -19,7 +20,7 @@ const fixture = Bun.spawn(["python3", "tests/serve_v2_fixture.py"], {
 fixture.stdin.write(
   JSON.stringify(
     Object.fromEntries(
-      ["ui-config", "snapshot", "history", "zed", "dbs"].map((name) => [
+      ["ui-config", "snapshot", "history", "zed", "dbs", "artifacts"].map((name) => [
         `/api/${name}`,
         fixtureApi(new URL(`http://fixture/api/${name}`), "GET"),
       ]),
@@ -95,7 +96,8 @@ try {
     errors.push(e.message);
     console.error(e.message);
   });
-  await page.addInitScript({ content: setup + completionDemoFixture + resourcesFixture });
+  // Demo transport belongs to the console, not sandboxed artifact documents.
+  await page.addInitScript({ content: `if (window === window.top) {\n${setup}${completionDemoFixture}${resourcesFixture}\n}` });
   await page.route("**/*", (route) =>
     new URL(route.request().url()).hostname === "127.0.0.1"
       ? route.continue()
@@ -204,6 +206,7 @@ try {
     "Host theme preserves the standalone preference",
   );
 
+  await verifyArtifactLinks(page);
   await page
     .locator(".composer-text:visible")
     .fill("Draft stays here until I send it.");

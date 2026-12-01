@@ -1,6 +1,7 @@
 import { ResourcesPanel } from "./components/ResourcesPanel.tsx";
 import { ResourceActivityContext, type ResourceActivity } from "./lib/resourceActivity.ts";
 import type { HostShortcuts } from "./lib/hostShortcuts.ts";
+import type { HostArtifacts } from "./lib/hostArtifacts.ts";
 import sheepIcon from './assets/brand/sheep.png';
 import type { MedoCatalog } from '../shared/medo.ts';
 import { MedoConversation } from './components/MedoConversation.tsx';
@@ -253,11 +254,12 @@ function Brand() {
   );
 }
 
-export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
+export function App({ hostShortcuts, hostArtifacts }: { hostShortcuts?: HostShortcuts; hostArtifacts?: HostArtifacts } = {}) {
   const t = useT();
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
   const { settings, resolvedTheme, resolvedEntry, hostAppearance, update: updateSettings } = useSettings();
   const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [artifact, setArtifact] = useState<{ id: string; threadId: string } | null>(null);
   const [resourceActivity, setResourceActivity] = useState<ResourceActivity | null>(null);
   const stConversations = hostAppearance !== undefined && import.meta.env.VITE_MEDO_PROJECTS === "1";
   const [catalog, setCatalog] = useState<MedoCatalog | null>(null);
@@ -527,6 +529,9 @@ export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
   const picturesByDefault = shownTerminal?.hasTerminalHistory() === true
     || (shownTerminal?.featuresListed() !== true && shownHerdr?.runtime === "herdr-core" && shownHerdr.terminal_attach !== false);
   const selectedChat = selectedMachineId === "local" ? catalog?.chats.find((chat) => chat.paneId === selectedPaneId) : undefined;
+  const artifactThreadId = savedThreadId ?? selectedChat?.id;
+  const artifactShown = artifact !== null && artifact.threadId === artifactThreadId && !newConversation && !inbox.shown;
+  useEffect(() => setArtifact(null), [artifactThreadId, newConversation]);
   const selectedTitle = newConversation ? 'New conversation' : savedThreadId ? savedChat?.title || 'Saved conversation' : selectedChat?.title || (selectedPane ? displayPaneTitle(selectedPane) : null);
   const tabPanelLabel = paneTabPanelLabel(snapshot, selectedPane, t);
   const selectedAgent = selectedPane?.agent ?? null;
@@ -958,6 +963,9 @@ export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
   useEffect(() => {
     if ((viewing !== null && fileDocked) || (filesOpen && filesDocked) || webPage !== null || browserShown) setResourcesOpen(false);
   }, [viewing, fileDocked, filesOpen, filesDocked, webPage, browserShown]);
+  useEffect(() => {
+    if (resourcesOpen || (viewing !== null && fileDocked) || (filesOpen && filesDocked) || webPage !== null || browserShown) setArtifact(null);
+  }, [resourcesOpen, viewing, fileDocked, filesOpen, filesDocked, webPage, browserShown]);
 
   if (locked === null) {
     // the auth state is unknown until /api/health or /api/session answers (ten seconds when
@@ -1153,6 +1161,10 @@ export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
         ) : (
           <>{!stConversations && <Brand />}<span className="machine-context-name">{selectedMachine?.name ?? selectedMachineId}</span></>
         )}
+        {stConversations && !newConversation && !inbox.shown && artifactThreadId && hostArtifacts?.conversationList(artifactThreadId, (id) => {
+          setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null);
+          setArtifact({ id, threadId: artifactThreadId });
+        })}
         {!newConversation && !savedThreadId && selectedPane && (isSheetWidth || inMode) && !inbox.shown && (
           <LensToggle view={view} peek={terminalPeek !== null} terminalAttach={terminalAttach} thread={inMode}
             title={(label) => shortcutTitle(label, "toggle-view")} onToggle={() => actions.toggleView("header")} />
@@ -1235,6 +1247,7 @@ export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             {import.meta.env.VITE_MEDO_PROJECTS === "1" ? <MedoProjects selectedPaneId={newConversation ? null : selectedPaneId} hostShortcuts={hostShortcuts} selectedThreadId={newConversation ? null : savedThreadId} onCatalog={setCatalog} composing={newConversation !== null}
+              projectArtifacts={hostArtifacts?.projectLink}
               onNew={(page) => { setNewConversation({ ...page, key: ++newConversationKey.current }); setDrawerOpen(false); setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}
               onRead={(chat) => { setNewConversation(null); setSavedThreadId(chat.id); setDrawerOpen(false); }}
               headerActions={stConversations ? (wideScreen ? (!sidebarCollapsed && sidebarToggle) : <button type="button" aria-label={t("Close workspace list")} title={t("Close workspace list")} onClick={() => setDrawerOpen(false)}><X size={18} /></button>) : undefined}
@@ -1456,6 +1469,8 @@ export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
         </div>
         </WebPanelContext.Provider>
         </OpenFileContext.Provider>
+        {artifactShown && hostArtifacts?.panel({ artifactId: artifact.id, threadId: artifact.threadId, docked: filePanelAvailable,
+          panelStart: <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />, onClose: () => setArtifact(null) })}
         {!newConversation && resourcesOpen && stConversations && selectedMachineId === "local" && (savedThreadId ? savedChat?.provider !== "claude" : selectedAgent === "codex") && <ResourcesPanel key={savedThreadId ?? selectedPaneId}
           paneId={savedThreadId ? `medo:${savedThreadId}` : selectedPaneId!}
           activity={resourceActivity?.paneId === (savedThreadId ? `medo:${savedThreadId}` : selectedPaneId) && resourceActivity.machineId === selectedMachineId ? resourceActivity : null}
@@ -1468,7 +1483,7 @@ export function App({ hostShortcuts }: { hostShortcuts?: HostShortcuts } = {}) {
         {webPage !== null && !(viewing !== null && fileDocked) &&
           <WebPanel key={webPage} url={webPage} docked={filePanelAvailable} covered={webDialogCover} onClose={closeWebPage} panelStart={filePanelAvailable ? <FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} /> : undefined} />}
         {/* a tab open beside the pane takes the right panel's place: both would squeeze the conversation */}
-        {desktopBrowser !== null && filePanelAvailable && !inMode && !browserShown && <MachineContext.Provider value={selectedMachineId}>
+        {desktopBrowser !== null && filePanelAvailable && !inMode && !browserShown && !artifactShown && <MachineContext.Provider value={selectedMachineId}>
           <BrowserSidePanel browser={desktopBrowser} pane={selectedPane ? { id: selectedPane.pane_id, agent: selectedAgent, status: selectedPane.agent_status } : null}
             agentOf={(paneId) => machines.find((machine) => machine.id === "local")?.snapshot?.panes.find((pane) => pane.pane_id === paneId)?.agent ?? null}
             onOpen={openBrowserTab} />

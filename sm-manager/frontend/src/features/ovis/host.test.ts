@@ -32,6 +32,20 @@ test("late terminal history cannot undo route exit before the inactive host comm
   // until React commits the next screen. Its final URL write must be ignored.
   install("location", new URL("https://st.test/overview"));
   hostWindow.history.replaceState(null, "", "/overview?pane=fixture&view=terminal");
+  hostWindow.history.pushState({ sheet: "late" }, "");
   expect(navigate).not.toHaveBeenCalled();
   expect(replaceState).not.toHaveBeenCalled();
+});
+
+test("state-only sheet navigation keeps the current Agents address and router state", () => {
+  const navigate = mock(() => {});
+  install("window", globalThis);
+  install("history", { state: { usr: { pane: "fixture" } } });
+  install("location", new URL("https://st.test/agents?pane=fixture&workmode=1"));
+  setOvisHost({ root: {} as HTMLElement, active: true, navigate, title: () => {} });
+  const state = { ...hostWindow.history.state, sheet: "artifact" };
+  hostWindow.history.pushState(state, "");
+  expect(navigate).toHaveBeenLastCalledWith("/agents?pane=fixture&workmode=1", false, state);
+  hostWindow.history.replaceState(state, "", null);
+  expect(navigate).toHaveBeenLastCalledWith("/agents?pane=fixture&workmode=1", true, state);
 });

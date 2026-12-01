@@ -17,6 +17,20 @@ entry is omitted. Current chat selection and draft state survive ST navigation;
 its query-based links can be refreshed or opened directly at `/agents?...`.
 The standalone entry remains buildable for compatibility.
 
+Optional `hostArtifacts` slots put the host's project link between New conversation
+and Project actions and its conversation artifact list before Chat / Terminal.
+The host owns the library request and React Router links. It matches `source_chat`
+to the catalog's conversation ID (or saved-history ID), never a pane ID or project.
+Polling pauses outside Agents. Project filters live in `/artifacts?project=ID`;
+an empty value means No project and an absent value means All projects.
+
+Ordinary clicks open the host's artifact panel; modified clicks retain the library
+link. Ovis supplies its existing panel resize control and closes competing panes.
+Conversation changes close the preview. Narrow windows use the existing dialog
+and sheet-history behavior; the host adapter forwards state-only history writes
+so browser Back dismisses a sheet before leaving Agents. `ArtifactPreview` is
+shared with the library and preserves its HTML sandbox and signed preview URLs.
+
 `tests/ovis-browser.ts` bundles Ovis's MIT-licensed demo transport and synthetic
 Medo catalog. It exercises the actual production frontend without opening a
 real chat or a live terminal. Fixtures under `app/site/demo` are upstream demo

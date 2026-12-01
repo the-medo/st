@@ -91,6 +91,12 @@ Original conversation action opens saved history in a read-only dialog; later
 edits keep that origin. Artifacts created directly in the library can have no
 conversation. Artifact folders are no longer used.
 
+The Exhibit icon in each project's Conversations row opens its filtered library.
+The Artifacts menu beside Chat / Terminal lists work created in the current
+conversation, with file-type icons. Selecting an item opens a resizable preview
+beside the chat (a dialog on phones); **Open in library** reaches editing, history
+and sharing. The conversation and unsent draft stay in place.
+
 **New diagram** opens an embedded Excalidraw editor. Import `.excalidraw` files
 with **Save a file**, or use the global CLI's `diagram` command with compact JSON.
 Drawings retain their private editable original and regenerate SVG/PNG on each

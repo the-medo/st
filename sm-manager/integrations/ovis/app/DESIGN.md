@@ -6823,3 +6823,33 @@ come from Antigravity's summary database (read-only), the first prompt without A
 envelope otherwise. Saved history uses upstream's agy transcript reader on the indexed file inside
 the store. Usage is the single local Antigravity account the usage service lists; a hub account or two
 local accounts leave it unknown rather than guessed.
+
+## S.T. artifact shortcuts
+
+The host follows [Claude's conversation artifacts and separate Artifacts library](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them),
+adapted to S.T.'s existing library and the owner's requested toolbar placement.
+The owner's selected Exhibit mark (a diamond on a plinth) is shared by the main
+navigation, project shortcuts, conversation toolbar, preview and empty library.
+Each project header has an Artifacts icon between the plus and project actions;
+its link opens the library filtered by the stable project ID. The filter belongs
+to the URL so reload and Back/Forward retain the selected project.
+
+The conversation header has an Artifacts button and count immediately before
+Chat / Terminal. It opens a scrollable list of artifact titles with file-type
+icons and labels for diagrams, images, PDFs, web pages and documents. Selecting
+one opens a resizable preview beside the chat, following Claude's adjacent
+artifact workspace. The draft and conversation remain in place. The preview
+offers refresh, download and Open in library for editing, history and sharing.
+Modified clicks retain the normal library link. Only artifacts whose recorded creating conversation
+matches the current catalog or saved-history ID appear. No origin is inferred
+from a project, title, working folder or terminal. Empty conversations leave the
+header quiet. On phones the button keeps its icon and count and the list stays
+inside the viewport. On narrower screens the preview is a dialog; Back closes it
+before leaving the conversation. Tab reaches each title, Escape returns focus to
+the button, and leaving the list closes it. Selecting another conversation closes
+its preview, and artifacts share the right panel with Files and Skills & MCPs.
+
+S.T. supplies these optional host slots and refreshes the artifact list and open
+preview while Agents is visible. HTML uses the same scripts-only sandbox as the
+library; it cannot access the chat or its cookies. Standalone Ovis retains its
+existing Claude artifact behavior.

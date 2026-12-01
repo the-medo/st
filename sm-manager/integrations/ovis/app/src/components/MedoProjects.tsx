@@ -51,12 +51,13 @@ export function MedoDialog({ title, children, onClose, wide = false, className =
     <header><h2>{title}</h2><button aria-label="Close" onClick={onClose}><X size={18} /></button></header>{children}
   </div></div>, document.body);
 }
-export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSettings, headerActions, hostShortcuts, selectedThreadId, onRead, onCatalog }: {
+export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSettings, headerActions, hostShortcuts, projectArtifacts, selectedThreadId, onRead, onCatalog }: {
   selectedThreadId: string | null; onRead: (chat: MedoChat) => void; onCatalog: (catalog: MedoCatalog) => void;
   onNew: (page: Omit<MedoNewPage, 'key'>) => void;
   composing?: boolean;
   hostShortcuts?: HostShortcuts;
   headerActions?: ReactNode;
+  projectArtifacts?: (project: MedoProject) => ReactNode;
   selectedPaneId: string | null; onOpen: (paneId: string, isCurrent: () => boolean) => Promise<void>; onSettings: () => void;
 }) {
   const [catalog, setCatalog] = useState<MedoCatalog | null>(null);
@@ -351,6 +352,7 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
             <ProjectIcon style={style} />
             <span>{project.name}</span></button>
             {project.path && <button className="medo-row-action" disabled={creating} aria-label={`New conversation in ${project.name}`} onClick={() => openNew(project.id)}><Plus size={15} /></button>}
+            {projectArtifacts?.(project)}
             <button className="medo-row-action" aria-label={`Actions for project ${project.name}`} aria-haspopup="menu" aria-expanded={projectMenu?.project.id === project.id} onClick={(event) => setProjectMenu(projectMenu?.project.id === project.id ? null : { project, anchor: event.currentTarget })}><Ellipsis size={15} /></button>
           </div>{!hidden && <div className="medo-project-chats">{renderFolders(project, 'start')}<div className="medo-unfiled">{rows(project, null)}</div>{renderFolders(project, 'end')}{!matching && !project.folders.length && <span className="medo-empty">No {archived ? 'archived ' : ''}conversations</span>}</div>}
         </section>;
