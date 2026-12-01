@@ -2,16 +2,12 @@ package com.themedo.st.widgets
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.DatePickerDialog
-import android.content.Intent
-import android.content.ActivityNotFoundException
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognizerIntent
 import android.text.*
 import android.text.style.BackgroundColorSpan
 import android.view.Gravity
@@ -33,6 +29,10 @@ class TaskActivity : Activity() {
     private lateinit var connection: Connection
     private lateinit var name: EditText
     private lateinit var notes: EditText
+    private lateinit var location: EditText
+    private lateinit var priorityChip: TextView
+    private var priority = TaskPriority.P4
+    private var recurrence: JSONObject? = null
     private lateinit var dateChip: TextView
     private lateinit var projectChip: TextView
     private lateinit var deadlineChip: TextView
@@ -40,6 +40,7 @@ class TaskActivity : Activity() {
     private lateinit var feedback: TextView
     private val projects = mutableListOf<Pair<String?, String>>(null to "Inbox")
     private var projectsLoaded = false
+    private var loadingProjects = false
     private var project: String? = null
     private var due: String? = LocalDate.now().toString()
     private var deadline: String? = null
@@ -59,7 +60,7 @@ class TaskActivity : Activity() {
         cornerRadius = dp(radius).toFloat()
         if (border) setStroke(dp(1), 0xff434548.toInt())
     }
-    private fun chip(label: String, description: String, action: () -> Unit) = TextView(this).apply {
+    private fun chip(label: String, description: String, action: (View) -> Unit) = TextView(this).apply {
         text = label
         textSize = 14f
         gravity = Gravity.CENTER
@@ -68,7 +69,7 @@ class TaskActivity : Activity() {
         compoundDrawablePadding = dp(5)
         background = shape(0xff28292b.toInt(), 10, true)
         contentDescription = description
-        setOnClickListener { if (!sending && pendingPayload == null) action() }
+        setOnClickListener { if (!sending && pendingPayload == null) action(it) }
         isFocusable = true
     }
 
@@ -81,6 +82,8 @@ class TaskActivity : Activity() {
             due = state.getString("due")
             deadline = state.getString("deadline")
             project = state.getString("project")
+            priority = TaskPriority.fromPlanner(state.getInt("priority"))
+            recurrence = state.getString("recurrence")?.let(::JSONObject)
             literal = state.getBoolean("literal")
             pendingPayload = state.getString("pending")
         }
@@ -111,7 +114,11 @@ class TaskActivity : Activity() {
                 if (action == EditorInfo.IME_ACTION_DONE) { save(); true } else false
             }
         }
-        sheet.addView(name, -1, dp(60))
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(name, LinearLayout.LayoutParams(0, dp(60), 1f))
+        priorityChip = chip("", "Choose priority") { choosePriority() }
+        titleRow.addView(priorityChip, LinearLayout.LayoutParams(-2, dp(38)))
+        sheet.addView(titleRow)
         notes = EditText(this).apply {
             hint = "Description"
             setText(state?.getString("notes") ?: "")
@@ -121,21 +128,35 @@ class TaskActivity : Activity() {
             visibility = if (state?.getBoolean("expanded") == true) View.VISIBLE else View.GONE
         }
         sheet.addView(notes)
+        location = EditText(this).apply {
+            hint = "Location"; setSingleLine()
+            setTextColor(Color.WHITE)
+            filters = arrayOf(InputFilter.LengthFilter(2000))
+            setText(state?.getString("location") ?: "")
+            visibility = if (state?.getBoolean("locationVisible") == true) View.VISIBLE else View.GONE
+        }
+        sheet.addView(location)
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val scroller = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val chips = LinearLayout(this)
         fun addChip(view: View) = chips.addView(view, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(5) })
-        addChip(chip("＋", "Toggle description") {
-            notes.visibility = if (notes.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            if (notes.visibility == View.VISIBLE) notes.requestFocus()
+        addChip(chip("＋", "More task options") { anchor ->
+            PopupMenu(this, anchor).apply {
+                menu.add("Description").setOnMenuItemClickListener { showField(notes); true }
+                menu.add("Location").setOnMenuItemClickListener { showField(location); true }
+                menu.add("Priority").setOnMenuItemClickListener { choosePriority(); true }
+            }.show()
         })
         projectChip = chip(state?.getString("projectName") ?: "Inbox", "Choose project") { chooseProject() }
+        projectChip.maxWidth = dp(150)
+        projectChip.setSingleLine()
+        projectChip.ellipsize = android.text.TextUtils.TruncateAt.END
         projectChip.setCompoundDrawablesWithIntrinsicBounds(R.drawable.task_inbox, 0, 0, 0)
         addChip(projectChip)
         dateChip = chip("", "Schedule task") { chooseSchedule() }
         dateChip.setTextColor(0xff83dca2.toInt())
         addChip(dateChip)
-        deadlineChip = chip("", "Set deadline") { pickDate(deadline, true) }
+        deadlineChip = chip("", "Set deadline") { chooseSchedule(isDeadline = true) }
         deadlineChip.setCompoundDrawablesWithIntrinsicBounds(R.drawable.task_deadline, 0, 0, 0)
         addChip(deadlineChip)
         scroller.addView(chips)
@@ -143,7 +164,9 @@ class TaskActivity : Activity() {
         submit = ImageButton(this).apply {
             setPadding(dp(11), dp(11), dp(11), dp(11))
             background = shape(0xff527bff.toInt(), 12)
-            setOnClickListener { if (name.text.isBlank()) dictate() else save() }
+            setImageResource(R.drawable.task_send)
+            contentDescription = "Add task"
+            setOnClickListener { save() }
         }
         controls.addView(submit, dp(42), dp(42))
         sheet.addView(controls)
@@ -157,7 +180,7 @@ class TaskActivity : Activity() {
             override fun afterTextChanged(s: Editable?) { literal = false; changed() }
         })
         if (pendingPayload != null) {
-            name.isEnabled = false; notes.isEnabled = false
+            name.isEnabled = false; notes.isEnabled = false; location.isEnabled = false
             message("Save unconfirmed. Tap Add task to retry.")
         }
         changed()
@@ -200,23 +223,46 @@ class TaskActivity : Activity() {
         return if ('T' in iso) "$date · ${iso.substring(11, 16)}" else date
     }
     private fun render() {
-        val recurring = parsed?.optJSONObject("recurrence")
+        val recurring = if (parsed == null) recurrence else parsed?.optJSONObject("recurrence")
         dateChip.setCompoundDrawablesWithIntrinsicBounds(if (recurring == null) R.drawable.task_calendar else R.drawable.task_repeat, 0, 0, 0)
         val scheduled = label(parsed?.optString("due") ?: due)
         dateChip.text = recurring?.getString("frequency")?.replaceFirstChar(Char::uppercase) ?: scheduled
         dateChip.contentDescription = if (recurring == null) "Schedule task, $scheduled" else "${dateChip.text}, $scheduled"
         projectChip.contentDescription = "Choose project, ${projectChip.text}"
         deadlineChip.text = deadline?.let { label(it) } ?: "Deadline"
-        val empty = name.text.isBlank()
-        submit.setImageResource(if (empty) R.drawable.task_mic else R.drawable.task_send)
-        submit.contentDescription = if (empty) "Dictate task" else "Add task"
+        priorityChip.text = priority.name
+        priorityChip.setTextColor(priority.color)
+        priorityChip.contentDescription = "Choose priority, ${priority.name} ${priority.caption}"
+        submit.isEnabled = !sending && name.text.isNotBlank()
+        submit.alpha = if (submit.isEnabled) 1f else .45f
     }
     private fun message(text: String) { feedback.text = text; feedback.visibility = View.VISIBLE }
+    private fun showField(field: EditText) {
+        field.visibility = View.VISIBLE
+        field.requestFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+    private fun choosePriority() {
+        val choices = TaskPriority.entries
+        val labels = choices.map { level ->
+            android.text.SpannableString("${level.name}   ${level.caption}").apply {
+                setSpan(android.text.style.ForegroundColorSpan(level.color), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Priority").setSingleChoiceItems(labels, choices.indexOf(priority)) { dialog, index ->
+            priority = choices[index]; render(); dialog.dismiss()
+        }.show()
+    }
+
     private fun loadProjects() {
+        if (loadingProjects) return
+        loadingProjects = true
         writes.execute {
             val result = runCatching { connection.request("/api/widgets/planner").getJSONArray("projects") }
             runOnUiThread {
                 if (isDestroyed || isFinishing) return@runOnUiThread
+                loadingProjects = false
                 result.onSuccess { rows ->
                     projects.subList(1, projects.size).clear()
                     for (i in 0 until rows.length()) {
@@ -224,69 +270,53 @@ class TaskActivity : Activity() {
                         projects.add(item.getString("id") to item.getString("title"))
                     }
                     projectsLoaded = true
-                    chooseProject()
+                    if (!sending && pendingPayload == null) chooseProject()
                 }.onFailure { message("Couldn’t load projects. Tap the project to retry.") }
             }
         }
     }
     private fun chooseProject() {
         if (!projectsLoaded) { loadProjects(); return }
-        AlertDialog.Builder(this).setTitle("Project").setItems(projects.map { it.second }.toTypedArray()) { _, i ->
-            project = projects[i].first; projectChip.text = projects[i].second; render()
+        AlertDialog.Builder(this).setTitle("Project").setSingleChoiceItems(projects.map { it.second }.toTypedArray(),
+            projects.indexOfFirst { it.first == project }) { dialog, i ->
+            project = projects[i].first; projectChip.text = projects[i].second; render(); dialog.dismiss()
         }.show()
     }
 
-    private fun manual(value: String?) {
-        // A manual schedule replaces the highlighted phrase.
-        parsed?.let { name.setText(it.getString("title")); name.setSelection(name.length()) }
-        literal = true; due = value; changed()
-    }
-    private fun chooseSchedule() {
-        val items = mutableListOf("Today", "Tomorrow", "Pick a date…", "No date")
-        if (parsed != null) items.add("Keep words in title")
-        val heading = parsed?.let { it.optJSONObject("recurrence")?.optString("frequency")?.replaceFirstChar(Char::uppercase) ?: "Scheduled" }
-        AlertDialog.Builder(this).setTitle(if (heading == null) "Schedule" else "$heading · ${label(parsed?.getString("due"))}").setItems(items.toTypedArray()) { _, i ->
-            when (i) {
-                0 -> manual(LocalDate.now().toString())
-                1 -> manual(LocalDate.now().plusDays(1).toString())
-                2 -> pickDate(parsed?.optString("due") ?: due, false)
-                3 -> manual(null)
-                4 -> { literal = true; changed() }
-            }
-        }.show()
-    }
-    private fun pickDate(current: String?, isDeadline: Boolean) {
-        val initial = current?.let { LocalDate.parse(it.take(10)) } ?: LocalDate.now()
-        val picker = DatePickerDialog(this, { _, y, m, d ->
-            val value = LocalDate.of(y, m + 1, d).toString()
-            if (isDeadline) { deadline = value; render() } else manual(value)
-        }, initial.year, initial.monthValue - 1, initial.dayOfMonth)
-        if (isDeadline && deadline != null) picker.setButton(-3, "Clear") { _, _ -> deadline = null; render() }
-        picker.show()
+    private fun chooseSchedule(isDeadline: Boolean = false) {
+        val match = parsed
+        val scheduled = match?.getString("due") ?: due
+        val rule = if (match == null) recurrence else match.optJSONObject("recurrence")
+        val anchor = scheduled?.take(10)?.let(LocalDate::parse) ?: LocalDate.now()
+        TaskDateSheet(this, isDeadline, if (isDeadline) deadline else scheduled, if (isDeadline) null else rule, anchor,
+            parse = { words, callback ->
+                parser.execute {
+                    val result = runCatching { preview(words) }
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing) callback(result)
+                    }
+                }
+            },
+            apply = { value, newRule ->
+                if (isDeadline) { deadline = value; render() }
+                else {
+                    parsed?.let { name.setText(it.getString("title")); name.setSelection(name.length()) }
+                    due = value; recurrence = newRule; literal = true; changed()
+                }
+            },
+            keepWords = if (isDeadline || match == null) null else ({ literal = true; changed() })
+        ).show()
     }
 
-    @Suppress("DEPRECATION")
-    private fun dictate() {
-        try {
-            startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 1)
-        } catch (_: ActivityNotFoundException) { message("Voice typing is unavailable on this phone.") }
-    }
-    @Deprecated("Uses the platform speech recognizer result")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 1 && resultCode == RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
-            name.setText(it); name.setSelection(name.length())
-        }
-    }
     private fun save() {
         if (sending || name.text.isBlank()) return
         val draft = name.text.toString()
         val keep = literal
         val fields = JSONObject().put("zone", zone).put("project_id", project).put("body", notes.text.toString())
-            .put("deadline", deadline).put("due", due)
+            .put("deadline", deadline).put("due", due).put("recurrence", recurrence)
+            .put("priority", priority.code).put("location", location.text.toString().trim())
         sending = true
-        name.isEnabled = false; notes.isEnabled = false; submit.isEnabled = false
+        name.isEnabled = false; notes.isEnabled = false; location.isEnabled = false; submit.isEnabled = false
         feedback.visibility = View.GONE
         writes.execute {
             try {
@@ -308,7 +338,7 @@ class TaskActivity : Activity() {
                     // Retry an unconfirmed write verbatim, including its idempotency key.
                     if (e is HttpFailure && e.status in setOf(400, 401, 403, 422)) pendingPayload = null
                     val editable = pendingPayload == null
-                    name.isEnabled = editable; notes.isEnabled = editable; submit.isEnabled = true
+                    name.isEnabled = editable; notes.isEnabled = editable; location.isEnabled = editable; submit.isEnabled = true
                     sending = false
                     message(if (e is IllegalArgumentException) e.message ?: "Check the task name."
                         else if (e is HttpFailure && e.status == 409) "Save unconfirmed. Check Tasks before adding this task again."
@@ -322,6 +352,8 @@ class TaskActivity : Activity() {
         super.onSaveInstanceState(out)
         out.putString("name", name.text.toString()); out.putString("notes", notes.text.toString())
         out.putBoolean("expanded", notes.visibility == View.VISIBLE); out.putString("due", due)
+        out.putInt("priority", priority.code); out.putString("recurrence", recurrence?.toString())
+        out.putString("location", location.text.toString()); out.putBoolean("locationVisible", location.visibility == View.VISIBLE)
         out.putString("deadline", deadline); out.putString("project", project)
         out.putString("projectName", projectChip.text.toString()); out.putBoolean("literal", literal)
         out.putString("key", key); out.putString("pending", pendingPayload)

@@ -20,7 +20,7 @@ st tasks list --project PROJECT_ID --label home --search printer
 st tasks list --done
 st tasks list --all
 st tasks add "Replace printer filter" --due 2026-12-01 --zone Europe/Paris \
-  --priority 2 --label home --body "Check both filters"
+  --priority 2 --label home --location "Workshop" --body "Check both filters"
 st tasks add "Clean printer" --due 2026-12-01 --repeat weekly \
   --interval 2 --weekdays TU,FR --count 8 --project PROJECT_ID
 st tasks add "Remove cover" --parent TASK_ID --project PROJECT_ID

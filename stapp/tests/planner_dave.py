@@ -75,15 +75,17 @@ class SharedPlanner(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 title = phrase + " Faktura"
                 due = self.call("parse_task", {"title":title,"zone":"Europe/Paris"})["schedule"]["due"]
-                task = self.save(kind="task", title=title, zone="Europe/Paris", deadline="2032-12-15")
+                task = self.save(kind="task", title=title, zone="Europe/Paris", deadline="2032-12-15", priority=5, location="Front desk")
                 web = self.web_task(task["id"])
                 self.assertEqual((web["data"]["summary"],web["data"]["due"],web["data"]["rrule"]), ("Faktura",due,rule))
                 self.assertEqual(web["data"]["stDeadline"], "2032-12-15")
-                web["data"].update(description="Web edit", stDeadline="2033-01-01")
+                self.assertEqual((web["data"]["priority"], web["data"]["location"]), (5, "Front desk"))
+                web["data"].update(location="Office", description="Web edit", stDeadline="2033-01-01")
                 self.shared.request("PUT", "/api/tasks/" + task["id"], {"etag":web["etag"], "data":web["data"]})
                 current = self.call("get", {"id":task["id"]})
                 following = self.call("complete", {"id":current["id"], "version":current["version"]})
                 self.assertGreater(following["due"], due)
+                self.assertEqual((following["location"], following["priority"]), ("Office", 5))
                 self.assertEqual(following["deadline"], "2033-01-01")
                 self.assertEqual(following["recurrence_rule"], rule)
 

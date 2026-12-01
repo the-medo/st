@@ -59,9 +59,9 @@ export async function widgetRequest(request: Request, config: GatewayConfig) {
       body = JSON.stringify({action: "complete", args: {id: input.id, version: input.version}, idempotency_key: input.key});
     } else {
       if (typeof input.title !== "string" || input.title.length > 8000 || typeof input.zone !== "string") return json({error: "Invalid task title or zone"}, 400);
-      const {title, zone, due, deadline, project_id, body: notes, recurrence} = input;
+      const {title, zone, due, deadline, project_id, priority, location, body: notes, recurrence} = input;
       body = preview ? JSON.stringify({action: "parse_task", args: {title, zone}}) :
-        JSON.stringify({action: "save", args: {kind: "task", title, zone, due, deadline, project_id,
+        JSON.stringify({action: "save", args: {kind: "task", title, zone, due, deadline, project_id, priority, location,
           body: notes ?? "", recurrence, parse_dates: false}, idempotency_key: input.key});
     }
   }
@@ -76,8 +76,8 @@ export async function widgetRequest(request: Request, config: GatewayConfig) {
     const { records, projects } = await result.json() as {records?: unknown; projects?: unknown};
     if (!Array.isArray(records)) throw new Error("Missing planner records");
     return json({projects: Array.isArray(projects) ? projects.map(({id, title}) => ({id, title})) : [], records: records.filter(r => !r.done && (r.kind === "task" || r.kind === "event"))
-      .map(({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, all_day}) =>
-        ({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, all_day}))});
+      .map(({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, all_day, priority}) =>
+        ({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, all_day, priority}))});
   } catch {
     return json({error: "Planner temporarily unavailable"}, 503);
   }

@@ -120,7 +120,7 @@ class DavePlanner:
         record = self.base_record("task", record_id, data["summary"], task["etag"])
         record.update(web_uid=task["uid"], zone=data.get("stTimeZone") or record["zone"], body=data.get("description", ""), due=data.get("due"), deadline=data.get("stDeadline"),
                       done=data.get("status") in ("COMPLETED", "CANCELLED"),
-                      priority=data.get("priority") or 0, labels=data.get("categories", []),
+                      location=data.get("location") or "", priority=data.get("priority") or 0, labels=data.get("categories", []),
                       completed_at=data.get("completed"), recurrence_rule=data.get("rrule"))
         calendar = next((c for c in self.calendars if c["url"] == task["collectionUrl"]), None)
         if calendar and calendar["id"] != self.default_id:
@@ -248,7 +248,7 @@ class DavePlanner:
         elif kind == "task":
             calendar = self.collection(record.get("project_id"))
             data = copy.deepcopy(raw["data"]) if raw else {"uid": record["id"], "dtstart": None, "completed": None, "alarms": [], "rrule": None}
-            data.update(summary=record["title"], description=record["body"], priority=record["priority"],
+            data.update(summary=record["title"], description=record["body"], location=record.get("location", ""), priority=record["priority"],
                         categories=record["labels"], collectionUrl=calendar["url"], due=record.get("due"), stDeadline=record.get("deadline"),
                         relations=[r for r in data.get("relations", []) if r["reltype"] != "PARENT"])
             if record.get("parent_id"):

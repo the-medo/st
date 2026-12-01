@@ -28,10 +28,12 @@ class FeedTest {
         val records = JSONArray("""[
           {"kind":"task","id":"a","version":"old","done":true},
           {"kind":"task","id":"b","version":"1","title":"Later"},
-          {"kind":"task","id":"c","version":"etag-2","web_uid":"task/1","due":"2026-03-27"}
+          {"kind":"task","id":"c","version":"etag-2","priority":4,"web_uid":"task/1","due":"2026-03-27"}
         ]""")
         val rows = Feed.planner(records, Kind.TASKS, now, zone).getJSONArray("rows")
         assertEquals(2, rows.length())
+        assertEquals(TaskPriority.P2, TaskPriority.fromPlanner(rows.getJSONObject(0).getInt("priority")))
+        assertEquals(TaskPriority.P4, TaskPriority.fromPlanner(rows.getJSONObject(1).getInt("priority")))
         assertEquals("etag-2", rows.getJSONObject(0).getString("version"))
         assertTrue(rows.getJSONObject(0).getString("detail").startsWith("Overdue"))
         assertEquals("/planner/tasks?item=task%2F1", rows.getJSONObject(0).getString("path"))

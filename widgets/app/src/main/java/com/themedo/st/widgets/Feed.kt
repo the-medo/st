@@ -62,6 +62,7 @@ object Feed {
                 "calendar" to r.value("web_calendar"))
             val row = JSONObject().put("title", r.value("title")).put("detail", subtitle).put("path", link)
             if (task) row.put("id", r.getString("id")).put("version", r.getString("version"))
+                .put("priority", r.optInt("priority", 0))
             rows.add((start ?: Instant.MAX) to row)
         }
         val ordered = rows.sortedBy { it.first }.take(50).map { it.second }

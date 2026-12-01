@@ -219,6 +219,8 @@ def encode(record):
         component.add("status", "COMPLETED" if record["done"] else "NEEDS-ACTION")
         component.add("percent-complete", 100 if record["done"] else 0)
         component.add("priority", record["priority"])
+        if record.get("location"):
+            component.add("location", record["location"])
         if record.get("labels"):
             component.add("categories", record["labels"])
         if record.get("parent_id"):
@@ -305,6 +307,7 @@ class Planner:
                 start, end = instant(record["starts"], record["zone"]), instant(record["ends"], record["zone"])
                 require(type(start) is type(end) and end > start, "Event end must follow start and use the same date/time type")
         if record["kind"] == "task":
+            require(isinstance(record.get("location", ""), str) and len(record.get("location", "")) <= 2000, "Location must be text up to 2000 characters")
             require(type(record["priority"]) is int and 0 <= record["priority"] <= 9, "Priority must be 0–9 (1 is highest, 0 is unset)")
             require(isinstance(record["labels"], list) and len(record["labels"]) <= 50 and all(isinstance(x, str) and 0 < len(x) <= 100 for x in record["labels"]), "Invalid labels")
             if record.get("deadline") is not None:
@@ -390,11 +393,12 @@ class Planner:
             "recurrence_completed": 0,
         }
         if action == "save":
-            allowed = {"id", "version", "kind", "title", "body", "zone", "due", "deadline", "starts", "ends", "priority", "labels", "project_id", "parent_id", "recurrence", "done", "color", "visible_on_screen"}
+            allowed = {"id", "version", "kind", "title", "body", "zone", "due", "deadline", "location", "starts", "ends", "priority", "labels", "project_id", "parent_id", "recurrence", "done", "color", "visible_on_screen"}
             require(set(args) <= allowed, "Unknown record field")
             require(not old or args.get("kind", old["kind"]) == old["kind"], "Cannot change record kind")
             require(record["kind"] == "project" or not ({"color", "visible_on_screen"} & set(args)), "Color and screen visibility belong to projects")
             require(record["kind"] == "task" or "deadline" not in args, "Deadlines belong to tasks")
+            require(record["kind"] == "task" or "location" not in args, "Task location belongs to tasks")
             for field in allowed - {"id", "version", "done"}:
                 if field in args:
                     record[field] = copy.deepcopy(args[field])

@@ -87,6 +87,9 @@ pub struct TaskFields {
     due: Option<String>,
     #[arg(long)]
     clear_due: bool,
+    /// Place or address for the task. Pass an empty string to clear it.
+    #[arg(long)]
+    location: Option<String>,
     /// Keep scheduling words as part of the task name.
     #[arg(long)]
     literal_title: bool,
@@ -151,6 +154,9 @@ impl TaskFields {
         }
         if let Some(zone) = self.zone {
             args["zone"] = json!(zone);
+        }
+        if let Some(location) = self.location {
+            args["location"] = json!(location);
         }
         if let Some(priority) = self.priority {
             args["priority"] = json!(priority);

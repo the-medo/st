@@ -128,8 +128,13 @@ object Widgets {
                     setTextViewText(R.id.item_title, item.value("title"))
                     setTextViewText(R.id.detail, item.value("detail"))
                     setViewVisibility(R.id.check, if (kind == Kind.TASKS) View.VISIBLE else View.GONE)
-                    if (kind == Kind.TASKS) setOnClickFillInIntent(R.id.check, Intent()
-                        .putExtra("task", item.getString("id")).putExtra("version", item.getString("version")))
+                    if (kind == Kind.TASKS) {
+                        val priority = TaskPriority.fromPlanner(item.optInt("priority"))
+                        setTextColor(R.id.check, priority.color)
+                        setContentDescription(R.id.check, "Complete ${item.value("title")}, ${priority.caption} priority")
+                        setOnClickFillInIntent(R.id.check, Intent().putExtra("task", item.getString("id"))
+                            .putExtra("version", item.getString("version")))
+                    }
                 }
             }
             row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", item.getString("path")))
