@@ -12,6 +12,7 @@
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" /><data android:scheme="stwidgets" android:host="connect" /></intent-filter>
         </activity>
+        <activity android:name=".TaskDetailActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" />
         <activity android:name=".TaskActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" />
         <activity android:name=".TapActivity" android:taskAffinity="" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
         <activity android:name=".VoiceActivity" android:launchMode="singleTask" android:exported="false" android:excludeFromRecents="true" />
@@ -19,6 +20,7 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/agenda" />
         </receiver>
+        <service android:name=".TaskListService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver android:name=".TasksWidget" android:label="@string/tasks" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/tasks" />

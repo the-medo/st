@@ -381,7 +381,14 @@ test("widget reads and completions use the private identity and a fixed upstream
   const calls: {path: string; auth: string | null; body: string}[] = [];
   const backend = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(request) {
     calls.push({path: new URL(request.url).pathname, auth: request.headers.get("authorization"), body: await request.text()});
-    return Response.json({records: [{kind: "task", id: "one", title: "Test", version: "v1", priority: 5, body: "private details"},
+    if (request.method === "POST") {
+      const {action, args} = JSON.parse(calls.at(-1)!.body);
+      if (action === "save" && args.id === "one") {
+        if (args.version !== "v1") return Response.json({}, {status:409});
+        return Response.json({kind:"task", id:"one", title:"Renamed", version:"v2", recurrence_rule:"FREQ=MONTHLY"});
+      }
+    }
+    return Response.json({records: [{kind: "task", id: "one", title: "Test", version: "v1", priority: 5, recurrence_rule: "FREQ=MONTHLY", body: "private details"},
       {kind: "event", title: "Lunch", web_calendar: "work", calendar_color: "#8844aaFF", body: "private notes"}]});
   }});
   const base = `http://127.0.0.1:${backend.port}`;
@@ -397,7 +404,7 @@ test("widget reads and completions use the private identity and a fixed upstream
     expect((await call("complete", {"sec-fetch-site":"cross-site"}, {})).status).toBe(403);
     expect(calls).toHaveLength(0);
     expect(await (await call("connection")).json()).toEqual({api:"https://identity.example", web:"https://console.example"});
-    expect(await (await call("planner")).json()).toEqual({projects:[], records:[{kind:"task", id:"one", title:"Test", version:"v1", priority:5},
+    expect(await (await call("planner")).json()).toEqual({projects:[], records:[{kind:"task", id:"one", title:"Test", version:"v1", priority:5, recurring:true},
       {kind:"event", title:"Lunch", web_calendar:"work", calendar_color:"#8844aaFF"}]});
     const key = "0e94149e-3c11-4cf9-aceb-34ad93157031";
     expect((await call("complete", {}, {id:"one", version:"v1", key, action:"delete"})).status).toBe(200);
@@ -418,5 +425,20 @@ test("widget reads and completions use the private identity and a fixed upstream
     expect((await webPreview("visitor")).status).toBe(403);
     expect((await webPreview("owner")).status).toBe(200);
     expect(JSON.parse(calls[4]!.body)).toEqual({action:"parse_task", args:draft});
+    const detail = "task?id=one";
+    expect((await call(detail, {"tailscale-user-login":"visitor"})).status).toBe(403);
+    expect((await call("task?id=")).status).toBe(400);
+    expect((await call("task?id=missing")).status).toBe(404);
+    expect(await (await call(detail)).json()).toEqual({task:{id:"one", title:"Test", version:"v1", priority:5,
+      body:"private details", recurrence_rule:"FREQ=MONTHLY"}, projects:[]});
+    for (const changes of [{}, {done:true}, {id:"another"}, {kind:"event"}, {parse_dates:true}]) {
+      expect((await call(detail, {}, {key, version:"v1", changes})).status).toBe(400);
+    }
+    const patch = {key, version:"v1", changes:{title:"Renamed", deadline:null}};
+    expect((await call(detail, {}, {...patch, version:""})).status).toBe(400);
+    expect((await call(detail, {}, {...patch, version:"stale"})).status).toBe(409);
+    expect(await (await call(detail, {}, patch)).json()).toEqual({task:{id:"one", title:"Renamed", version:"v2", recurrence_rule:"FREQ=MONTHLY"}});
+    expect(JSON.parse(calls.at(-1)!.body)).toEqual({action:"save", args:{kind:"task", id:"one", version:"v1",
+      title:"Renamed", deadline:null, parse_dates:false}, idempotency_key:key});
   } finally { gateway.stop(true); backend.stop(true); }
 });

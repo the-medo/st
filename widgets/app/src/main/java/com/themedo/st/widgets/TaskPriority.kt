@@ -1,5 +1,9 @@
 package com.themedo.st.widgets
 
+import android.app.Activity
+import android.app.AlertDialog
+import android.text.Spanned
+
 internal enum class TaskPriority(val code: Int, val caption: String, val color: Int) {
     P1(1, "High", 0xffff7169.toInt()),
     P2(5, "Medium", 0xffffae64.toInt()),
@@ -15,4 +19,17 @@ internal enum class TaskPriority(val code: Int, val caption: String, val color: 
             else -> P4
         }
     }
+}
+
+internal fun chooseTaskPriority(host: Activity, current: TaskPriority, select: (TaskPriority) -> Unit) {
+    val choices = TaskPriority.entries
+    val labels = choices.map { level ->
+        android.text.SpannableString("${level.name}   ${level.caption}").apply {
+            setSpan(android.text.style.ForegroundColorSpan(level.color), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }.toTypedArray()
+    AlertDialog.Builder(host).setTitle("Priority").setSingleChoiceItems(labels, choices.indexOf(current)) { dialog, index ->
+        dialog.dismiss()
+        select(choices[index])
+    }.show()
 }

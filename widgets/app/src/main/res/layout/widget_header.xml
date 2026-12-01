@@ -3,22 +3,11 @@
     android:paddingStart="6dp" android:paddingEnd="3dp">
     <FrameLayout android:id="@+id/title_slot" android:layout_width="match_parent" android:layout_height="@dimen/widget_header_height"
         android:layout_marginEnd="@dimen/widget_actions_width">
-        <LinearLayout android:id="@+id/open_page" android:layout_width="wrap_content" android:layout_height="match_parent"
+        <TextView android:id="@+id/open_page" android:layout_width="wrap_content" android:layout_height="match_parent"
             android:background="@drawable/widget_title_capsule" android:gravity="center_vertical"
-            android:paddingHorizontal="9dp">
-            <ImageView android:id="@+id/header_logo" android:layout_width="22dp" android:layout_height="22dp"
-                android:layout_marginEnd="5dp" android:src="@drawable/seam"
-                android:visibility="gone" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="match_parent"
-                android:gravity="center_vertical" android:textColor="#F6F2EA" android:textSize="15sp"
-                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="15sp"
-                android:autoSizeStepGranularity="1sp" android:maxLines="2" android:ellipsize="end"
-                android:importantForAccessibility="no" />
-        </LinearLayout>
+            android:paddingHorizontal="9dp" android:textColor="#F6F2EA" android:textSize="15sp"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="15sp"
+            android:autoSizeStepGranularity="1sp" android:maxLines="2" android:ellipsize="end" />
     </FrameLayout>
-    <LinearLayout android:id="@+id/header_actions" android:layout_width="wrap_content" android:layout_height="@dimen/widget_header_height"
-        android:layout_gravity="top|end">
-        <ImageView android:id="@+id/refresh" style="@style/WidgetHeaderAction" android:src="@drawable/widget_refresh" />
-        <ImageView android:id="@+id/add" style="@style/WidgetHeaderAction" android:src="@drawable/widget_add" />
-    </LinearLayout>
+    <include layout="@layout/widget_actions" />
 </FrameLayout>

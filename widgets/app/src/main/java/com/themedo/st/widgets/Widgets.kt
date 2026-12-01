@@ -100,14 +100,15 @@ object Widgets {
         val locale = Locale.getDefault()
         val agenda = if (kind == Kind.AGENDA) AgendaRows.events(items, now, zone, locale) else emptyList()
         val title = if (kind == Kind.AGENDA) now.atZone(zone).format(DateTimeFormatter.ofPattern("EEE d", locale)) else kind.title
-        // A single row leaves too little room for the label at the minimum resize width.
-        val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-        val narrow = minWidth in 1 until 160
-        views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
-        views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
-        views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
-        views.setTextViewText(R.id.title, title)
-        views.setViewVisibility(R.id.header_logo, if (kind == Kind.AGENTS) View.VISIBLE else View.GONE)
+        if (kind != Kind.AGENTS) {
+            // Stack the actions below the planner title when the two cannot fit side by side.
+            val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val narrow = minWidth in 1 until 160
+            views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
+            views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
+            views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
+            views.setTextViewText(R.id.open_page, title)
+        }
         val (pageLabel, refreshLabel, addLabel) = when (kind) {
             Kind.AGENTS -> Triple(R.string.open_agents, R.string.refresh_agents, R.string.new_conversation)
             Kind.AGENDA -> Triple(R.string.open_calendar_date, R.string.refresh_calendar, R.string.add_event)
@@ -131,12 +132,22 @@ object Widgets {
             data == null -> "Updating…"
             kind == Kind.AGENTS -> if (items == null || items.length() == 0) "No conversations" else ""
             kind == Kind.AGENDA -> if (agenda.isEmpty()) "No upcoming events" else ""
-            items == null || items.length() == 0 -> "No upcoming tasks"
             else -> ""
         }
         views.setTextViewText(R.id.status, message)
         views.setViewVisibility(R.id.status, if (message.isBlank()) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.status, tap("refresh"))
+        views.setPendingIntentTemplate(R.id.list, tap("item", true))
+        if (kind == Kind.TASKS) {
+            val adapter = Intent(c, TaskListService::class.java).apply {
+                this.data = Uri.parse("st-widget-tasks://list/$id")
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            }
+            views.setRemoteAdapter(R.id.list, adapter)
+            manager.updateAppWidget(id, views)
+            manager.notifyAppWidgetViewDataChanged(id, R.id.list)
+            return
+        }
         val collection = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
         val icons = if (kind == Kind.AGENTS) AgentRows.bitmaps(data?.optJSONObject("icons")) else emptyMap()
         fun addRow(index: Int, row: RemoteViews, path: String) {
@@ -148,21 +159,10 @@ object Widgets {
         } else if (items != null) {
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
-                val row = if (kind == Kind.AGENTS) AgentRows.render(c, item, icons) else {
-                    RemoteViews(c.packageName, R.layout.row).apply {
-                        setTextViewText(R.id.item_title, item.value("title"))
-                        setTextViewText(R.id.detail, item.value("detail"))
-                        val priority = TaskPriority.fromPlanner(item.optInt("priority"))
-                        setTextColor(R.id.check, priority.color)
-                        setContentDescription(R.id.check, "Complete ${item.value("title")}, ${priority.caption} priority")
-                        setOnClickFillInIntent(R.id.check, Intent().putExtra("task", item.getString("id"))
-                            .putExtra("version", item.getString("version")))
-                    }
-                }
+                val row = AgentRows.render(c, item, icons)
                 addRow(i, row, item.getString("path"))
             }
         }
-        views.setPendingIntentTemplate(R.id.list, tap("item", true))
         views.setRemoteAdapter(R.id.list, collection.build())
         manager.updateAppWidget(id, views)
     }
@@ -182,8 +182,11 @@ object Updates {
             if (afterWrite) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, job)
     }
 
+    fun completionKey(conn: Connection, id: String, version: String) =
+        UUID.nameUUIDFromBytes((conn.api + "\n" + id + "\n" + version).toByteArray()).toString()
+
     fun complete(c: Context, conn: Connection, id: String, version: String) {
-        val name = UUID.nameUUIDFromBytes((conn.api + "\n" + id + "\n" + version).toByteArray()).toString()
+        val name = completionKey(conn, id, version)
         val data = Data.Builder().putString("api", conn.api).putString("task", id)
             .putString("version", version).putString("key", name).build()
         WorkManager.getInstance(c).enqueueUniqueWork("complete-$name", ExistingWorkPolicy.KEEP,
