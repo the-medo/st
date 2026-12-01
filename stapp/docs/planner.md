@@ -37,7 +37,7 @@ Radicale account. Move legacy deleted-resource tombstones out of the live
 collection after backing them up; otherwise DAVe would show them as live items.
 Existing legacy projects and completion-relative recurrence need an explicit
 conversion before switching. Plain existing tasks/events keep their IDs and data.
-Copy both `runtime/planner.py` and `runtime/planner_dave.py` to the installed
+Copy `runtime/planner.py`, `runtime/task_dates.py` and `runtime/planner_dave.py` to the installed
 planner directory, update the configuration, and restart `stapp-planner.service`.
 Check its socket listing against the pre-switch IDs/titles/dates before enabling
 the console's DAVe links. Verify a disposable task in both directions, then

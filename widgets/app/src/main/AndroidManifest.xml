@@ -12,6 +12,7 @@
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" /><data android:scheme="stwidgets" android:host="connect" /></intent-filter>
         </activity>
+        <activity android:name=".TaskActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" />
         <activity android:name=".TapActivity" android:taskAffinity="" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
         <activity android:name=".VoiceActivity" android:launchMode="singleTask" android:exported="false" android:excludeFromRecents="true" />
         <receiver android:name=".AgendaWidget" android:label="@string/agenda" android:exported="false">

@@ -64,6 +64,7 @@ type = none
 [logging]
 level = warning
 """)
+shutil.copy2(root / "runtime/task_dates.py", install / "task_dates.py")
 shutil.copy2(root / "runtime/planner.py", install / "planner.py")
 shutil.copy2(root / "runtime/planner_dave.py", install / "planner_dave.py")
 

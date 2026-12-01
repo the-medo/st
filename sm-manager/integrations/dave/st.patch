@@ -1,3 +1,212 @@
+diff --git a/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts b/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts
+index ffcf91a..0646211 100644
+--- a/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts
++++ b/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts
+@@ -38,6 +38,17 @@ function baseTask(overrides: Partial<TaskJson> = {}): TaskJson {
+ // ── computeNextOccurrence ─────────────────────────────────────────────────────
+ 
+ describe('computeNextOccurrence', () => {
++  it.each([
++    // A Tuesday just after midnight in Paris is a Monday in UTC.
++    ['20260323T233000Z', 'FREQ=WEEKLY;BYDAY=TU', '2026-03-30T22:30:00.000Z'],
++    // Skip the Paris spring-forward gap on March 29.
++    ['20260328T013000Z', 'FREQ=DAILY', '2026-03-30T00:30:00.000Z'],
++    ['20261023T070000Z', 'FREQ=WEEKLY;BYDAY=FR', '2026-10-30T08:00:00.000Z'],
++  ])('preserves the local schedule from %s', (start, rule, expected) => {
++    const ics = makeIcs(['UID:wall-clock', 'DTSTART:' + start, 'RRULE:' + rule, 'X-ST-TIME-ZONE:Europe/Paris']);
++    expect(computeNextOccurrence(ics, null, null)?.nextDtstart).toBe(expected);
++  });
++
+   it('returns next day for a daily task', () => {
+     const ics = makeIcs([
+       'UID:test-uid',
+diff --git a/packages/backend/src/lib/ical.ts b/packages/backend/src/lib/ical.ts
+index f006a69..dbe0863 100644
+--- a/packages/backend/src/lib/ical.ts
++++ b/packages/backend/src/lib/ical.ts
+@@ -854,6 +854,8 @@ export function parseVTodoToTaskJson(rawIcs: string): { uid: string; data: TaskJ
+       priority: typeof priority === 'number' ? priority : null,
+       dtstart: dateValToIso('dtstart'),
+       due: dateValToIso('due'),
++      stDeadline: vtodo.getFirstPropertyValue('x-st-deadline') ?? null,
++      stTimeZone: vtodo.getFirstPropertyValue('x-st-time-zone') ?? null,
+       completed: dateValToIso('completed'),
+       percentComplete: typeof percentComplete === 'number' ? percentComplete : null,
+       lastModified: dateValToIso('last-modified'),
+@@ -908,6 +910,15 @@ export function resetTaskToNeedsAction(rawIcs: string): string {
+  * strictly after max(anchor, afterDate). Pass today's date when completing
+  * an overdue task so the next due always lands in the future.
+  */
++// Use both surrounding offsets to resolve repeated wall times and skip DST gaps.
++function wallTimeInstant(wall: string, zone: string): string | null {
++  const utc = Date.parse(wall + 'Z');
++  const offsets = [-86400000, 86400000].map(delta =>
++    utcOffsetString(new Date(utc + delta).toISOString(), zone));
++  const candidates = offsets.map(offset => new Date(wall + offset).toISOString()).sort();
++  return candidates.find(iso => toIcalLocalString(iso, zone) === wall) ?? null;
++}
++
+ export function computeNextOccurrence(
+   rawIcs: string,
+   currentDtstart: string | null,
+@@ -946,11 +957,18 @@ export function computeNextOccurrence(
+       : ICAL.Time.fromJSDate(new Date(currentDue), true);
+   }
+ 
++  const originalAnchor = anchorTime.toJSDate().toISOString();
++  const zone = !anchorTime.isDate && vtodo.getFirstPropertyValue('x-st-time-zone');
++  if (zone) {
++    // Expand BYDAY/BYMONTHDAY on the owner's calendar, including near midnight.
++    anchorTime = ICAL.Time.fromDateTimeString(toIcalLocalString(originalAnchor, zone) + 'Z');
++  }
++
+   // Build an expansion component. For DUE-only tasks, create a minimal one
+   // with an injected DTSTART so RecurExpansion has an anchor.
+   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   let expansionComp: any = vtodo;
+-  if (usingDue) {
++  if (usingDue || zone) {
+     expansionComp = new ICAL.Component('vtodo');
+     const dp = new ICAL.Property('dtstart');
+     dp.resetType(anchorTime.isDate ? 'date' : 'date-time');
+@@ -975,14 +993,20 @@ export function computeNextOccurrence(
+     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     const afterTime: any = /^\d{4}-\d{2}-\d{2}$/.test(afterDate)
+       ? ICAL.Time.fromDateString(afterDate)
+-      : ICAL.Time.fromJSDate(new Date(afterDate), true);
++      : zone ? ICAL.Time.fromDateTimeString(toIcalLocalString(afterDate, zone) + 'Z')
++        : ICAL.Time.fromJSDate(new Date(afterDate), true);
+     if ((afterTime.compare(anchorTime) as number) > 0) stopAfter = afterTime;
+   }
+ 
+   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   let next: any = expansion.next();
++  let zonedInstant: string | null = null;
+   while (next) {
+-    if ((next.compare(stopAfter) as number) > 0) break;
++    if ((next.compare(stopAfter) as number) > 0) {
++      if (!zone) break;
++      zonedInstant = wallTimeInstant(next.toString().slice(0, 19), zone);
++      if (zonedInstant) break;
++    }
+     next = expansion.next();
+   }
+ 
+@@ -990,12 +1014,12 @@ export function computeNextOccurrence(
+ 
+   const nextStr: string = next.isDate
+     ? (next.toString() as string).substring(0, 10)
+-    : (next.toJSDate() as Date).toISOString();
++    : zonedInstant ?? (next.toJSDate() as Date).toISOString();
+ 
+   if (!usingDue) {
+     const origDtstart: string = anchorTime.isDate
+       ? (anchorTime.toString() as string).substring(0, 10)
+-      : (anchorTime.toJSDate() as Date).toISOString();
++      : originalAnchor;
+     const nextDue = currentDue ? applyDueDelta(nextStr, origDtstart, currentDue) : null;
+     return { nextDtstart: nextStr, nextDue };
+   }
+@@ -1052,8 +1076,8 @@ export function parseDtstartFromVJournalIcs(rawIcs: string | null): string | nul
+ }
+ 
+ // Re-parse dtstart and due from a VTODO ICS to preserve DATE vs DATE-TIME distinction.
+-export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: string | null; due: string | null } {
+-  if (!rawIcs) return { dtstart: null, due: null };
++export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: string | null; due: string | null; stDeadline: string | null; stTimeZone: string | null } {
++  if (!rawIcs) return { dtstart: null, due: null, stDeadline: null, stTimeZone: null };
+   try {
+     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     const jcal: any = ICAL.parse(rawIcs);
+@@ -1061,7 +1085,7 @@ export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: strin
+     const vcal = new ICAL.Component(jcal) as any;
+     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     const vtodo: any = vcal.getFirstSubcomponent('vtodo');
+-    if (!vtodo) return { dtstart: null, due: null };
++    if (!vtodo) return { dtstart: null, due: null, stDeadline: null, stTimeZone: null };
+ 
+     function propToStr(propName: string): string | null {
+       const prop = vtodo.getFirstProperty(propName);
+@@ -1080,8 +1104,10 @@ export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: strin
+       return jsDate ? jsDate.toISOString() : null;
+     }
+ 
+-    return { dtstart: propToStr('dtstart'), due: propToStr('due') };
+-  } catch { return { dtstart: null, due: null }; }
++    return { dtstart: propToStr('dtstart'), due: propToStr('due'),
++      stDeadline: vtodo.getFirstPropertyValue('x-st-deadline') ?? null,
++      stTimeZone: vtodo.getFirstPropertyValue('x-st-time-zone') ?? null };
++  } catch { return { dtstart: null, due: null, stDeadline: null, stTimeZone: null }; }
+ }
+ 
+ export function parseAlarmsFromIcs(rawIcs: string | null): AlarmJson[] {
+@@ -1242,6 +1268,8 @@ export function serializeIcalTask(task: TaskJson, rawIcs?: string): string {
+ 
+   setPropText(vtodo, 'summary', task.summary);
+   setPropText(vtodo, 'description', task.description || null);
++  if (task.stDeadline !== undefined) setPropText(vtodo, 'x-st-deadline', task.stDeadline || null);
++  if (task.stTimeZone !== undefined) setPropText(vtodo, 'x-st-time-zone', task.stTimeZone || null);
+ 
+   if (task.status) {
+     setPropText(vtodo, 'status', task.status.toUpperCase());
+diff --git a/packages/backend/src/routes/tasks.ts b/packages/backend/src/routes/tasks.ts
+index 1d464a4..3cc6aad 100644
+--- a/packages/backend/src/routes/tasks.ts
++++ b/packages/backend/src/routes/tasks.ts
+@@ -35,6 +35,19 @@ interface EntryRow {
+ }
+ 
+ 
++function validStTaskFields(task: TaskJson): boolean {
++  if (task.stDeadline != null) {
++    if (typeof task.stDeadline !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(task.stDeadline)) return false;
++    const day = new Date(task.stDeadline + 'T00:00:00Z');
++    if (!Number.isFinite(+day) || day.toISOString().slice(0, 10) !== task.stDeadline) return false;
++  }
++  if (task.stTimeZone != null) {
++    if (typeof task.stTimeZone !== 'string') return false;
++    try { new Intl.DateTimeFormat('en', { timeZone: task.stTimeZone }); } catch { return false; }
++  }
++  return true;
++}
++
+ function rowToTask(
+   row: EntryRow,
+   categories: string[],
+@@ -49,6 +62,8 @@ function rowToTask(
+     status: row.status,
+     priority: row.priority,
+     dtstart: dateDates.dtstart ?? msToIso(row.dtstart),
++    stDeadline: dateDates.stDeadline,
++    stTimeZone: dateDates.stTimeZone,
+     due: dateDates.due ?? msToIso(row.due),
+     completed: msToIso(row.completed),
+     percentComplete: row.percent_complete,
+@@ -518,6 +533,7 @@ export async function tasksRoutes(
+         return reply.status(400).send({ error: 'summary is required', statusCode: 400 });
+       }
+ 
++      if (!validStTaskFields(data)) return reply.status(400).send({ error: 'Invalid task deadline or time zone' });
+       let taskData = applyCompletion(data);
+ 
+       // Auto-set due to today (or dtstart if it's future) when rrule is set
+@@ -591,12 +607,15 @@ export async function tasksRoutes(
+         return reply.status(404).send({ error: 'Task not found', statusCode: 404 });
+       }
+ 
++      if (!validStTaskFields(data)) return reply.status(400).send({ error: 'Invalid task deadline or time zone' });
+       let taskData = applyCompletion({ ...data, uid });
+ 
+       // Recurring roll-forward: completing a recurring task advances it to the
+       // next occurrence instead of marking it done (spec §5.5).
+       if (taskData.status === 'COMPLETED' && taskData.rrule && existing.raw_ics) {
+-        const today = new Date().toISOString().substring(0, 10);
++        const today = taskData.stTimeZone
++          ? new Intl.DateTimeFormat('en-CA', { timeZone: taskData.stTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
++          : new Date().toISOString().substring(0, 10);
+         const rolled = rollForwardTask(taskData, existing.raw_ics, today);
+         if (rolled !== null) {
+           // Persist the just-completed occurrence as a history record before
 diff --git a/packages/frontend/src/App.tsx b/packages/frontend/src/App.tsx
 index ce6b05e..1d9778c 100755
 --- a/packages/frontend/src/App.tsx
@@ -94,6 +303,48 @@ index ce6b05e..1d9778c 100755
  
  export default function App() {
    return <RouterProvider router={router} />;
+diff --git a/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx b/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx
+new file mode 100644
+index 0000000..4b91bde
+--- /dev/null
++++ b/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx
+@@ -0,0 +1,36 @@
++import { afterEach, expect, it, vi } from 'vitest';
++import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
++import TaskEditForm, { emptyTaskJson } from '../components/TaskEditForm';
++
++vi.mock('../lib/st', () => ({ ST_MODE: true }));
++afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
++
++function openForm() {
++  const save = vi.fn();
++  const view = render(<TaskEditForm initial={emptyTaskJson('/inbox/')} calendars={[]}
++    isNew saving={false} onSave={save} onCancel={() => {}} />);
++  return { save, view, title: screen.getByRole('textbox', { name: 'Task title' }), create: screen.getByRole('button', { name: 'Create task' }) };
++}
++
++it('highlights only the date words and saves the monthly rule and separate deadline', async () => {
++  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
++    schedule: {start: 0, end: 9, title: 'Faktura', due: '2027-01-01', rrule: 'FREQ=MONTHLY;BYMONTHDAY=1'},
++  })));
++  const { save, view, title, create } = openForm();
++  fireEvent.change(title, { target: { value: 'every 1st Faktura' } });
++  expect(create).toBeDisabled();
++  await waitFor(() => expect(view.container.querySelector('mark')?.textContent).toBe('every 1st'));
++  fireEvent.change(screen.getByLabelText('Deadline'), { target: { value: '2027-01-15' } });
++  fireEvent.click(create);
++  expect(save).toHaveBeenCalledWith(expect.objectContaining({summary:'Faktura', due:'2027-01-01',
++    dtstart:'2027-01-01', rrule:'FREQ=MONTHLY;BYMONTHDAY=1', stDeadline:'2027-01-15'}));
++});
++
++it('preserves an explicitly literal title even when date lookup fails', async () => {
++  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, {status:503})));
++  const { save, title, create } = openForm();
++  fireEvent.change(title, { target: { value: 'Tomorrow Never Knows' } });
++  fireEvent.click(await screen.findByText('Keep words in title'));
++  fireEvent.click(create);
++  expect(save).toHaveBeenCalledWith(expect.objectContaining({summary:'Tomorrow Never Knows', due:null, rrule:null}));
++});
 diff --git a/packages/frontend/src/__tests__/lib.st.test.ts b/packages/frontend/src/__tests__/lib.st.test.ts
 new file mode 100644
 index 0000000..64ca3b9
@@ -169,6 +420,19 @@ index e49dda7..5276249 100644
      ...options,
      credentials: 'include', // always send the session cookie
      headers: {
+diff --git a/packages/frontend/src/components/RecurrenceEditor.tsx b/packages/frontend/src/components/RecurrenceEditor.tsx
+index c7619ac..77eed72 100644
+--- a/packages/frontend/src/components/RecurrenceEditor.tsx
++++ b/packages/frontend/src/components/RecurrenceEditor.tsx
+@@ -59,7 +59,7 @@ export function RecurrenceEditor({
+ }) {
+   const initPreset = (): FreqPreset => {
+     if (!value) return 'NONE';
+-    if (value.raw.includes('BYHOUR') || value.raw.includes('BYSETPOS')) return 'CUSTOM';
++    if (/BY(?:HOUR|SETPOS|MONTH)|BYDAY=-?\d/.test(value.raw)) return 'CUSTOM';
+     return value.freq as FreqPreset;
+   };
+ 
 diff --git a/packages/frontend/src/components/Sidebar.tsx b/packages/frontend/src/components/Sidebar.tsx
 index e9d145c..3181feb 100644
 --- a/packages/frontend/src/components/Sidebar.tsx
@@ -257,6 +521,194 @@ index 0000000..4d54b2f
 +    </a>
 +  );
 +}
+diff --git a/packages/frontend/src/components/TaskEditForm.tsx b/packages/frontend/src/components/TaskEditForm.tsx
+index 1f10010..1561cb8 100644
+--- a/packages/frontend/src/components/TaskEditForm.tsx
++++ b/packages/frontend/src/components/TaskEditForm.tsx
+@@ -1,6 +1,7 @@
+ import { useState, useEffect, useRef } from 'react';
+ import { Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+ import type { Calendar, Task, TaskJson, AlarmJson, RecurrenceRule } from '@dave/shared';
++import { ST_MODE } from '../lib/st';
+ import { cn } from '../lib/utils';
+ import { RecurrenceEditor } from './RecurrenceEditor.js';
+ 
+@@ -159,6 +160,23 @@ function rruleStringToRule(raw: string | null): RecurrenceRule | null {
+   return rule;
+ }
+ 
++interface TaskDate {
++  start: number;
++  end: number;
++  title: string;
++  due: string;
++  rrule: string | null;
++  recurrence?: {frequency: string} | null;
++}
++
++function scheduleLabel(schedule: TaskDate): string {
++  const frequency = schedule.recurrence?.frequency ?? 'Scheduled';
++  const date = isDatetime(schedule.due)
++    ? new Date(schedule.due).toLocaleString()
++    : new Date(schedule.due + 'T12:00:00').toLocaleDateString(undefined, {day:'numeric', month:'short', year:'numeric'});
++  return frequency + ' · ' + date;
++}
++
+ // ── Main component ────────────────────────────────────────────────────────────
+ 
+ export default function TaskEditForm({
+@@ -173,6 +191,32 @@ export default function TaskEditForm({
+ }: TaskEditFormProps) {
+   const [summary, setSummary] = useState(initial.summary);
+   const [summaryError, setSummaryError] = useState(false);
++  const [deadline, setDeadline] = useState(initial.stDeadline ?? '');
++  const [literal, setLiteral] = useState(false);
++  const [preview, setPreview] = useState<{ draft: string; schedule: TaskDate | null; failed?: boolean } | null>(null);
++  const backdrop = useRef<HTMLDivElement>(null);
++  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
++  const recognize = ST_MODE && !literal && !!summary.trim() && (isNew || summary !== initial.summary);
++  const ready = !recognize || preview?.draft === summary;
++  const match = recognize && preview?.draft === summary ? preview.schedule : null;
++  const failed = recognize && preview?.draft === summary && preview.failed;
++  useEffect(() => {
++    if (!recognize) return;
++    const controller = new AbortController();
++    const timer = setTimeout(async () => {
++      try {
++        const response = await fetch('/api/task-date', { method: 'POST', signal: controller.signal,
++          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: summary, zone }) });
++        if (!response.ok) throw new Error('Date lookup unavailable');
++        const { schedule } = await response.json() as { schedule: TaskDate | null };
++        if (!controller.signal.aborted) setPreview({ draft: summary, schedule });
++      } catch {
++        if (!controller.signal.aborted) setPreview({ draft: summary, schedule: null, failed: true });
++      }
++    }, 140);
++    return () => { clearTimeout(timer); controller.abort(); };
++  }, [summary, recognize, zone]);
++
+   const [description, setDescription] = useState(initial.description);
+   const [status, setStatus] = useState<string>(initial.status ?? 'NEEDS-ACTION');
+   const [hasPriority, setHasPriority] = useState(initial.priority != null);
+@@ -219,7 +263,8 @@ export default function TaskEditForm({
+     setAlarms((a) => a.map((al, idx) => idx === i ? { ...al, ...patch } : al));
+ 
+   const handleSubmit = () => {
+-    if (!summary.trim()) {
++    if (!ready || failed) return;
++    if (!(match?.title ?? summary).trim()) {
+       setSummaryError(true);
+       return;
+     }
+@@ -233,19 +278,21 @@ export default function TaskEditForm({
+ 
+     const data: TaskJson = {
+       ...initial,
+-      summary: summary.trim(),
++      summary: (match?.title ?? summary).trim(),
++      ...(ST_MODE ? { stDeadline: deadline || null } : {}),
++      ...(match ? { stTimeZone: match.rrule && match.due.includes('T') ? zone : null } : {}),
+       description: description.trim(),
+       status: status || 'NEEDS-ACTION',
+       priority: hasPriority ? priority : null,
+-      dtstart: dtstartStr || null,
+-      due: dueAllDay ? (dueDateStr || null) : datetimeInputToIso(dueDatetimeStr),
++      dtstart: match?.rrule ? match.due : (dtstartStr === isoToDateInput(initial.dtstart) ? initial.dtstart : dtstartStr || null),
++      due: match?.due ?? (dueAllDay ? (dueDateStr || null) : datetimeInputToIso(dueDatetimeStr)),
+       completed: initial.completed, // completion timestamp managed by backend applyCompletion
+       percentComplete: percentComplete || null,
+       categories: parseCategoryInput(categoryStr),
+       relations,
+       collectionUrl,
+       alarms: alarms.map(alarmDraftToAlarmJson),
+-      rrule: rruleState?.raw ?? null,
++      rrule: match ? match.rrule : rruleState?.raw ?? null,
+     };
+ 
+     onSave(data);
+@@ -258,17 +305,29 @@ export default function TaskEditForm({
+         <label className="block text-sm font-medium mb-1">
+           Title <span className="text-red-500">*</span>
+         </label>
++        <div className="relative bg-background rounded-md">
++          <div ref={backdrop} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre rounded-md border border-transparent px-3 py-2 text-sm text-transparent">
++            {match && <>{summary.slice(0, match.start)}<mark className="bg-emerald-500/30 text-transparent">{summary.slice(match.start, match.end)}</mark>{summary.slice(match.end)}</>}
++          </div>
+         <input
+           type="text"
+           value={summary}
+-          onChange={(e) => { setSummary(e.target.value); if (e.target.value.trim()) setSummaryError(false); }}
++          aria-label="Task title"
++          maxLength={ST_MODE ? 4000 : undefined}
++          onScroll={e => { if (backdrop.current) backdrop.current.scrollLeft = e.currentTarget.scrollLeft; }}
++          onChange={(e) => { setLiteral(false); setSummary(e.target.value); if (e.target.value.trim()) setSummaryError(false); }}
+           placeholder="Task title"
+           className={cn(
+-            'w-full rounded-md border px-3 py-2 text-sm bg-background',
++            'relative w-full rounded-md border px-3 py-2 text-sm bg-transparent',
+             summaryError ? 'border-red-500' : 'border-input',
+           )}
+           autoFocus={isNew}
+         />
++        </div>
++        {(match || failed) && <div className="mt-1 flex items-center gap-2 text-xs">
++          <span role="status" className="first-letter:uppercase">{match ? scheduleLabel(match) : 'Date lookup unavailable'}</span>
++          <button type="button" className="underline" onClick={() => setLiteral(true)}>Keep words in title</button>
++        </div>}
+         {summaryError && <p className="text-xs text-red-500 mt-1">Title is required</p>}
+       </div>
+ 
+@@ -327,8 +386,8 @@ export default function TaskEditForm({
+         </div>
+       )}
+ 
+-      {/* Due date */}
+-      <div>
++      {/* The recognized schedule owns the date until the user keeps the words as text. */}
++      {!match && <div>
+         <div className="flex items-center justify-between mb-1">
+           <label className="text-sm font-medium">Due date</label>
+           <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+@@ -365,7 +424,12 @@ export default function TaskEditForm({
+             className="w-full rounded-md border border-input px-3 py-2 text-sm bg-background"
+           />
+         )}
+-      </div>
++      </div>}
++
++      {ST_MODE && <label className="block text-sm font-medium">Deadline
++        <input type="date" value={deadline} onChange={e => setDeadline(e.target.value)}
++          className="mt-1 w-full rounded-md border border-input px-3 py-2 text-sm bg-background" />
++      </label>}
+ 
+       {/* Categories */}
+       <div>
+@@ -461,14 +525,14 @@ export default function TaskEditForm({
+           </div>
+ 
+           {/* Recurrence */}
+-          <div>
++          {!match && <div>
+             <label className="block text-sm font-medium mb-1">Repeat</label>
+             <RecurrenceEditor
+               value={rruleState}
+               onChange={setRruleState}
+               dtstart={dtstartStr || dueDateStr || new Date().toISOString().substring(0, 10)}
+             />
+-          </div>
++          </div>}
+ 
+           {/* Alarms */}
+           <div>
+@@ -520,7 +584,7 @@ export default function TaskEditForm({
+           <button
+             type="button"
+             onClick={handleSubmit}
+-            disabled={saving}
++            disabled={saving || !ready || !!failed}
+             className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+           >
+             {saving ? 'Saving…' : isNew ? 'Create task' : 'Save'}
 diff --git a/packages/frontend/src/contexts/Settings.tsx b/packages/frontend/src/contexts/Settings.tsx
 index 78218fd..8257732 100755
 --- a/packages/frontend/src/contexts/Settings.tsx
@@ -560,3 +1012,16 @@ index 315ad47..5a8b1f9 100644
    server: {
      host: '0.0.0.0',
      port: 5173,
+diff --git a/packages/shared/src/index.ts b/packages/shared/src/index.ts
+index 8f3bf57..c26c73b 100755
+--- a/packages/shared/src/index.ts
++++ b/packages/shared/src/index.ts
+@@ -347,6 +347,8 @@ export interface TaskJson {
+   priority: number | null;      // 1–9 per RFC 5545; null = no priority
+   dtstart: string | null;       // ISO datetime
+   due: string | null;
++  stDeadline?: string | null; // independent all-day deadline
++  stTimeZone?: string | null; // wall clock for timed recurrence
+   completed: string | null;
+   percentComplete: number | null;
+   lastModified: string | null;  // ISO datetime from LAST-MODIFIED

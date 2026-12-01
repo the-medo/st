@@ -396,10 +396,25 @@ test("widget reads and completions use the private identity and a fixed upstream
     expect((await call("complete", {"sec-fetch-site":"cross-site"}, {})).status).toBe(403);
     expect(calls).toHaveLength(0);
     expect(await (await call("connection")).json()).toEqual({api:"https://identity.example", web:"https://console.example"});
-    expect(await (await call("planner")).json()).toEqual({records:[{kind:"task", id:"one", title:"Test", version:"v1"}]});
+    expect(await (await call("planner")).json()).toEqual({projects:[], records:[{kind:"task", id:"one", title:"Test", version:"v1"}]});
     const key = "0e94149e-3c11-4cf9-aceb-34ad93157031";
     expect((await call("complete", {}, {id:"one", version:"v1", key, action:"delete"})).status).toBe(200);
     expect(JSON.parse(calls[1]!.body)).toEqual({action:"complete",args:{id:"one",version:"v1"},idempotency_key:key});
     expect(calls[1]!.auth).toBe("Bearer fixture-token");
+    const draft = {title:"every 1st Faktura", zone:"Europe/Paris"};
+    expect((await call("task-date", {}, draft)).status).toBe(200);
+    expect(JSON.parse(calls[2]!.body)).toEqual({action:"parse_task", args:draft});
+    expect((await call("tasks", {}, draft)).status).toBe(400);
+    expect((await call("tasks", {"sec-fetch-site":"cross-site"}, {...draft, key})).status).toBe(403);
+    const task = {title:"Faktura",zone:"Europe/Paris",due:"2026-12-01",recurrence:{frequency:"monthly",monthdays:[1]}};
+    expect((await call("tasks", {}, {...task, key, kind:"event", id:"another-record"})).status).toBe(200);
+    expect(JSON.parse(calls[3]!.body)).toEqual({action:"save",args:{kind:"task",...task,body:"",parse_dates:false},idempotency_key:key});
+    const webPreview = (login: string) => fetch(`http://127.0.0.1:${gateway.port}/api/task-date`, {
+      method:"POST", headers:{host:"identity.example",origin:"https://identity.example","tailscale-user-login":login,
+        "content-type":"application/json"}, body:JSON.stringify(draft)
+    });
+    expect((await webPreview("visitor")).status).toBe(403);
+    expect((await webPreview("owner")).status).toBe(200);
+    expect(JSON.parse(calls[4]!.body)).toEqual({action:"parse_task", args:draft});
   } finally { gateway.stop(true); backend.stop(true); }
 });

@@ -56,6 +56,7 @@ object Widgets {
         fun tap(action: String, template: Boolean = false): PendingIntent {
             val activity = when {
                 connected == null -> SetupActivity::class.java
+                kind == Kind.TASKS && action == "add" -> TaskActivity::class.java
                 action == "voice" -> VoiceActivity::class.java
                 else -> TapActivity::class.java
             }

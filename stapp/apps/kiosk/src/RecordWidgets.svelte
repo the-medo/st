@@ -20,13 +20,38 @@
   let projectMap = $derived(new Map((projects || []).map(p => [p.id, p])));
   let projectChoices = $derived([...(projects || [])].sort((a,b) => a.title.localeCompare(b.title)));
 
+  type Schedule = { title: string; due: string; start: number; end: number; recurrence: object | null };
+  let preview = $state<{ draft: string; schedule: Schedule | null; failed?: boolean } | null>(null);
+  let literal = $state(false);
+  let backdrop: HTMLSpanElement;
+  let recognize = $derived(selected?.kind === 'task' && typeof selected.id === 'string' && !literal && !!title.trim() && title !== selected.title);
+  let schedule = $derived(recognize && preview?.draft === title ? preview.schedule : null);
+  let ready = $derived(!recognize || (preview?.draft === title && !preview.failed));
+  $effect(() => {
+    const draft = title, zone = selected?.zone;
+    if (!recognize) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch('/api/planner', {method:'POST', headers:{'Content-Type':'application/json'},
+          signal:controller.signal, body:JSON.stringify({action:'parse_task', args:{title:draft,zone}})});
+        if (!response.ok) throw new Error();
+        const value = await response.json();
+        if (!controller.signal.aborted) preview = {draft,schedule:value.schedule};
+      } catch {
+        if (!controller.signal.aborted) preview = {draft,schedule:null,failed:true};
+      }
+    }, 140);
+    return () => { clearTimeout(timer); controller.abort(); };
+  });
+
   function draft(entry: Entry) {
-    selected={...entry}; title=entry.title; projectId=entry.project_id || ''; error=''; conflict=false;
+    literal=false; preview=null; selected={...entry}; title=entry.title; projectId=entry.project_id || ''; error=''; conflict=false;
   }
   function open(entry: Entry) {
     draft(entry); editor.showModal();
   }
-  async function update(entry: Entry, patch: {done:boolean} | {title:string;project_id?:string | null}) {
+  async function update(entry: Entry, patch: {done:boolean} | {title:string;project_id?:string | null; due?:string; recurrence?:object | null; parse_dates?:boolean}) {
     if (savingId !== null) return;
     savingId=entry.id; error=''; rowError=''; conflict=false;
     try {
@@ -49,8 +74,10 @@
     } finally { savingId=null; }
   }
   function save() {
-    if (!selected || !title.trim()) return;
-    void update(selected, {title:title.trim(), ...(projects ? {project_id:projectId || null} : {})});
+    if (!selected || !ready || !(schedule?.title ?? title).trim()) return;
+    void update(selected, {title:(schedule?.title ?? title).trim(),
+      ...(selected.kind==='task' && typeof selected.id==='string' ? {parse_dates:false} : {}),
+      ...(schedule ? {due:schedule.due,recurrence:schedule.recurrence} : {}), ...(projects ? {project_id:projectId || null} : {})});
   }
 </script>
 
@@ -92,7 +119,14 @@
       <button type="button" class="close" aria-label="Close" disabled={savingId!==null} onclick={()=>editor.close()}><Icon name="close"/></button>
     </div>
     <form onsubmit={event=>{event.preventDefault();save()}}>
-      <label>Title<input required maxlength="4000" bind:value={title}/></label>
+      <label>Title<span class="marked-title">
+        <span class="title-overlay" aria-hidden="true" bind:this={backdrop}>{#if schedule}{title.slice(0,schedule.start)}<mark>{title.slice(schedule.start,schedule.end)}</mark>{title.slice(schedule.end)}{/if}</span>
+        <input required maxlength="4000" bind:value={title} oninput={()=>literal=false} onscroll={e=>backdrop.scrollLeft=e.currentTarget.scrollLeft}/>
+      </span></label>
+      {#if schedule || (recognize && preview?.draft===title && preview.failed)}
+        <div class="schedule-help"><span>{schedule ? (schedule.recurrence ? 'Repeats · ' : 'Scheduled · ')+schedule.due : 'Date lookup unavailable'}</span>
+          <button type="button" class="secondary" onclick={()=>literal=true}>Keep words in title</button></div>
+      {/if}
       {#if selected.kind==='task' && projects}
         <label>Project<select bind:value={projectId} disabled={savingId!==null}>
           <option value="">No project</option>
@@ -105,8 +139,16 @@
       <div class="editor-actions">
         <button type="button" class="secondary" disabled={savingId!==null} onclick={()=>editor.close()}>Cancel</button>
         {#if conflict && latest}<button type="button" class="primary" onclick={()=>draft(latest!)}>Load latest</button>
-        {:else}<button class="primary" type="submit" disabled={!online || !title.trim() || savingId!==null}>Save</button>{/if}
+        {:else}<button class="primary" type="submit" disabled={!online || !ready || !(schedule?.title ?? title).trim() || savingId!==null}>Save</button>{/if}
       </div>
     </form>
   {/if}
 </dialog>
+
+<style>
+  .marked-title { position:relative; display:block; background:var(--card); border-radius:8px; }
+  .marked-title input { position:relative; background:transparent; }
+  .title-overlay { position:absolute; inset:0; overflow:hidden; padding:10px; white-space:pre; color:transparent; font:inherit; font-size:16px; border:1px solid transparent; pointer-events:none; }
+  .title-overlay mark { color:transparent; background:rgba(78,180,118,.37); }
+  .schedule-help { display:flex; align-items:center; gap:8px; font-size:14px; }
+</style>

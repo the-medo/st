@@ -68,6 +68,25 @@ class SharedPlanner(unittest.TestCase):
     def web_task(self, task_id):
         return self.shared.request("GET", "/api/tasks/" + task_id)
 
+    def test_smart_task_and_independent_deadline_survive_web_edits_and_completion(self):
+        for phrase, rule in [("every 1st", "FREQ=MONTHLY;BYMONTHDAY=1"),
+                             ("every tue", "FREQ=WEEKLY;BYDAY=TU"),
+                             ("every 23rd Nov", "FREQ=YEARLY;BYMONTH=11;BYMONTHDAY=23")]:
+            with self.subTest(phrase=phrase):
+                title = phrase + " Faktura"
+                due = self.call("parse_task", {"title":title,"zone":"Europe/Paris"})["schedule"]["due"]
+                task = self.save(kind="task", title=title, zone="Europe/Paris", deadline="2032-12-15")
+                web = self.web_task(task["id"])
+                self.assertEqual((web["data"]["summary"],web["data"]["due"],web["data"]["rrule"]), ("Faktura",due,rule))
+                self.assertEqual(web["data"]["stDeadline"], "2032-12-15")
+                web["data"].update(description="Web edit", stDeadline="2033-01-01")
+                self.shared.request("PUT", "/api/tasks/" + task["id"], {"etag":web["etag"], "data":web["data"]})
+                current = self.call("get", {"id":task["id"]})
+                following = self.call("complete", {"id":current["id"], "version":current["version"]})
+                self.assertGreater(following["due"], due)
+                self.assertEqual(following["deadline"], "2033-01-01")
+                self.assertEqual(following["recurrence_rule"], rule)
+
     def test_existing_faceplate_task_and_new_web_task_share_edits_and_conflicts(self):
         old = self.old.call({"action": "save", "args": {"kind": "task", "title": "Existing faceplate task"}, "key": str(uuid.uuid4())})
         self.assertIn(old["id"], [r["id"] for r in self.call("list", {"fresh": True})["records"]])
