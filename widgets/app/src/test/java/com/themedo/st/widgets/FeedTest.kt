@@ -38,16 +38,19 @@ class FeedTest {
         assertEquals("No due date", rows.getJSONObject(1).getString("detail"))
     }
 
-    @Test fun agentCountsFollowServerStateAndUpcomingRepliesComeFirst() {
-        val catalog = JSONObject("""{"chats":[
-          {"id":"a","title":"First","status":"working","updated":100,"paneId":"p:1"},
+    @Test fun agentRowsKeepProjectAppearanceAndPrioritizeRequestsForInput() {
+        val catalog = JSONObject("""{"projects":[{"id":"st","name":"S.T.","appearance":{"iconText":"ST","image":"project.png"}}],"chats":[
+          {"id":"a","title":"First","project":"st","status":"working","updated":100,"paneId":"p:1"},
           {"id":"b","status":"working","activity":{"status":"blocked","unread":true},"updated":1},
           {"id":"c","activity":{"status":"done","unread":true},"updated":90},
           {"id":"d","archived":true,"status":"blocked"},{"id":"e","done":true,"status":"working"}]}""")
         val data = Feed.agents(catalog)
-        assertEquals("1 need input · 1 unread · 1 working", data.getString("summary"))
+        assertFalse(data.has("summary"))
         val rows = data.getJSONArray("rows")
         assertEquals(3, rows.length())
+        assertEquals(listOf("Needs input", "Working", "Unread"), (0 until rows.length()).map { rows.getJSONObject(it).getString("detail") })
+        assertEquals("S.T.", rows.getJSONObject(1).getString("projectName"))
+        assertEquals("project.png", rows.getJSONObject(1).getJSONObject("appearance").getString("image"))
         assertEquals("/agents?saved=b", rows.getJSONObject(0).getString("path"))
         assertEquals("/agents?pane=p%3A1&view=chat", rows.getJSONObject(1).getString("path"))
     }

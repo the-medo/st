@@ -15,6 +15,7 @@ import { composerDrafts } from '../lib/composerDraft.ts';
 import { paneStorageId } from '../../shared/machines.ts';
 import { MEDO_READ_EVENT, medoActivityOf, useMedoReadState } from '../lib/medoReadState.ts';
 import { useMedoFolderState } from '../lib/medoFolderState.ts';
+import { pageAddress, pageSearch } from '../lib/pageQuery.ts';
 import { copyText } from '../lib/clipboard.ts';
 import { savedConversationLink } from '../lib/savedConversation.ts';
 
@@ -261,6 +262,16 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
     selectionTicket.current++; openingRef.current = null; setOpening(null); setError('');
     onNew({ projectId, folderId, start });
   };
+  // Home-screen links open the same empty composer as the sidebar + button.
+  useEffect(() => {
+    const query = new URLSearchParams(pageSearch());
+    if (!catalog || query.get('compose') !== '1' || document.hidden) return;
+    query.delete('compose');
+    const { pathname, hash } = window.location;
+    const search = query.toString();
+    window.history.replaceState(window.history.state, '', pageAddress(pathname, search ? '?' + search : '', hash));
+    openNew(null);
+  });
   const chats = catalog?.chats.filter((chat) => chat.archived === archived && (showDone || !chat.done) && (!query || chat.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))) ?? [];
   const drafts = archived ? [] : catalog?.drafts?.filter((draft) => !query || draft.title.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? [];
   const projects = catalog?.projects.filter((project) => !query || chats.some((chat) => chat.project === project.id) || drafts.some((draft) => draft.project === project.id)) ?? [];

@@ -70,27 +70,26 @@ object Feed {
 
     fun agents(catalog: JSONObject): JSONObject {
         val chats = catalog.getJSONArray("chats").objects().filterNot { it.optBoolean("archived") || it.optBoolean("done") }
-        val counts = IntArray(3)
+        val projects = (catalog.optJSONArray("projects") ?: JSONArray()).objects().associateBy { it.value("id") }
         val rows = chats.map { chat ->
             val activity = chat.optJSONObject("activity")
             val status = activity?.value("status")?.ifEmpty { null } ?: chat.value("status")
-            val group = when {
-                status == "blocked" -> 0
-                status in setOf("", "idle", "done") && activity?.optBoolean("unread") == true -> 1
-                status == "working" -> 2
-                else -> 3
+            val label = when {
+                status == "blocked" -> "Needs input"
+                status == "working" -> "Working"
+                status in setOf("", "idle", "done") && activity?.optBoolean("unread") == true -> "Unread"
+                else -> "Recent"
             }
-            if (group < 3) counts[group]++
             val pane = chat.value("paneId")
-            val path = if (pane.isNotEmpty() && group in setOf(0, 2))
+            val path = if (pane.isNotEmpty() && status in setOf("blocked", "working"))
                 linked("/agents", "pane" to pane, "view" to "chat")
             else linked("/agents", "saved" to chat.getString("id"))
+            val project = projects[chat.value("project")]
             val row = JSONObject().put("title", chat.value("title").ifBlank { "Untitled conversation" })
-                .put("detail", listOf("Needs input", "Unread", "Working", "Recent")[group])
-                .put("path", path)
-            Triple(group == 0, chat.optLong("updated"), row)
+                .put("detail", label).put("path", path)
+                .put("projectName", project?.value("name")).put("appearance", project?.optJSONObject("appearance"))
+            Triple(status == "blocked", chat.optLong("updated"), row)
         }.sortedWith(compareByDescending<Triple<Boolean, Long, JSONObject>> { it.first }.thenByDescending { it.second })
-        return JSONObject().put("summary", "${counts[0]} need input · ${counts[1]} unread · ${counts[2]} working")
-            .put("rows", JSONArray(rows.take(40).map { it.third }))
+        return JSONObject().put("rows", JSONArray(rows.take(40).map { it.third }))
     }
 }

@@ -13,31 +13,54 @@ object WebLinks {
     fun open(c: Context, conn: Connection, path: String) {
         val route = Uri.parse(path)
         require(route.scheme == null && route.authority == null && Kind.values().any { it.page == route.path })
-        val target = Uri.parse(conn.web + path)
-        val link = Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE)
-        // Android can otherwise send an unverified private HTTPS domain to a plain tab.
-        // Match the Chrome-installed WebAPK by its actual declared scope, including the port.
-        val apps = c.packageManager.queryIntentActivities(link, PackageManager.MATCH_ALL)
-        val match = apps.mapNotNull { it.activityInfo?.packageName }.distinct().filter { it.startsWith("org.chromium.webapk.") }
-            .mapNotNull { pkg ->
-                val installedBy = c.packageManager.getInstallSourceInfo(pkg).installingPackageName
-                if (installedBy !in setOf("com.android.chrome", "com.android.vending")) return@mapNotNull null
-                val meta = c.packageManager.getApplicationInfo(pkg, PackageManager.GET_META_DATA).metaData
-                val scope = meta?.getString("org.chromium.webapk.shell_apk.scope") ?: return@mapNotNull null
-                val from = runCatching { URI(scope) }.getOrNull() ?: return@mapNotNull null
-                val url = URI(target.toString())
-                val same = from.scheme == url.scheme && from.host.equals(url.host, true) &&
-                    (if (from.port == -1) 443 else from.port) == (if (url.port == -1) 443 else url.port)
-                if (same && url.path.startsWith(from.path)) pkg to from.path.length else null
-            }.maxByOrNull { it.second }?.first
-        if (match != null) link.setPackage(match)
-        else if (apps.any { it.activityInfo?.packageName == "com.android.chrome" }) link.setPackage("com.android.chrome")
-        try { c.startActivity(link) }
-        catch (_: android.content.ActivityNotFoundException) {
-            runCatching { c.startActivity(link.setPackage(null)) }.onFailure {
-                Toast.makeText(c, "Install a browser to open S.T.", Toast.LENGTH_LONG).show()
+        val manager = c.packageManager
+        // Android can omit an unverified private domain from the unscoped link results.
+        // Our manifest makes HTTPS handlers visible; resolve the URL inside each matching WebAPK.
+        val scopes = manager.getInstalledApplications(0).mapNotNull { info ->
+            val pkg = info.packageName
+            if (!pkg.startsWith("org.chromium.webapk.")) return@mapNotNull null
+            try {
+                val installer = manager.getInstallSourceInfo(pkg).installingPackageName
+                if (installer !in setOf("com.android.chrome", "com.android.vending", "com.google.android.gms")) return@mapNotNull null
+                val meta = manager.getApplicationInfo(pkg, PackageManager.GET_META_DATA).metaData
+                val raw = meta?.getString("org.chromium.webapk.shell_apk.scope") ?: return@mapNotNull null
+                runCatching { URI(raw) }.getOrNull()?.let { pkg to it }
+            } catch (_: PackageManager.NameNotFoundException) {
+                null // The package may disappear between lookup and tap.
+            }
+        }.sortedByDescending { it.second.path?.length ?: 0 }
+
+        // An owner may have installed Agents from the paired Tailscale address before setting up the vanity URL.
+        val origins = if (route.path == Kind.AGENTS.page) listOf(conn.web, conn.api).distinct() else listOf(conn.web)
+        for (origin in origins) {
+            val url = URI(origin + path)
+            for ((pkg, scope) in scopes) {
+                if (!covers(scope, url)) continue
+                // A tap on the root URL must navigate even if that WebAPK task already has
+                // a different conversation on top.
+                val intent = browserLink(url.toString()).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                if (intent.resolveActivity(manager) != null && launch(c, intent)) return
             }
         }
+        val link = browserLink(conn.web + path)
+        if (!launch(c, Intent(link).setPackage("com.android.chrome")) && !launch(c, link))
+            Toast.makeText(c, "Install a browser to open S.T.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun browserLink(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        .addCategory(Intent.CATEGORY_BROWSABLE)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    private fun covers(scope: URI, url: URI): Boolean =
+        scope.scheme == "https" && scope.host.equals(url.host, ignoreCase = true) &&
+            (if (scope.port == -1) 443 else scope.port) == (if (url.port == -1) 443 else url.port) &&
+            url.path.startsWith(scope.path)
+
+    private fun launch(c: Context, intent: Intent): Boolean = try {
+        c.startActivity(intent)
+        true
+    } catch (_: android.content.ActivityNotFoundException) {
+        false
     }
 }
 
@@ -50,7 +73,7 @@ class TapActivity : Activity() {
             if (conn.api != intent.data?.getQueryParameter("origin")) return
             when (intent.action) {
                 "page" -> WebLinks.open(this, conn, kind.page)
-                "add" -> WebLinks.open(this, conn, kind.page + "?new=1")
+                "add" -> WebLinks.open(this, conn, kind.page + if (kind == Kind.AGENTS) "?compose=1" else "?new=1")
                 "refresh" -> Updates.refresh(this, kind)
                 "item" -> {
                     val task = intent.getStringExtra("task")

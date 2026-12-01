@@ -4,4 +4,7 @@
     <string name="tasks">Upcoming tasks</string>
     <string name="agents">Agents</string>
     <string name="mic">Talk to S.T.</string>
+    <string name="open_agents">Open Agents</string>
+    <string name="refresh_agents">Refresh conversations</string>
+    <string name="new_conversation">New conversation</string>
 </resources>

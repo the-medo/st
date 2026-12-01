@@ -48,7 +48,11 @@ object Widgets {
         val connected = Connection.current(c)
         val data = prefs.getString("feed-$kind", null)?.let { JSONObject(it) }
         val manager = AppWidgetManager.getInstance(c)
-        val views = RemoteViews(c.packageName, if (kind == Kind.MIC) R.layout.mic else R.layout.widget)
+        val views = RemoteViews(c.packageName, when (kind) {
+            Kind.MIC -> R.layout.mic
+            Kind.AGENTS -> R.layout.agents
+            else -> R.layout.widget
+        })
         fun tap(action: String, template: Boolean = false): PendingIntent {
             val activity = when {
                 connected == null -> SetupActivity::class.java
@@ -69,12 +73,14 @@ object Widgets {
             manager.updateAppWidget(id, views)
             return
         }
-        views.setTextViewText(R.id.title, kind.title)
-        views.setOnClickPendingIntent(R.id.title, tap("page"))
+        if (kind == Kind.AGENTS) {
+            views.setOnClickPendingIntent(R.id.agents_home, tap("page"))
+        } else {
+            views.setTextViewText(R.id.title, kind.title)
+            views.setOnClickPendingIntent(R.id.title, tap("page"))
+            views.setContentDescription(R.id.add, if (kind == Kind.AGENDA) "Add event" else "Add task")
+        }
         views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
-        val canAdd = kind == Kind.AGENDA || kind == Kind.TASKS
-        views.setViewVisibility(R.id.add, if (canAdd) View.VISIBLE else View.GONE)
-        views.setContentDescription(R.id.add, if (kind == Kind.AGENDA) "Add event" else "Add task")
         views.setOnClickPendingIntent(R.id.add, tap("add"))
         val items = data?.optJSONArray("rows")
         val problem = prefs.getString("error-$kind", null)
@@ -87,7 +93,7 @@ object Widgets {
                 listOf(problem, date).filter { it.isNotEmpty() }.joinToString(" · ")
             }
             data == null -> "Updating…"
-            kind == Kind.AGENTS -> data.value("summary")
+            kind == Kind.AGENTS -> if (items == null || items.length() == 0) "No conversations" else ""
             items == null || items.length() == 0 -> if (kind == Kind.AGENDA) "No upcoming events" else "No upcoming tasks"
             else -> ""
         }
@@ -95,18 +101,19 @@ object Widgets {
         views.setViewVisibility(R.id.status, if (message.isBlank()) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.status, tap("refresh"))
         val collection = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
+        val icons = if (kind == Kind.AGENTS) AgentRows.bitmaps(data?.optJSONObject("icons")) else emptyMap()
         for (i in 0 until (items?.length() ?: 0)) {
             val item = items!!.getJSONObject(i)
-            val row = RemoteViews(c.packageName, R.layout.row)
-            row.setTextViewText(R.id.item_title, item.value("title"))
-            row.setTextViewText(R.id.detail, item.value("detail"))
-            row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", item.getString("path")))
-            row.setViewVisibility(R.id.check, if (kind == Kind.TASKS) View.VISIBLE else View.GONE)
-            if (kind == Kind.TASKS) {
-                row.setContentDescription(R.id.check, "Complete " + item.value("title"))
-                row.setOnClickFillInIntent(R.id.check, Intent().putExtra("task", item.getString("id"))
-                    .putExtra("version", item.getString("version")))
+            val row = if (kind == Kind.AGENTS) AgentRows.render(c, item, icons) else {
+                RemoteViews(c.packageName, R.layout.row).apply {
+                    setTextViewText(R.id.item_title, item.value("title"))
+                    setTextViewText(R.id.detail, item.value("detail"))
+                    setViewVisibility(R.id.check, if (kind == Kind.TASKS) View.VISIBLE else View.GONE)
+                    if (kind == Kind.TASKS) setOnClickFillInIntent(R.id.check, Intent()
+                        .putExtra("task", item.getString("id")).putExtra("version", item.getString("version")))
+                }
             }
+            row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", item.getString("path")))
             collection.addItem(i.toLong(), row)
         }
         views.setPendingIntentTemplate(R.id.list, tap("item", true))
@@ -148,6 +155,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : Worker(context
             val edit = preferences(c).edit()
             for (kind in kinds) {
                 val feed = if (agents) Feed.agents(reply) else Feed.planner(reply.getJSONArray("records"), kind)
+                if (agents) {
+                    val previous = preferences(c).getString("feed-$kind", null)?.let { JSONObject(it).optJSONObject("icons") }
+                    AgentRows.loadIcons(connection, feed, previous)
+                }
                 edit.putString("feed-$kind", feed.put("at", System.currentTimeMillis()).toString()).remove("error-$kind")
             }
             if (Connection.current(c) == connection) edit.commit()

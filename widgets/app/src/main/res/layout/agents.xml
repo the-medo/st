@@ -1,0 +1,23 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:layout_marginTop="15dp"
+        android:background="@drawable/surface" android:paddingHorizontal="12dp" android:paddingBottom="5dp">
+        <FrameLayout android:layout_width="1dp" android:layout_height="33dp" />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" android:textColor="#DEBDAF" android:maxLines="2" />
+        <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1" android:divider="#343134" android:dividerHeight="1dp" />
+    </LinearLayout>
+    <RelativeLayout android:layout_width="match_parent" android:layout_height="48dp">
+        <ImageView android:id="@+id/agents_home" android:layout_centerHorizontal="true"
+            android:layout_width="48dp" android:layout_height="48dp" android:padding="5dp"
+            android:src="@drawable/agents_logo" android:contentDescription="@string/open_agents" />
+        <ImageView android:id="@+id/refresh" android:layout_toStartOf="@id/agents_home"
+            android:layout_width="40dp" android:layout_height="44dp" android:layout_alignParentBottom="true"
+            android:scaleType="center" android:src="@drawable/agents_refresh" android:contentDescription="@string/refresh_agents" />
+        <ImageView android:id="@+id/add" android:layout_alignParentEnd="true" android:layout_alignParentBottom="true"
+            android:layout_width="44dp" android:layout_height="44dp" android:scaleType="center"
+            android:src="@drawable/agents_add" android:contentDescription="@string/new_conversation" />
+    </RelativeLayout>
+</FrameLayout>
