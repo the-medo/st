@@ -13,6 +13,16 @@ from integrations.ovis.bridge.chat_service import Bridge
 
 
 class AssistantTests(TestCase):
+    def test_widget_transcripts_and_replies_are_bound_to_phone(self):
+        uid = "feba9347-c02b-4ae3-8437-0c41754a1001"
+        with patch.object(assistant, "rpc", return_value={"id": uid}) as rpc:
+            assistant.action({"action": "phone_ask", "id": uid, "text": "Test", "device": "pc"})
+            rpc.assert_called_once_with({"op": "ask", "id": uid, "text": "Test", "voice": True}, device="phone")
+            assistant.action({"action": "phone_status", "id": uid})
+            rpc.assert_called_with({"op": "status", "id": uid}, device="phone")
+            with self.assertRaises(ValueError):
+                assistant.action({"action": "phone_ask", "id": uid, "text": ""})
+
     def test_status_does_not_expose_credentials_and_worker_has_freshness(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(assistant,'data_dir',return_value=Path(directory)), patch.object(assistant,'rpc',return_value={'devices':[]}):
             (Path(directory)/'router-health.json').write_text(json.dumps({'status':'authentication','secret':'not-for-web'}))

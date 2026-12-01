@@ -77,6 +77,17 @@ class Routing(unittest.TestCase):
         self.assertNotIn('private',r['speech_text']);self.assertEqual(r['display_text'],'Full result')
 
 class Events(integration.Daemon):
+    def test_phone_has_its_own_durable_request_and_spoken_reply(self):
+        import uuid
+        message = {'op': 'ask', 'id': str(uuid.uuid4()), 'text': 'Synthetic phone question', 'voice': True}
+        first = rpc(message, 'phone')
+        self.assertEqual(rpc(message, 'phone'), first)
+        job = rpc({'op': 'claim_job'}, 'owner')
+        self.assertEqual(job['device'], 'phone')
+        self.event(job, 'completed', 'Phone reply')
+        self.assertEqual(rpc({'op': 'status', 'id': first['id']}, 'phone')['events'][-1]['text'], 'Phone reply')
+        self.assertEqual(rpc({'op': 'inbox', 'after': 0}, 'room'), [])
+
     def test_new_migration_preserves_cli_notes_and_deduplicates_ack(self):
         self.ask('room','Synthetic question');job=rpc({'op':'claim_job'},'owner')
         for _ in range(2):self.event(job,'acknowledged','I will check.')

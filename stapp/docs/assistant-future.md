@@ -4,23 +4,11 @@ The current implementation plan is [here](../IMPLEMENTATION.md).
 
 ## Android microphone widget
 
-- [ ] Create a minimal Android companion app; no dedicated ST Android app was
-  found in this repository.
-- [ ] Add one home-screen microphone icon. Tapping starts recording without a
-  wake phrase; provide visible recording and stop feedback.
-- [ ] Pair a separate phone device and reuse durable request/event delivery and
-  the same central classifier/agent coordinator.
-- [ ] Request microphone permission at onboarding. Use a documented user-initiated
-  activity/entry path and a microphone foreground service when capture continues
-  outside the activity. Account for while-in-use restrictions and the recording
-  notification; do not start ambient microphone capture at boot.
-- [ ] Compare local ASR with bounded audio upload to the home server for battery,
-  recognition and latency before choosing the phone implementation.
-- [ ] Show transcript, cancel/stop, offline state and compact spoken result;
-  retain the full conversation in Herdr.
-- [ ] Test screen locking, process death, network changes and duplicate submission.
+The [Android widget companion](../../widgets/README.md) uses the system speech recognition activity, keeps request IDs across retries, and speaks replies on the originating phone. The listening dialog follows the speech provider installed on the device. Remaining phone work:
 
-Reference: [Android foreground-service types](https://developer.android.com/develop/background-work/services/fgs/service-types).
+- Verify physical microphone accuracy, lock-screen transitions and offline language support on Nothing OS.
+- Compare on-device recognition with bounded home-server transcription for battery, latency and recognition accuracy.
+- Evaluate continuing capture outside the visible activity with Android’s microphone foreground-service rules, if longer dictation needs it.
 
 ## Additional forms and improvements
 

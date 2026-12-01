@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "S.T.",
+  "short_name": "S.T.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    {"src": "/st-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/st-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

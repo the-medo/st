@@ -376,3 +376,30 @@ test("proxies /notes/api/* to stappd with owner check and injected bearer token"
     monitor.stop(true);
   }
 });
+
+test("widget reads and completions use the private identity and a fixed upstream operation", async () => {
+  const calls: {path: string; auth: string | null; body: string}[] = [];
+  const backend = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(request) {
+    calls.push({path: new URL(request.url).pathname, auth: request.headers.get("authorization"), body: await request.text()});
+    return Response.json({records: [{kind: "task", id: "one", title: "Test", version: "v1", body: "private details"}]});
+  }});
+  const base = `http://127.0.0.1:${backend.port}`;
+  const gateway = createGateway({port: 0, publicOrigin: "https://console.example", monitorOrigin: base, ovisOrigin: base,
+    stappOrigin: base, stappToken: "fixture-token", ownerLogin: "owner", ownerAuth: {origin: "https://identity.example", sessionSecret: "x".repeat(32)}});
+  const call = (path: string, extra: Record<string,string> = {}, payload?: object) => fetch(
+    `http://127.0.0.1:${gateway.port}/api/widgets/${path}`, {method: payload ? "POST" : "GET",
+      headers: {host: "identity.example", "tailscale-user-login": "owner", "x-st-widget": "1", "content-type": "application/json", ...extra},
+      body: payload ? JSON.stringify(payload) : undefined});
+  try {
+    expect((await call("planner", {"tailscale-user-login": "visitor"})).status).toBe(403);
+    expect((await call("planner", {"x-st-widget": ""})).status).toBe(403);
+    expect((await call("complete", {"sec-fetch-site":"cross-site"}, {})).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    expect(await (await call("connection")).json()).toEqual({api:"https://identity.example", web:"https://console.example"});
+    expect(await (await call("planner")).json()).toEqual({records:[{kind:"task", id:"one", title:"Test", version:"v1"}]});
+    const key = "0e94149e-3c11-4cf9-aceb-34ad93157031";
+    expect((await call("complete", {}, {id:"one", version:"v1", key, action:"delete"})).status).toBe(200);
+    expect(JSON.parse(calls[1]!.body)).toEqual({action:"complete",args:{id:"one",version:"v1"},idempotency_key:key});
+    expect(calls[1]!.auth).toBe("Bearer fixture-token");
+  } finally { gateway.stop(true); backend.stop(true); }
+});

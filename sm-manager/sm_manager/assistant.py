@@ -10,11 +10,11 @@ def data_dir():
     return Path(os.environ.get('STAPP_DATA', Path.home() / '.local/share/stapp'))
 
 
-def rpc(payload):
+def rpc(payload, *, device="owner"):
     with socket.socket(socket.AF_UNIX) as connection:
         connection.settimeout(5)
         connection.connect(os.environ.get('STAPP_SOCKET', str(data_dir() / 'control.sock')))
-        connection.sendall((json.dumps({**payload, 'device': 'owner'}) + '\n').encode())
+        connection.sendall((json.dumps({**payload, 'device': device}) + '\n').encode())
         with connection.makefile('rb') as stream:
             raw = stream.readline(2 * 1024 * 1024 + 1)
         if len(raw) > 2 * 1024 * 1024:
@@ -46,6 +46,19 @@ def status():
 
 def action(payload):
     operation = payload.get('action')
+    if operation in ('phone_ask', 'phone_status', 'phone_cancel'):
+        # The authenticated owner's personal phone is a distinct voice endpoint.
+        # Neither the device nor the underlying RPC operation comes from the client.
+        from uuid import UUID
+        request_id = str(UUID(str(payload.get('id', ''))))
+        if operation == 'phone_ask':
+            text = payload.get('text')
+            if not isinstance(text, str) or not text.strip() or len(text.encode()) > 12000:
+                raise ValueError('Expected a spoken request')
+            return rpc({'op': 'ask', 'voice': True, 'id': request_id, 'text': text}, device='phone')
+        if operation == 'phone_cancel':
+            return {'cancelled': rpc({'op': 'cancel', 'id': request_id}, device='phone')}
+        return rpc({'op': 'status', 'id': request_id}, device='phone')
     if operation == 'settings':
         return rpc({'op': 'assistant_settings', 'target': payload.get('device'),
                     'settings': payload.get('settings'), 'revision': payload.get('revision')})

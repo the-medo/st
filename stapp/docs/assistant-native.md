@@ -220,4 +220,4 @@ Resource figures are recorded in [the validation report](assistant-validation.md
 They do not establish Czech recognition, false-wake rates with TV/game sound, or
 gaming impact. Final household acceptance requires physical Linux and Windows
 microphones, dual-device overlap arbitration, suspend/login and focus checks.
-Android's microphone widget remains in [future work](assistant-future.md).
+The [Android microphone widget](../../widgets/README.md) uses the phone's speech provider and the coordinator's separate phone endpoint.
