@@ -203,6 +203,12 @@ def apply(gmail, rule, directory):
     labels = gmail.request("labels", {"fields": "labels(id,name)"})["labels"]
     label_id = next(x["id"] for x in labels if x["name"] == rule.folder)
     eligible = {row["id"] for row in manifest["messages"] if row["keep"]}
+    # A saved preview can outlive a message's move to Spam/Trash or deletion.
+    # Refresh the candidate set before applying it, without admitting new mail
+    # that was never reviewed in the preview.
+    current = set(gmail.list_ids("has:attachment -in:spam -in:trash -in:drafts"))
+    skipped_since_preview = len(eligible - current)
+    eligible &= current
     before = set(gmail.list_ids('label:"' + rule.folder + '"'))
     target = sorted(eligible - before)
     private_json(directory / "apply.json", {"target_ids": target, "completed_ids": []})
@@ -221,6 +227,7 @@ def apply(gmail, rule, directory):
         time.sleep(5)
     result = {"newly_labeled": len(target), "already_labeled": len(eligible & before),
               "verified_labeled": len(eligible & after), "missing": len(missing),
+              "skipped_since_preview": skipped_since_preview,
               "completed_at": time.time()}
     private_json(directory / "result.json", result)
     print(json.dumps(result), flush=True)

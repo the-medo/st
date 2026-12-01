@@ -56,6 +56,8 @@ class LabelApplicationTest(unittest.TestCase):
             writes = []
 
             def list_ids(self, query):
+                if query.startswith("has:attachment"):
+                    return ["already-labeled", "mixed-mail", "terms-only"]
                 return list(self.labeled)
 
             def request(self, path, params=None, body=None):
@@ -75,6 +77,40 @@ class LabelApplicationTest(unittest.TestCase):
             apply(gmail, self.rule, directory)
             apply(gmail, self.rule, directory)
         self.assertEqual(gmail.writes, [{"ids": ["mixed-mail"], "addLabelIds": ["L1"]}])
+
+    def test_apply_refreshes_mailbox_state_without_including_unreviewed_mail(self):
+        class FakeGmail:
+            messages = {"inbox": {"INBOX"}, "spam": {"SPAM"}, "trash": {"TRASH"},
+                        "draft": {"DRAFT"}, "new-after-preview": {"INBOX"}}
+            writes = []
+
+            def list_ids(self, query):
+                if query == 'label:"Paperless"':
+                    return [mid for mid, labels in self.messages.items() if "L1" in labels]
+                if query != "has:attachment -in:spam -in:trash -in:drafts":
+                    raise AssertionError(f"Unexpected Gmail search: {query}")
+                return [mid for mid, labels in self.messages.items()
+                        if not labels & {"SPAM", "TRASH", "DRAFT"}]
+
+            def request(self, path, params=None, body=None):
+                if path == "labels":
+                    return {"labels": [{"id": "L1", "name": "Paperless"}]}
+                self.writes.append(body)
+                for mid in body["ids"]:
+                    self.messages[mid].update(body["addLabelIds"])
+                return {}
+
+        gmail = FakeGmail()
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()):
+            directory = Path(folder)
+            (directory / "scan.json").write_text(json.dumps({"policy": policy(self.rule),
+                "messages": [{"id": mid, "keep": ["invoice.pdf"]}
+                             for mid in ("inbox", "spam", "trash", "draft", "deleted")]}))
+            apply(gmail, self.rule, directory)
+            result = json.loads((directory / "result.json").read_text())
+        self.assertEqual(gmail.writes, [{"ids": ["inbox"], "addLabelIds": ["L1"]}])
+        self.assertEqual(result["skipped_since_preview"], 4)
+        self.assertEqual(result["missing"], 0)
 
     def test_changed_filters_prevent_application(self):
         with tempfile.TemporaryDirectory() as folder:

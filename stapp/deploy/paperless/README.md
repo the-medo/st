@@ -163,6 +163,9 @@ Scan writes a private metadata cache and manifest; the API alternative can resum
 from that cache. Apply requires an
 enabled rule and unchanged filters, only adds the configured Gmail label, and
 verifies the resulting message IDs. It preserves other labels and read state.
+Apply refreshes the eligible message IDs first, skipping mail deleted or moved
+to Spam, Trash or Drafts since the preview. It never adds newly arrived mail
+that was absent from the preview; `skipped_since_preview` reports omitted IDs.
 Reapplying is idempotent. The operation lock prevents concurrent scans/applies;
 the private manifest records changed message IDs for review. No message is sent,
 deleted, moved or marked read by this helper.
