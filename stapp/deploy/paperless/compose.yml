@@ -1,0 +1,102 @@
+# Based on the upstream v3.5.1 PostgreSQL/Tika stack.
+# systemd owns restarts so storage is verified before every startup.
+name: stapp-paperless
+services:
+  broker:
+    image: docker.io/valkey/valkey:9-alpine
+    restart: "no"
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 256m
+  db:
+    image: docker.io/library/postgres:18
+    restart: "no"
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set a database password}
+    volumes:
+      - type: bind
+        source: ./postgres
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U paperless -d paperless]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 1g
+  webserver:
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.5.1
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      tika:
+        condition: service_started
+      gotenberg:
+        condition: service_started
+    ports:
+      - '127.0.0.1:${PAPERLESS_PORT:-18000}:8000'
+    env_file: paperless.env
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBPASS: ${DB_PASSWORD}
+      PAPERLESS_TIKA_ENABLED: '1'
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg:3000
+      PAPERLESS_TIKA_ENDPOINT: http://tika:9998
+    volumes:
+      - type: bind
+        source: ./data
+        target: /usr/src/paperless/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PAPERLESS_LIBRARY:?Set a verified NAS directory}/media
+        target: /usr/src/paperless/media
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${PAPERLESS_LIBRARY}/consume
+        target: /usr/src/paperless/consume
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./export
+        target: /usr/src/paperless/export
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./domain_mail
+        target: /usr/src/paperless/src/domain_mail
+        read_only: true
+        bind:
+          create_host_path: false
+    cpus: 2
+    mem_limit: 4g
+  gotenberg:
+    image: docker.io/gotenberg/gotenberg:8.38
+    restart: "no"
+    command:
+      - gotenberg
+      - --chromium-disable-javascript=true
+      - --chromium-allow-list=^file:///tmp/.*
+    mem_limit: 1g
+  tika:
+    image: docker.io/apache/tika:3.3.1.0
+    restart: "no"
+    mem_limit: 1g
+volumes:
+  redis:

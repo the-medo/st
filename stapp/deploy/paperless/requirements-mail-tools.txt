@@ -1,0 +1,2 @@
+# Optional metadata scanner only; does not change Paperless's dependencies.
+IMAPClient==3.0.1
