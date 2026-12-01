@@ -199,6 +199,15 @@ the sidebar, collections, search, settings and editors. Click the ST logo to
 return to the system console. Direct links, refresh and browser Back work;
 mobile has an ST home button as well as DAVe's drawer and bottom navigation.
 
+Both Tasks and Calendar show **Task lists** followed by **Project task lists**.
+Calendar puts event calendars above the task lists and keeps its own task filters.
+Click a checkbox to toggle one list, or click a list name to show it alone.
+Click it again to show every list. The pencil beside
+a list opens **Project task list**. Choose an Agents project to use its current
+icon and colors in the sidebar and on tasks, or choose **Regular task list** to
+remove the link. Associations use Planner collection URLs and Agents project IDs
+and are stored in the monitor data directory in `planner-projects.sqlite`.
+
 The browser needs no additional login. ST's loopback bridge opens the configured
 DAVe account on the server and retains its session there. DAV credentials and
 DAVe cookies are never sent to the browser. Host/origin checks remain in force,

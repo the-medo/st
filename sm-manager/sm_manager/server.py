@@ -19,7 +19,7 @@ from .dbs import read_db_catalog
 from .history import RETENTION_HOURS
 from .github import GitHubDashboard
 from .home import service_cards, ui_config
-from . import web, assistant, artifact_http
+from . import web, assistant, artifact_http, planner_projects
 from .zed import read_catalog
 from .night_mode import request as night_request
 from .dave import DaveBridge, DaveUnavailable, MAX_BODY, MAX_RESPONSE, PAGES, PREFIX, upstream_path
@@ -194,6 +194,8 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                 except (ValueError, OSError):
                     return self.respond(400, {"error": "Invalid planner request body"})
             try:
+                if path == PREFIX + "/api/st-task-projects":
+                    return planner_projects.handle(self, config, dave, body)
                 status, headers, data = dave.request(self.command, target, body, self.headers.get("Content-Type"))
             except DaveUnavailable:
                 return self.respond(503, {"error": "Planner temporarily unavailable. Try again shortly."})

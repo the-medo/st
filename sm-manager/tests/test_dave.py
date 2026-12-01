@@ -52,6 +52,12 @@ class DaveTests(unittest.TestCase):
                     return self.respond(200, {"ok": True}, {"Set-Cookie": cls.valid_cookie + "; HttpOnly"})
                 if self.path.startswith("/api/") and self.headers.get("Cookie") != cls.valid_cookie:
                     return self.respond(401, {"error": "Not authenticated", "statusCode": 401})
+                if self.path == "/api/calendars":
+                    return self.respond(200, [
+                        {"url": "/tasks/a/", "components": ["VTODO"]},
+                        {"url": "/tasks/b/", "components": ["VTODO"]},
+                        {"url": "/events/", "components": ["VEVENT"]},
+                    ])
                 if self.path == "/api/dav-auth-failure":
                     return self.respond(401, {"error": "Session expired, please log in again", "statusCode": 401})
                 if self.path == "/api/redirect":
@@ -119,6 +125,38 @@ class DaveTests(unittest.TestCase):
             self.assertEqual(self.request("/planner/api/tasks?uid=abc", method,
                 {"X-ST-Planner-Token": token, "Content-Type": "application/json"}, b'{"value":1}')[0], 200)
             self.assertEqual(self.calls[-1][3], b'{"value":1}')
+
+    def test_task_project_links_use_stable_ids_and_only_accept_task_collections(self):
+        endpoint = "/planner/api/st-task-projects"
+        with tempfile.TemporaryDirectory() as directory:
+            self.config.update(data_dir=directory, agents_data_dir=directory)
+            catalog = Path(directory) / "projects.json"
+            project = {"id": "p1", "name": "First name", "appearance": {"titleColor": "#abcdef"}}
+            catalog.write_text(json.dumps({"projects": [project]}))
+            self.assertEqual(json.loads(self.request(endpoint)[2]), {"projects": [project], "links": {}})
+            self.assertEqual(self.request(endpoint, "PUT", body=b"{}")[0], 403)
+            token = json.loads(self.request("/planner/api/st-session")[2])["token"]
+
+            def put(url, project_id):
+                body = json.dumps({"calendarUrl": url, "projectId": project_id})
+                status, _, result = self.request(endpoint, "PUT", {"X-ST-Planner-Token": token}, body)
+                return status, json.loads(result)
+
+            self.assertEqual(put("/events/", "p1")[0], 404)
+            self.assertEqual(put("/missing/", "p1")[0], 404)
+            self.assertEqual(put("/tasks/a/", "unknown")[0], 400)
+            self.assertEqual(put("/tasks/a/", "p1")[0], 200)
+            self.assertEqual(put("/tasks/b/", "p1")[0], 200)
+            project["name"] = "New name"
+            catalog.write_text(json.dumps({"projects": [project]}))
+            self.assertEqual(json.loads(self.request(endpoint)[2]), {
+                "projects": [project], "links": {"/tasks/a/": "p1", "/tasks/b/": "p1"}})
+            self.assertEqual(put("/tasks/a/", None)[1]["links"], {"/tasks/b/": "p1"})
+            catalog.unlink()
+            self.assertEqual(self.request(endpoint)[0], 503)
+            self.assertEqual(put("/tasks/b/", None)[0], 503)
+            catalog.write_text(json.dumps({"projects": [project]}))
+            self.assertEqual(json.loads(self.request(endpoint)[2])["links"], {"/tasks/b/": "p1"})
 
     def test_access_and_path_boundaries_precede_automatic_login(self):
         for headers in ({"Host": "evil.invalid"}, {"Origin": "https://evil.invalid"}, {"Sec-Fetch-Site": "cross-site"}):

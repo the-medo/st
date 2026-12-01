@@ -517,6 +517,35 @@ index ce6b05e..1d9778c 100755
  
  export default function App() {
    return <RouterProvider router={router} />;
+diff --git a/packages/frontend/src/__tests__/CollectionVisibility.test.tsx b/packages/frontend/src/__tests__/CollectionVisibility.test.tsx
+new file mode 100644
+index 0000000..900851e
+--- /dev/null
++++ b/packages/frontend/src/__tests__/CollectionVisibility.test.tsx
+@@ -0,0 +1,23 @@
++import { act, renderHook } from '@testing-library/react';
++import { expect, it } from 'vitest';
++import { CollectionVisibilityProvider, useCollectionVisibility } from '../contexts/CollectionVisibility';
++
++it('keeps task filters independent of events from the same calendar and of the Tasks view', () => {
++  const { result } = renderHook(useCollectionVisibility, { wrapper: CollectionVisibilityProvider });
++  act(() => result.current.setHiddenCalendarTaskIds(['mixed']));
++  act(() => result.current.toggleCalendar('mixed'));
++  act(() => result.current.toggleCalendar('mixed'));
++  expect(result.current.hiddenCalendarTasks).toEqual(new Set(['mixed']));
++  expect(result.current.hiddenCalendars.size).toBe(0);
++
++  act(() => result.current.hideAllCalendars(['mixed', 'events']));
++  act(() => result.current.showAllCalendars());
++  expect(result.current.hiddenCalendarTasks).toEqual(new Set(['mixed']));
++  expect(result.current.hiddenTaskCollections.size).toBe(0);
++
++  act(() => result.current.toggleCalendar('events'));
++  act(() => result.current.setHiddenTaskCollectionIds(['inbox']));
++  act(() => result.current.setHiddenCalendarTaskIds([]));
++  expect(result.current.hiddenCalendars).toEqual(new Set(['events']));
++  expect(result.current.hiddenTaskCollections).toEqual(new Set(['inbox']));
++});
 diff --git a/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx b/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx
 new file mode 100644
 index 0000000..78be9cb
@@ -649,10 +678,10 @@ index c7619ac..77eed72 100644
    };
  
 diff --git a/packages/frontend/src/components/Sidebar.tsx b/packages/frontend/src/components/Sidebar.tsx
-index e9d145c..3181feb 100644
+index e9d145c..b81b9b3 100644
 --- a/packages/frontend/src/components/Sidebar.tsx
 +++ b/packages/frontend/src/components/Sidebar.tsx
-@@ -1,10 +1,12 @@
+@@ -1,13 +1,16 @@
 -import { Fragment, useState } from 'react';
 +import { Fragment, lazy, Suspense, useState } from 'react';
  import { createPortal } from 'react-dom';
@@ -666,8 +695,23 @@ index e9d145c..3181feb 100644
 +import { ST_MODE } from '../lib/st';
  import AddressBookModal from './AddressBookModal';
  import CalendarModal from './CalendarModal';
- import { cn, lightenHex, darkenHex } from '../lib/utils';
-@@ -82,7 +84,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+-import { cn, lightenHex, darkenHex } from '../lib/utils';
++import { TaskListRow, useTaskProjects } from './TaskProjects';
++import { cn, darkenHex } from '../lib/utils';
+ import { getAddressBooks, getCalendars } from '../api/collections';
+ import { logout } from '../api/auth';
+ import { useCollectionVisibility } from '../contexts/CollectionVisibility';
+@@ -57,6 +60,9 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+   const inNotes = pathname.startsWith('/notes');
+   const inJournals = pathname.startsWith('/journals');
+ 
++  const calendarRows = calQuery.data?.filter((cal) =>
++    cal.components.length === 0 || cal.components.some((type) => type !== 'VTODO'),
++  );
+   const viewNavItems = useViewNavItems();
+   const isLoading =
+     (inContacts ? abQuery.isFetching : false) ||
+@@ -82,7 +88,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
        )}>
        {/* App name + search + sync indicator */}
        <div className="flex items-center gap-1 px-4 py-3 border-b border-border">
@@ -676,7 +720,7 @@ index e9d145c..3181feb 100644
          {/* Desktop only — on mobile the app header carries the search button. */}
          <button
            onClick={onOpenSearch}
-@@ -99,7 +101,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+@@ -99,7 +105,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
  
        {/* Navigation — desktop only; on mobile the bottom nav owns view switching
            and this drawer is just the collections list. */}
@@ -685,7 +729,30 @@ index e9d145c..3181feb 100644
          {viewNavItems.map(({ to, label, Icon }) => (
            <SidebarNavLink key={to} to={to} icon={<Icon className="h-4 w-4" />}>
              {label}
-@@ -160,7 +162,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+@@ -119,18 +125,19 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+         />
+       )}
+ 
+-      {inCalendar && (
++      {inCalendar && calendarRows?.length !== 0 && (
+         <CollectionSection
+           title="Calendars"
+           kind="calendar"
+-          items={calQuery.data}
++          items={calendarRows}
+           isError={calQuery.isError}
+           defaultColor="#0082C9"
+         />
+       )}
+ 
+-      {inTasks && (
++      {(inTasks || inCalendar) && (
+         <TaskCollectionSection
++          calendarView={inCalendar}
+           allCalendars={calQuery.data}
+           isError={calQuery.isError}
+         />
+@@ -160,7 +167,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
  
          <div className="border-t border-border px-4 py-3">
            <div className="flex items-center justify-between gap-2">
@@ -694,7 +761,7 @@ index e9d145c..3181feb 100644
              <div className="flex items-center gap-1.5">
                <button
                  onClick={() => setShowSettings(true)}
-@@ -169,14 +171,14 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+@@ -169,14 +176,14 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
                >
                  <Settings className="h-4 w-4" />
                </button>
@@ -711,7 +778,7 @@ index e9d145c..3181feb 100644
              </div>
            </div>
          </div>
-@@ -185,7 +187,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
+@@ -185,7 +192,7 @@ export default function Sidebar({ me, isOpen, onClose, onOpenSearch }: SidebarPr
      </aside>
      {/* Rendered outside <aside> so the slide transform doesn't create a new
          containing block for these fixed-position modals. */}
@@ -720,6 +787,268 @@ index e9d145c..3181feb 100644
      {showCreate && inContacts && (
        <AddressBookModal mode="create" onClose={() => setShowCreate(false)} />
      )}
+@@ -335,33 +342,60 @@ function VJournalCollectionSection({
+ }
+ 
+ function TaskCollectionSection({
++  calendarView,
+   allCalendars,
+   isError,
+ }: {
++  calendarView: boolean;
+   allCalendars: CalendarType[] | undefined;
+   isError: boolean;
+ }) {
+-  const { hiddenTaskCollections, toggleTaskCollection, showAllTaskCollections, hideAllTaskCollections } =
+-    useCollectionVisibility();
+-
++  const visibility = useCollectionVisibility();
++  const hidden = calendarView ? visibility.hiddenCalendarTasks : visibility.hiddenTaskCollections;
++  const toggle = calendarView ? visibility.toggleCalendarTasks : visibility.toggleTaskCollection;
++  const setHidden = calendarView ? visibility.setHiddenCalendarTaskIds : visibility.setHiddenTaskCollectionIds;
++  const { calendarShowTasks, updateCalendarShowTasks } = useSettings();
++  const layerOff = calendarView && calendarShowTasks === 'off';
++  const [editingCalendar, setEditingCalendar] = useState<CalendarType | null>(null);
++  const projectQuery = useTaskProjects();
+   const taskCollections = (allCalendars ?? []).filter((cal) =>
+     cal.components.includes('VTODO'),
+   );
+ 
+-  const allVisible = taskCollections.every((c) => !hiddenTaskCollections.has(c.id));
+-  const noneVisible =
+-    taskCollections.length > 0 && taskCollections.every((c) => hiddenTaskCollections.has(c.id));
++  const regularLists: CalendarType[] = [];
++  const projectLists: CalendarType[] = [];
++  for (const cal of taskCollections) {
++    if (projectQuery.data?.links[cal.url]) projectLists.push(cal);
++    else regularLists.push(cal);
++  }
++  const loading = !isError && (allCalendars === undefined ||
++    (ST_MODE && taskCollections.length > 0 && projectQuery.isLoading));
++  const hasBothGroups = regularLists.length > 0 && projectLists.length > 0;
++  const headingClass = 'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
++
++  const visibleLists = taskCollections.filter((cal) => !hidden.has(cal.id));
++  const allVisible = visibleLists.length === taskCollections.length;
++  const noneVisible = taskCollections.length > 0 && visibleLists.length === 0;
++  const soloId = visibleLists.length === 1 ? visibleLists[0]?.id : undefined;
++
++  function focusList(id: string) {
++    if (soloId === id) setHidden([]);
++    else setHidden(taskCollections.filter((cal) => cal.id !== id).map((cal) => cal.id));
++  }
++
++  if (calendarView && taskCollections.length === 0) return null;
+ 
+   return (
+     <div className="px-2 py-2">
+       <div className="group flex items-center justify-between px-3 mb-1">
+-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+-          Task Lists
+-        </p>
+-        {taskCollections.length > 1 && (
+-          <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
++        <h2 className={headingClass}>
++          {projectLists.length > 0 && regularLists.length === 0 ? 'Project task lists' : 'Task lists'}
++        </h2>
++        {!loading && !layerOff && taskCollections.length > 1 && (
++          <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+             <button
+-              onClick={showAllTaskCollections}
++              title="Show every task list"
++              onClick={() => setHidden([])}
+               disabled={allVisible}
+               className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-default transition-colors"
+             >
+@@ -369,7 +403,8 @@ function TaskCollectionSection({
+             </button>
+             <span className="text-muted-foreground/40 text-xs">·</span>
+             <button
+-              onClick={() => hideAllTaskCollections(taskCollections.map((c) => c.id))}
++              title="Hide every task list"
++              onClick={() => setHidden(taskCollections.map((c) => c.id))}
+               disabled={noneVisible}
+               className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:cursor-default transition-colors"
+             >
+@@ -379,12 +414,17 @@ function TaskCollectionSection({
+         )}
+       </div>
+ 
++      {layerOff && (
++        <button type="button" className="mx-3 mb-2 text-xs text-primary underline"
++          onClick={() => updateCalendarShowTasks('on')}>Show tasks on calendar</button>
++      )}
++
+       {isError && (
+         <p className="px-3 text-xs text-destructive">Failed to load</p>
+       )}
+ 
+       {/* Skeleton while loading */}
+-      {allCalendars === undefined && !isError && (
++      {loading && (
+         <div className="px-3 space-y-2">
+           {[1, 2].map((i) => (
+             <div key={i} className="h-5 rounded bg-muted animate-pulse" />
+@@ -397,33 +437,31 @@ function TaskCollectionSection({
+         <p className="px-3 text-xs text-muted-foreground">No collections available</p>
+       )}
+ 
+-      {taskCollections.map((cal) => (
+-        <label
+-          key={cal.id}
+-          className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm cursor-pointer hover:bg-muted transition-colors"
+-        >
+-          <input
+-            type="checkbox"
+-            className="sr-only"
+-            checked={!hiddenTaskCollections.has(cal.id)}
+-            onChange={() => toggleTaskCollection(cal.id)}
++      {!loading && [...regularLists, ...projectLists].map((cal, index) => (
++        <Fragment key={cal.id}>
++          {hasBothGroups && index === regularLists.length && (
++            <h2 className={cn(headingClass, 'mx-3 mb-1 mt-3 border-t border-border pt-3')}>
++              Project task lists
++            </h2>
++          )}
++          <TaskListRow
++            calendar={cal}
++            visible={!layerOff && !hidden.has(cal.id)}
++            disabled={layerOff}
++            solo={!layerOff && soloId === cal.id}
++            onToggle={() => toggle(cal.id)}
++            onEditCalendar={calendarView ? () => setEditingCalendar(cal) : undefined}
++            onFocusList={() => focusList(cal.id)}
++            catalog={projectQuery.data}
++            error={projectQuery.isError}
++            retry={() => void projectQuery.refetch()}
+           />
+-          <span
+-            className="w-4 h-4 rounded shrink-0 border-2 flex items-center justify-center transition-colors"
+-            style={{
+-              backgroundColor: hiddenTaskCollections.has(cal.id) ? 'transparent' : (cal.color || '#0082C9'),
+-              borderColor: cal.color || '#0082C9',
+-            }}
+-          >
+-            {!hiddenTaskCollections.has(cal.id) && (
+-              <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />
+-            )}
+-          </span>
+-          <span className={cn('truncate', hiddenTaskCollections.has(cal.id) && 'text-muted-foreground line-through')}>
+-            {cal.displayName}
+-          </span>
+-        </label>
++        </Fragment>
+       ))}
++      {editingCalendar && createPortal(
++        <CalendarModal mode="edit" calendar={editingCalendar} onClose={() => setEditingCalendar(null)} />,
++        document.body,
++      )}
+     </div>
+   );
+ }
+@@ -442,18 +480,18 @@ function CollectionSection({
+   defaultColor: string;
+ }) {
+   const {
+-    hiddenAddressBooks, hiddenCalendars, hiddenCalendarTasks, hiddenCalendarJournals,
+-    toggleAddressBook, toggleCalendar, toggleCalendarTasks, toggleCalendarJournals,
++    hiddenAddressBooks, hiddenCalendars, hiddenCalendarJournals,
++    toggleAddressBook, toggleCalendar, toggleCalendarJournals,
+     showAllAddressBooks, hideAllAddressBooks,
+     showAllCalendars, hideAllCalendars,
+   } = useCollectionVisibility();
+-  const { calendarShowTasks, calendarShowJournals } = useSettings();
++  const { calendarShowJournals } = useSettings();
+ 
+   const { dragging } = useContactDrag();
+   const isDraggingContact = kind === 'addressbook' && dragging !== null;
+   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+   const [editingItem, setEditingItem] = useState<AddressBook | CalendarType | null>(null);
+-  // Which calendars have their tasks/journals sub-items expanded in the sidebar.
++  // Which calendars have their journal sub-items expanded in the sidebar.
+   // Collapsed by default so the sidebar stays tidy; expand per calendar as needed.
+   const [expandedCals, setExpandedCals] = useState<Set<string>>(new Set());
+   const toggleExpanded = (id: string) =>
+@@ -477,9 +515,9 @@ function CollectionSection({
+     <div className="px-2 py-2">
+       {/* Section header */}
+       <div className="group flex items-center justify-between px-3 mb-1">
+-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
++        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+           {title}
+-        </p>
++        </h2>
+         {items && items.length > 1 && (
+           <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+             <button
+@@ -515,13 +553,9 @@ function CollectionSection({
+       {items?.map((item) => {
+         const isSameAb = isDraggingContact && dragging!.contact.addressBookId === item.id;
+         const isOver = dropTargetId === item.id;
+-        const supportsTasks =
+-          kind === 'calendar' && calendarShowTasks === 'on' && !!(item as CalendarType).components?.includes('VTODO');
+         const supportsJournals =
+           kind === 'calendar' && calendarShowJournals === 'on' && !!(item as CalendarType).components?.includes('VJOURNAL');
+-        const hasSubItems = supportsTasks || supportsJournals;
+         const isExpanded = expandedCals.has(item.id);
+-        const taskColor = lightenHex(item.color || defaultColor);
+         const journalColor = darkenHex(item.color || defaultColor);
+ 
+         return (
+@@ -573,13 +607,13 @@ function CollectionSection({
+               <Pencil className="h-3 w-3" />
+             </button>
+ 
+-            {/* Disclosure — reveals the tasks/journals sub-items for this calendar.
++            {/* Disclosure — reveals the journal sub-item for this calendar.
+                 Collapsed by default so the sidebar stays tidy. Kept last so the
+                 toggle is flush to the right edge (the pencil only shows on hover). */}
+-            {hasSubItems && (
++            {supportsJournals && (
+               <button
+                 onClick={() => toggleExpanded(item.id)}
+-                title={isExpanded ? 'Hide tasks & journals' : 'Show tasks & journals'}
++                title={isExpanded ? 'Hide journals' : 'Show journals'}
+                 aria-expanded={isExpanded}
+                 className="shrink-0 text-muted-foreground hover:text-foreground transition-colors"
+               >
+@@ -588,36 +622,6 @@ function CollectionSection({
+             )}
+           </div>
+ 
+-          {/* Nested sub-item toggles, revealed by the disclosure. Each uses a lighter
+-              shade of the calendar color so the layer is clearly related to, but
+-              distinct from, the calendar's events. */}
+-          {isExpanded && supportsTasks && (
+-            <label
+-              className="flex items-center gap-2 rounded-md pl-9 pr-3 py-1.5 text-sm cursor-pointer hover:bg-muted transition-colors"
+-              title="Show this calendar's tasks on the Calendar view"
+-            >
+-              <input
+-                type="checkbox"
+-                className="sr-only"
+-                checked={!hiddenCalendarTasks.has(item.id)}
+-                onChange={() => toggleCalendarTasks(item.id)}
+-              />
+-              <span
+-                className="w-4 h-4 rounded shrink-0 border-2 flex items-center justify-center transition-colors"
+-                style={{
+-                  backgroundColor: hiddenCalendarTasks.has(item.id) ? 'transparent' : taskColor,
+-                  borderColor: taskColor,
+-                }}
+-              >
+-                {!hiddenCalendarTasks.has(item.id) && (
+-                  <Check className="w-2.5 h-2.5 text-white" strokeWidth={3} />
+-                )}
+-              </span>
+-              <span className={cn('truncate text-muted-foreground', hiddenCalendarTasks.has(item.id) && 'line-through')}>
+-                Tasks
+-              </span>
+-            </label>
+-          )}
+           {isExpanded && supportsJournals && (
+             <label
+               className="flex items-center gap-2 rounded-md pl-9 pr-3 py-1.5 text-sm cursor-pointer hover:bg-muted transition-colors"
 diff --git a/packages/frontend/src/components/StHome.tsx b/packages/frontend/src/components/StHome.tsx
 new file mode 100644
 index 0000000..4d54b2f
@@ -930,6 +1259,200 @@ index 1f10010..382e6ef 100644
              className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
            >
              {saving ? 'Saving…' : isNew ? 'Create task' : 'Save'}
+diff --git a/packages/frontend/src/components/TaskProjects.tsx b/packages/frontend/src/components/TaskProjects.tsx
+new file mode 100644
+index 0000000..3174662
+--- /dev/null
++++ b/packages/frontend/src/components/TaskProjects.tsx
+@@ -0,0 +1,134 @@
++import { useId, useRef, useState, type CSSProperties } from 'react';
++import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
++import { Folder, Pencil, X } from 'lucide-react';
++import type { Calendar } from '@dave/shared';
++import { apiFetch } from '../api/client';
++import { ST_MODE } from '../lib/st';
++import { cn } from '../lib/utils';
++
++export interface AgentsProject {
++  id: string;
++  name: string;
++  appearance: {
++    titleColor?: string; iconColor?: string; borderColor?: string; sectionColor?: string;
++    iconText?: string; image?: string;
++  };
++}
++
++interface TaskProjects {
++  projects: AgentsProject[];
++  links: Record<string, string>;
++}
++
++const endpoint = '/api/st-task-projects';
++const queryKey = ['st-task-projects'];
++
++export function useTaskProjects() {
++  return useQuery({
++    queryKey,
++    queryFn: () => apiFetch<TaskProjects>(endpoint),
++    enabled: ST_MODE,
++    staleTime: 30_000,
++  });
++}
++
++export function linkedProject(catalog: TaskProjects | undefined, url: string) {
++  const id = catalog?.links[url];
++  return id ? catalog?.projects.find((project) => project.id === id) : undefined;
++}
++
++export function ProjectName({ project, name }: { project: AgentsProject; name: string }) {
++  const style = project.appearance;
++  const image = style.image && /^[a-f0-9]{64}\.(png|jpg|webp)$/.test(style.image) ? style.image : '';
++  const [failedImage, setFailedImage] = useState('');
++  return <span className="inline-flex min-w-0 items-center gap-1.5 font-semibold" style={{ color: style.titleColor || undefined }}>
++    <span aria-hidden="true" className="inline-flex h-[19px] min-w-[19px] shrink-0 items-center justify-center text-muted-foreground"
++      style={{ color: style.iconColor || undefined }}>
++      {image && failedImage !== image
++        ? <img src={'/agents/api/medo/icon?name=' + encodeURIComponent(image)} alt="" className="size-[19px] rounded object-cover" onError={() => setFailedImage(image)} />
++        : style.iconText || <Folder size={16} />}
++    </span>
++    <span className="truncate">{name}</span>
++  </span>;
++}
++
++export function TaskListRow({ calendar, visible, solo, disabled, onToggle, onFocusList, onEditCalendar, catalog, error, retry }: {
++  calendar: Calendar; visible: boolean; solo: boolean; onToggle: () => void; onFocusList: () => void;
++  disabled: boolean; onEditCalendar?: () => void;
++  catalog: TaskProjects | undefined; error: boolean; retry: () => void;
++}) {
++  const [editing, setEditing] = useState(false);
++  const editButton = useRef<HTMLButtonElement>(null);
++  const editorId = useId();
++  const client = useQueryClient();
++  const project = linkedProject(catalog, calendar.url);
++  const projectId = catalog?.links[calendar.url] ?? '';
++  const closeEditor = () => {
++    setEditing(false);
++    editButton.current?.focus();
++  };
++  const mutation = useMutation({
++    mutationFn: (id: string) => apiFetch<TaskProjects>(endpoint, {
++      method: 'PUT', body: JSON.stringify({ calendarUrl: calendar.url, projectId: id || null }),
++    }),
++    onSuccess: (updated) => {
++      // Only replace this list's association if two editors finish out of order.
++      client.setQueryData<TaskProjects>(queryKey, (old) => {
++        if (!old) return updated;
++        const links = { ...old.links };
++        const id = updated.links[calendar.url];
++        if (id) links[calendar.url] = id;
++        else delete links[calendar.url];
++        return { projects: updated.projects, links };
++      });
++      closeEditor();
++    },
++  });
++  const appearance = project?.appearance;
++  const tinted = appearance?.sectionColor || appearance?.borderColor;
++  const base = appearance?.sectionColor || 'var(--background)';
++  const tint = appearance?.borderColor || 'var(--foreground)';
++  const rowStyle = {
++    borderColor: appearance?.borderColor || undefined,
++    '--project-background': appearance?.sectionColor || 'transparent',
++    '--project-hover': tinted ? `color-mix(in srgb, ${tint} 12%, ${base})` : 'var(--muted)',
++    '--project-selected': tinted ? `color-mix(in srgb, ${tint} 22%, ${base})` : 'var(--muted)',
++  } as CSSProperties;
++  return <div>
++    <div className={cn('group/list flex items-center rounded-md border border-transparent hover:bg-[var(--project-hover)] focus-within:bg-[var(--project-hover)]',
++      solo ? 'bg-[var(--project-selected)]' : 'bg-[var(--project-background)]')} style={rowStyle}>
++      <label className="flex min-h-8 cursor-pointer items-center pl-2 pr-1">
++        <input type="checkbox" className="size-4 cursor-pointer" disabled={disabled} checked={visible} onChange={onToggle}
++          aria-label={'Show ' + calendar.displayName} style={{ accentColor: appearance?.titleColor || calendar.color || undefined }} />
++      </label>
++      <button type="button" className={cn('flex min-h-8 min-w-0 flex-1 items-center px-1.5 text-left text-sm', !visible && 'opacity-65')}
++        disabled={disabled} aria-pressed={solo} aria-label={solo ? 'Show all task lists' : 'Show only ' + calendar.displayName} onClick={onFocusList}>
++        {project ? <ProjectName project={project} name={calendar.displayName} /> : <span className="truncate">{calendar.displayName}</span>}
++      </button>
++      {!ST_MODE && onEditCalendar && <button type="button" onClick={onEditCalendar}
++        aria-label={'Edit ' + calendar.displayName} className="p-1.5 text-muted-foreground"><Pencil size={13} /></button>}
++      {ST_MODE && <button type="button" ref={editButton} aria-expanded={editing} aria-controls={editing ? editorId : undefined}
++        aria-label={'Edit project link for ' + calendar.displayName} title="Edit project link"
++        className="p-1.5 text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover/list:opacity-100 md:group-focus-within/list:opacity-100"
++        onClick={() => { mutation.reset(); setEditing(!editing); }}><Pencil size={13} /></button>}
++    </div>
++    {editing && <div id={editorId} className="mt-1 mb-2 rounded-md border border-border p-2 text-xs">
++      <div className="mb-1 flex items-center justify-between">
++        <label htmlFor={editorId + '-project'}>Project task list</label>
++        <button type="button" aria-label="Close project picker" onClick={closeEditor}><X size={14} /></button>
++      </div>
++      {error && <button type="button" className="text-destructive underline" onClick={retry}>Reload Agents projects</button>}
++      <select id={editorId + '-project'} autoFocus value={projectId} disabled={!catalog || mutation.isPending}
++        className="w-full rounded border border-input bg-background p-1.5 text-foreground"
++        onKeyDown={(e) => { if (e.key === 'Escape') closeEditor(); }}
++        onChange={(e) => mutation.mutate(e.target.value)}>
++        <option value="">Regular task list</option>
++        {projectId && !project && <option value={projectId}>Unavailable project</option>}
++        {catalog?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
++      </select>
++      {onEditCalendar && <button type="button" className="mt-2 text-primary underline"
++        onClick={() => { closeEditor(); onEditCalendar(); }}>Edit list details</button>}
++      {mutation.isError && <p role="alert" className="mt-1 text-destructive">{mutation.error.message}</p>}
++    </div>}
++  </div>;
++}
+diff --git a/packages/frontend/src/contexts/CollectionVisibility.tsx b/packages/frontend/src/contexts/CollectionVisibility.tsx
+index cfd902f..e02e836 100644
+--- a/packages/frontend/src/contexts/CollectionVisibility.tsx
++++ b/packages/frontend/src/contexts/CollectionVisibility.tsx
+@@ -5,7 +5,7 @@ interface CollectionVisibilityValue {
+   hiddenCalendars: Set<string>;
+   // Per-calendar task-layer visibility on the Calendar view. Distinct from
+   // hiddenCalendars (which controls events) so a calendar's events and its tasks
+-  // can be toggled independently. Toggling the parent calendar cascades to both.
++  // can be toggled independently in their respective sidebar sections.
+   hiddenCalendarTasks: Set<string>;
+   // Per-calendar journal-layer visibility on the Calendar view (same model as tasks).
+   hiddenCalendarJournals: Set<string>;
+@@ -22,8 +22,8 @@ interface CollectionVisibilityValue {
+   hideAllAddressBooks: (ids: string[]) => void;
+   showAllCalendars: () => void;
+   hideAllCalendars: (ids: string[]) => void;
+-  showAllTaskCollections: () => void;
+-  hideAllTaskCollections: (ids: string[]) => void;
++  setHiddenCalendarTaskIds: (ids: string[]) => void;
++  setHiddenTaskCollectionIds: (ids: string[]) => void;
+   showAllVJournalCollections: () => void;
+   hideAllVJournalCollections: (ids: string[]) => void;
+ }
+@@ -53,13 +53,10 @@ export function CollectionVisibilityProvider({ children }: { children: React.Rea
+   const [hiddenTaskCollections, setHiddenTaskCollections] = useState<Set<string>>(new Set());
+   const [hiddenVJournalCollections, setHiddenVJournalCollections] = useState<Set<string>>(new Set());
+ 
+-  // The parent calendar toggle cascades to its sub-layers: hiding a calendar hides
+-  // its events, tasks, and journals; showing it shows all three. The nested Tasks /
+-  // Journals toggles then let the user override each layer independently.
++  // The calendar row controls events and its nested journal layer.
+   const toggleCalendar = (id: string) => {
+     const willHide = !hiddenCalendars.has(id);
+     setHiddenCalendars((prev) => withId(prev, id, willHide));
+-    setHiddenCalendarTasks((prev) => withId(prev, id, willHide));
+     setHiddenCalendarJournals((prev) => withId(prev, id, willHide));
+   };
+ 
+@@ -80,10 +77,10 @@ export function CollectionVisibilityProvider({ children }: { children: React.Rea
+         toggleVJournalCollection: makeToggle(setHiddenVJournalCollections),
+         showAllAddressBooks: () => setHiddenAddressBooks(new Set()),
+         hideAllAddressBooks: (ids) => setHiddenAddressBooks(new Set(ids)),
+-        showAllCalendars: () => { setHiddenCalendars(new Set()); setHiddenCalendarTasks(new Set()); setHiddenCalendarJournals(new Set()); },
+-        hideAllCalendars: (ids) => { setHiddenCalendars(new Set(ids)); setHiddenCalendarTasks(new Set(ids)); setHiddenCalendarJournals(new Set(ids)); },
+-        showAllTaskCollections: () => setHiddenTaskCollections(new Set()),
+-        hideAllTaskCollections: (ids) => setHiddenTaskCollections(new Set(ids)),
++        showAllCalendars: () => { setHiddenCalendars(new Set()); setHiddenCalendarJournals(new Set()); },
++        hideAllCalendars: (ids) => { setHiddenCalendars(new Set(ids)); setHiddenCalendarJournals(new Set(ids)); },
++        setHiddenCalendarTaskIds: (ids) => setHiddenCalendarTasks(new Set(ids)),
++        setHiddenTaskCollectionIds: (ids) => setHiddenTaskCollections(new Set(ids)),
+         showAllVJournalCollections: () => setHiddenVJournalCollections(new Set()),
+         hideAllVJournalCollections: (ids) => setHiddenVJournalCollections(new Set(ids)),
+       }}
 diff --git a/packages/frontend/src/contexts/Settings.tsx b/packages/frontend/src/contexts/Settings.tsx
 index 78218fd..8257732 100755
 --- a/packages/frontend/src/contexts/Settings.tsx
@@ -1120,13 +1643,81 @@ index 6e876c8..7907bfd 100644
                    onClick={() => setSidebarOpen(true)}
                    className="text-muted-foreground hover:text-foreground"
 diff --git a/packages/frontend/src/pages/CalendarPage.tsx b/packages/frontend/src/pages/CalendarPage.tsx
-index fc659d6..23cf6a4 100755
+index fc659d6..4af8435 100755
 --- a/packages/frontend/src/pages/CalendarPage.tsx
 +++ b/packages/frontend/src/pages/CalendarPage.tsx
-@@ -816,6 +816,32 @@ export default function CalendarPage() {
-     setEditModal({ calendarEvent: null, initialStart: start, initialEnd: end, allDay: false, calendarId: calId });
-   }, [visibleCalendars, calQuery.data]);
+@@ -289,11 +289,17 @@ export default function CalendarPage() {
+     staleTime: 5 * 60_000,
+   });
  
++  const eventCalendars = useMemo(
++    () => (calQuery.data ?? []).filter((cal) => cal.components.length === 0 || cal.components.includes('VEVENT')),
++    [calQuery.data],
++  );
+   const visibleCalendars = useMemo(
+-    () => (calQuery.data ?? []).filter((cal) => !hiddenCalendars.has(cal.id)),
+-    [calQuery.data, hiddenCalendars],
++    () => eventCalendars.filter((cal) => !hiddenCalendars.has(cal.id)),
++    [eventCalendars, hiddenCalendars],
+   );
+ 
++  const defaultEventCalendarId = visibleCalendars[0]?.id ?? eventCalendars[0]?.id;
++
+   const eventQueries = useQueries({
+     queries: visibleCalendars.map((cal) => ({
+       queryKey: ['events', cal.id, dateRange?.start, dateRange?.end],
+@@ -304,7 +310,7 @@ export default function CalendarPage() {
+   });
+ 
+   // ── Tasks layer ────────────────────────────────────────────────────────────
+-  // Calendars that support VTODO and whose nested task layer is visible. When the
++  // Calendars that support VTODO and whose task layer is visible. When the
+   // tasks layer is globally disabled in settings, this is empty (query disabled).
+   const taskVisibleCalendars = useMemo(
+     () =>
+@@ -337,7 +343,8 @@ export default function CalendarPage() {
+     staleTime: 30_000,
+   });
+ 
+-  const allTasks = useMemo(() => tasksQuery.data?.tasks ?? [], [tasksQuery.data]);
++  const allTasks = useMemo(() => taskVisibleCalendars.length ? tasksQuery.data?.tasks ?? [] : [],
++    [taskVisibleCalendars.length, tasksQuery.data]);
+ 
+   // collectionId → calendar, for coloring task/journal tiles by their source calendar.
+   const calendarById = useMemo(() => {
+@@ -646,7 +653,7 @@ export default function CalendarPage() {
+ 
+   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   const handleDateClick = (arg: any) => {
+-    const calId = visibleCalendars[0]?.id ?? (calQuery.data?.[0]?.id ?? '');
++    const calId = defaultEventCalendarId;
+     if (!calId) return;
+     const start = arg.dateStr;
+     const isAllDay = arg.allDay;
+@@ -659,7 +666,7 @@ export default function CalendarPage() {
+   // Drag to select a time range (week/day views) opens the create modal pre-filled.
+   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   const handleSelect = (arg: any) => {
+-    const calId = visibleCalendars[0]?.id ?? (calQuery.data?.[0]?.id ?? '');
++    const calId = defaultEventCalendarId;
+     if (!calId) return;
+     setEditModal({
+       calendarEvent: null,
+@@ -807,14 +814,40 @@ export default function CalendarPage() {
+   // ── Keyboard shortcuts ────────────────────────────────────────────────────
+ 
+   const handleNewEvent = useCallback(() => {
+-    const calId = visibleCalendars[0]?.id ?? (calQuery.data?.[0]?.id ?? '');
++    const calId = defaultEventCalendarId;
+     if (!calId) return;
+     const now = new Date();
+     const roundedMs = Math.ceil(now.getTime() / (30 * 60_000)) * (30 * 60_000);
+     const start = new Date(roundedMs).toISOString();
+     const end = new Date(roundedMs + 60 * 60_000).toISOString();
+     setEditModal({ calendarEvent: null, initialStart: start, initialEnd: end, allDay: false, calendarId: calId });
+-  }, [visibleCalendars, calQuery.data]);
++  }, [defaultEventCalendarId]);
++
 +  // A widget can link to an occurrence in a calendar hidden on this device.
 +  // Read that occurrence explicitly without changing the saved visibility filter.
 +  useEffect(() => {
@@ -1152,15 +1743,247 @@ index fc659d6..23cf6a4 100755
 +        else showToast('This event is no longer available.', 'err');
 +      }).catch(() => showToast('Could not load this event.', 'err'));
 +  }, [location.search, location.pathname, navigate, calQuery.isSuccess, calQuery.data, handleNewEvent]);
-+
+ 
    useHotkey('n', handleNewEvent);
  
-   useHotkey('Escape', () => {
+@@ -938,7 +971,7 @@ export default function CalendarPage() {
+                   editModal.allDay,
+                 )
+           }
+-          calendars={calQuery.data ?? []}
++          calendars={eventCalendars}
+           selectedCalendarId={editModal.calendarId}
+           isNew={!editModal.calendarEvent}
+           saving={isSaving}
 diff --git a/packages/frontend/src/pages/TasksPage.tsx b/packages/frontend/src/pages/TasksPage.tsx
-index 4dd1682..62c9837 100644
+index 4dd1682..a25bcd2 100644
 --- a/packages/frontend/src/pages/TasksPage.tsx
 +++ b/packages/frontend/src/pages/TasksPage.tsx
-@@ -1873,6 +1873,23 @@ export default function TasksPage() {
+@@ -9,6 +9,7 @@ import {
+   ChevronLeft,
+   ChevronRight,
+   ClipboardList,
++  CalendarDays,
+   CornerUpLeft,
+   Edit2,
+   GanttChartSquare,
+@@ -39,6 +40,7 @@ import {
+   restoreArchivedTask as restoreArchivedTaskApi,
+ } from '../api/tasks';
+ import { getCalendars } from '../api/collections';
++import { linkedProject, ProjectName, useTaskProjects, type AgentsProject } from '../components/TaskProjects';
+ import { useCollectionVisibility } from '../contexts/CollectionVisibility';
+ import { useSettings } from '../contexts/Settings';
+ import { useIsMobile } from '../hooks/useIsMobile';
+@@ -230,6 +232,30 @@ function CategoryChips({ categories }: { categories: string[] }) {
+   );
+ }
+ 
++interface TaskListInfo { name: string; color: string; project?: AgentsProject }
++
++function TaskMetadata({ task, list }: { task: Task; list?: TaskListInfo }) {
++  const due = dueDateDisplay(task.data.due);
++  const recurring = task.data.rrule || task.data.recurringInstance;
++  if (!list && !due && !recurring) return null;
++  const color = list?.color && hex6(list.color);
++  return (
++    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" data-task-metadata>
++      {list && (list.project
++        ? <ProjectName project={list.project} name={list.name} />
++        : <span className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-medium"
++            style={color ? { color, backgroundColor: color + '33' } : undefined}>{list.name}</span>)}
++      {due && <time dateTime={task.data.due ?? undefined} className={cn('inline-flex items-center gap-1 whitespace-nowrap', due.className)}>
++        <CalendarDays size={13} aria-hidden="true" />{due.label}
++      </time>}
++      {recurring && <span className="inline-flex items-center gap-1" title={task.data.recurringInstance ? 'Recurring instance' : 'Recurring task'}>
++        <Repeat size={13} role="img" aria-label="Recurring task" />
++        {task.data.recurringInstance && 'Recurring instance'}
++      </span>}
++    </div>
++  );
++}
++
+ function TaskRow({
+   task,
+   compact,
+@@ -239,8 +265,7 @@ function TaskRow({
+   selectedUid,
+   onSelect,
+   onToggleComplete,
+-  calendarName,
+-  calendarColor,
++  taskLists,
+   isMultiSelect,
+   isSelectedFn,
+   onToggleSelect,
+@@ -256,8 +281,7 @@ function TaskRow({
+   selectedUid: string | null;
+   onSelect: (uid: string) => void;
+   onToggleComplete: (task: Task) => void;
+-  calendarName?: string;
+-  calendarColor?: string;
++  taskLists: Map<string, TaskListInfo>;
+   isMultiSelect: boolean;
+   isSelectedFn: (uid: string) => boolean;
+   onToggleSelect: (uid: string) => void;
+@@ -273,7 +297,6 @@ function TaskRow({
+   const [deepExpanded, setDeepExpanded] = useState(false);
+   const isSelected = selectedUid === task.uid;
+   const isChecked = isSelectedFn(task.uid);
+-  const due = dueDateDisplay(task.data.due);
+ 
+   return (
+     <>
+@@ -367,49 +390,14 @@ function TaskRow({
+               )}
+             >
+               {task.data.summary || '(no title)'}
+-              {task.data.rrule && (
+-                <Repeat className="inline h-3 w-3 text-muted-foreground ml-1.5 shrink-0 align-middle" />
+-              )}
+             </span>
+             {orphanedParentUid.has(task.uid) && (
+               <span className="ml-1.5 text-xs text-muted-foreground/60 italic">
+                 (parent deleted)
+               </span>
+             )}
+-            {task.data.recurringInstance && !compact && (
+-              <span className="flex items-center gap-1 mt-0.5 text-xs text-muted-foreground">
+-                <Repeat className="h-3 w-3 shrink-0" />
+-                <span>Recurring instance</span>
+-              </span>
+-            )}
+-
+-            {/* Calendar / categories — list only, below title */}
+-            {!compact && (calendarName || task.data.categories.length > 0) && (
+-              <div className="flex items-center gap-1 mt-0.5 flex-wrap">
+-                {calendarName && (
+-                  <span
+-                    className="px-1.5 py-0.5 rounded text-xs shrink-0 font-medium"
+-                    style={
+-                      calendarColor
+-                        ? {
+-                            backgroundColor: hex6(calendarColor) + '33',
+-                            color: hex6(calendarColor),
+-                          }
+-                        : {
+-                            backgroundColor: 'hsl(var(--muted))',
+-                            color: 'hsl(var(--muted-foreground))',
+-                          }
+-                    }
+-                  >
+-                    {calendarName}
+-                  </span>
+-                )}
+-                {calendarName && task.data.categories.length > 0 && (
+-                  <span className="text-xs text-muted-foreground/50 shrink-0">|</span>
+-                )}
+-                <CategoryChips categories={task.data.categories} />
+-              </div>
+-            )}
++            <TaskMetadata task={task} list={taskLists.get(task.collectionUrl)} />
++            {!compact && task.data.categories.length > 0 && <div className="mt-1"><CategoryChips categories={task.data.categories} /></div>}
+ 
+             {/* Description preview — list only, below categories */}
+             {!compact && task.data.description && (
+@@ -419,11 +407,8 @@ function TaskRow({
+             )}
+           </div>
+ 
+-          {/* Right: due date (top) + status (below) — both views show due date right-aligned */}
++          {/* Status */}
+           <div className="shrink-0 flex flex-col items-end gap-0.5">
+-            {due && (
+-              <span className={cn('text-xs whitespace-nowrap', due.className)}>{due.label}</span>
+-            )}
+             {!compact && task.data.status === 'IN-PROCESS' && (
+               <span className="text-xs text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                 In progress
+@@ -515,8 +500,7 @@ function TaskRow({
+             selectedUid={selectedUid}
+             onSelect={onSelect}
+             onToggleComplete={onToggleComplete}
+-            calendarName={calendarName}
+-            calendarColor={calendarColor}
++            taskLists={taskLists}
+             isMultiSelect={isMultiSelect}
+             isSelectedFn={isSelectedFn}
+             onToggleSelect={onToggleSelect}
+@@ -550,8 +534,7 @@ function TaskRow({
+                 selectedUid={selectedUid}
+                 onSelect={onSelect}
+                 onToggleComplete={onToggleComplete}
+-                calendarName={calendarName}
+-                calendarColor={calendarColor}
++                taskLists={taskLists}
+                 isMultiSelect={isMultiSelect}
+                 isSelectedFn={isSelectedFn}
+                 onToggleSelect={onToggleSelect}
+@@ -574,7 +557,7 @@ function KanbanColumn({
+   onSelect,
+   onDropTask,
+   color,
+-  collectionColorMap,
++  taskLists,
+   childrenOf,
+   parentOf,
+   className,
+@@ -586,7 +569,7 @@ function KanbanColumn({
+   onSelect: (uid: string) => void;
+   onDropTask: (task: Task, targetStatus: string) => void;
+   color: string;
+-  collectionColorMap: Map<string, string>;
++  taskLists: Map<string, TaskListInfo>;
+   childrenOf: Map<string, Task[]>;
+   parentOf: Map<string, Task>;
+   className?: string;
+@@ -655,8 +638,8 @@ function KanbanColumn({
+           </p>
+         )}
+         {tasks.map((task) => {
+-          const due = dueDateDisplay(task.data.due);
+-          const calColor = collectionColorMap.get(task.collectionUrl);
++          const list = taskLists.get(task.collectionUrl);
++          const calColor = list?.project?.appearance.titleColor || list?.color;
+           const hasAlarms = task.data.alarms.length > 0;
+           const pct = task.data.percentComplete ?? 0;
+           return (
+@@ -689,18 +672,9 @@ function KanbanColumn({
+                     )}
+                     <p className="font-medium leading-snug flex-1 min-w-0 line-clamp-2">
+                       {task.data.summary || '(no title)'}
+-                      {task.data.rrule && (
+-                        <Repeat className="inline h-3 w-3 text-muted-foreground ml-1.5 shrink-0 align-middle" />
+-                      )}
+                     </p>
+-                    {due && (
+-                      <span
+-                        className={cn('text-xs whitespace-nowrap shrink-0 mt-0.5', due.className)}
+-                      >
+-                        {due.label}
+-                      </span>
+-                    )}
+                   </div>
++                  <TaskMetadata task={task} list={list} />
+ 
+                   {/* Meta row: categories · bell */}
+                   {(task.data.categories.length > 0 || hasAlarms) && (
+@@ -717,14 +691,6 @@ function KanbanColumn({
+                     </div>
+                   )}
+ 
+-                  {/* Recurring-instance badge */}
+-                  {task.data.recurringInstance && (
+-                    <div className="flex items-center gap-1 mt-1.5 text-xs text-muted-foreground">
+-                      <Repeat className="h-3 w-3 shrink-0" />
+-                      <span>Recurring instance</span>
+-                    </div>
+-                  )}
+-
+                   {/* Relationship indicators: parent name · subtask count */}
+                   {(() => {
+                     const taskChildren = childrenOf.get(task.uid) ?? [];
+@@ -1873,6 +1839,23 @@ export default function TasksPage() {
      setCreateMode(true);
    }, [taskCollections]);
  
@@ -1184,7 +2007,7 @@ index 4dd1682..62c9837 100644
    const handleAddSubtask = useCallback((parentTask: Task) => {
      setSubtaskParent(parentTask);
      setCreateMode(true);
-@@ -1905,11 +1922,20 @@ export default function TasksPage() {
+@@ -1905,11 +1888,20 @@ export default function TasksPage() {
    // resolves ensures the UI reflects tasks that were already on the server before
    // the cache was seeded (e.g., after a cache clear or first login).
    useEffect(() => {
@@ -1210,6 +2033,60 @@ index 4dd1682..62c9837 100644
      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, []);
  
+@@ -2132,11 +2124,10 @@ export default function TasksPage() {
+   }, []);
+ 
+   // ── Calendar name / color lookup ──────────────────────────────────────────
+-  const collectionNameMap = useMemo(() => {
+-    const map = new Map<string, string>();
+-    for (const cal of taskCollections) map.set(cal.url, cal.displayName);
+-    return map;
+-  }, [taskCollections]);
++  const projectQuery = useTaskProjects();
++  const taskLists = useMemo(() => new Map(taskCollections.map((cal) => [
++    cal.url, { name: cal.displayName, color: cal.color, project: linkedProject(projectQuery.data, cal.url) },
++  ])), [taskCollections, projectQuery.data]);
+ 
+   const collectionColorMap = useMemo(() => {
+     const map = new Map<string, string>();
+@@ -2493,8 +2484,7 @@ export default function TasksPage() {
+                   selectedUid={selectedUid}
+                   onSelect={handleSelect}
+                   onToggleComplete={handleToggleComplete}
+-                  calendarName={collectionNameMap.get(task.collectionUrl)}
+-                  calendarColor={collectionColorMap.get(task.collectionUrl)}
++                  taskLists={taskLists}
+                   isMultiSelect={isMultiSelect}
+                   isSelectedFn={isTaskSelected}
+                   onToggleSelect={toggleSelectUid}
+@@ -2541,8 +2531,7 @@ export default function TasksPage() {
+                         selectedUid={selectedUid}
+                         onSelect={handleSelect}
+                         onToggleComplete={handleToggleComplete}
+-                        calendarName={collectionNameMap.get(task.collectionUrl)}
+-                        calendarColor={collectionColorMap.get(task.collectionUrl)}
++                        taskLists={taskLists}
+                         isMultiSelect={isMultiSelect}
+                         isSelectedFn={isTaskSelected}
+                         onToggleSelect={toggleSelectUid}
+@@ -2575,7 +2564,7 @@ export default function TasksPage() {
+                       onSelect={handleSelect}
+                       onDropTask={handleKanbanDrop}
+                       color={headerColor}
+-                      collectionColorMap={collectionColorMap}
++                      taskLists={taskLists}
+                       childrenOf={childrenOf}
+                       parentOf={parentOf}
+                       className={
+@@ -2634,7 +2623,7 @@ export default function TasksPage() {
+                           onSelect={handleSelect}
+                           onDropTask={handleKanbanDrop}
+                           color={headerColor}
+-                          collectionColorMap={collectionColorMap}
++                          taskLists={taskLists}
+                           childrenOf={childrenOf}
+                           parentOf={parentOf}
+                           className="flex-1"
 diff --git a/packages/frontend/vite.config.ts b/packages/frontend/vite.config.ts
 index 315ad47..5a8b1f9 100644
 --- a/packages/frontend/vite.config.ts
