@@ -30,10 +30,10 @@ internal class TaskDateSheet(
     private val parse: (String, (Result<JSONObject?>) -> Unit) -> Unit,
     private val apply: (String?, JSONObject?) -> Unit,
     private val keepWords: (() -> Unit)? = null,
+    private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
     private val dialog = Dialog(host, android.R.style.Theme_Material_Dialog_NoActionBar)
-    private val today = LocalDate.now()
-    private val zone = ZoneId.systemDefault()
+    private val today = LocalDate.now(zone)
     private var day = initial?.take(10)?.let(LocalDate::parse)
     private var time = initial?.takeIf { 'T' in it }?.substring(11, 16)?.let(LocalTime::parse)
     private var repeat = initialRepeat
@@ -99,7 +99,8 @@ internal class TaskDateSheet(
         }
         panel.addView(View(host).apply { background = surface(0xff555659.toInt(), 2) },
             LinearLayout.LayoutParams(dp(32), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        panel.addView(text(title, 21f), -1, dp(48))
+        val caption = if (!deadline && zone != ZoneId.systemDefault()) "$title · ${zone.id}" else title
+        panel.addView(text(caption, 21f), -1, dp(48))
         input.apply {
             hint = if (deadline) "Type a deadline" else "Type a date"
             isSingleLine = true

@@ -129,6 +129,17 @@ class FeedTest {
         assertEquals("/planner/tasks?item=a", task.task.getString("path"))
     }
 
+    @Test fun detailPickerKeepsFloatingDaysAndInterpretsTimedTasksInTheirOwnZone() {
+        assertEquals("2026-03-30", localDateValue("2026-03-30", zone))
+        assertEquals("2026-03-30T00:15", localDateValue("2026-03-29T22:15:00Z", zone))
+        assertNull(localDateValue(null, zone))
+        val legacy = JSONObject().put("frequency", "weekly").put("weekdays", JSONArray().put("TU"))
+        assertSame(legacy, repeatForPicker(JSONObject().put("recurrence", legacy)))
+        val imported = JSONObject().put("recurrence_rule", "FREQ=MONTHLY;BYMONTHDAY=1")
+        assertEquals("monthly", repeatForPicker(imported)?.getString("frequency"))
+        assertNull(repeatForPicker(JSONObject()))
+    }
+
     @Test fun agentRowsKeepProjectAppearanceAndPrioritizeRequestsForInput() {
         val catalog = JSONObject("""{"projects":[{"id":"st","name":"S.T.","appearance":{"iconText":"ST","image":"project.png"}}],"chats":[
           {"id":"a","title":"First","project":"st","status":"working","updated":100,"paneId":"p:1"},

@@ -182,8 +182,11 @@ object Updates {
             if (afterWrite) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, job)
     }
 
+    fun completionKey(conn: Connection, id: String, version: String) =
+        UUID.nameUUIDFromBytes((conn.api + "\n" + id + "\n" + version).toByteArray()).toString()
+
     fun complete(c: Context, conn: Connection, id: String, version: String) {
-        val name = UUID.nameUUIDFromBytes((conn.api + "\n" + id + "\n" + version).toByteArray()).toString()
+        val name = completionKey(conn, id, version)
         val data = Data.Builder().putString("api", conn.api).putString("task", id)
             .putString("version", version).putString("key", name).build()
         WorkManager.getInstance(c).enqueueUniqueWork("complete-$name", ExistingWorkPolicy.KEEP,

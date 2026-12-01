@@ -244,15 +244,7 @@ class TaskActivity : Activity() {
             .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
     }
     private fun choosePriority() {
-        val choices = TaskPriority.entries
-        val labels = choices.map { level ->
-            android.text.SpannableString("${level.name}   ${level.caption}").apply {
-                setSpan(android.text.style.ForegroundColorSpan(level.color), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Priority").setSingleChoiceItems(labels, choices.indexOf(priority)) { dialog, index ->
-            priority = choices[index]; render(); dialog.dismiss()
-        }.show()
+        chooseTaskPriority(this, priority) { priority = it; render() }
     }
 
     private fun loadProjects() {

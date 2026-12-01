@@ -81,7 +81,11 @@ class TapActivity : Activity() {
                     val version = intent.getStringExtra("version")
                     if (kind == Kind.TASKS && !task.isNullOrEmpty() && !version.isNullOrEmpty())
                         Updates.complete(this, conn, task, version)
-                    else intent.getStringExtra("path")?.takeIf { Uri.parse(it).path == kind.page }
+                    else if (kind == Kind.TASKS && intent.hasExtra("openTask")) {
+                        startActivity(Intent(this, TaskDetailActivity::class.java).setData(intent.data)
+                            .putExtra("id", intent.getStringExtra("openTask")).putExtra("path", intent.getStringExtra("path"))
+                            .putExtra("title", intent.getStringExtra("title")))
+                    } else intent.getStringExtra("path")?.takeIf { Uri.parse(it).path == kind.page }
                         ?.let { WebLinks.open(this, conn, it) }
                 }
             }
