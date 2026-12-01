@@ -1,0 +1,96 @@
+package com.themedo.st.widgets
+
+import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+
+enum class Kind(val title: String, val page: String) {
+    AGENDA("Agenda", "/planner/calendar"), TASKS("Upcoming tasks", "/planner/tasks"),
+    AGENTS("Agents", "/agents"), MIC("Talk to S.T.", "/assistant")
+}
+
+internal fun JSONObject.value(key: String) = if (isNull(key)) "" else optString(key)
+private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+private fun linked(page: String, vararg fields: Pair<String, String>): String {
+    val query = fields.filter { it.second.isNotEmpty() }.joinToString("&") { (key, value) ->
+        key + "=" + URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    }
+    return if (query.isEmpty()) page else "$page?$query"
+}
+
+fun widgetInstant(value: String, zone: ZoneId): Instant? {
+    if (value.isBlank()) return null
+    return runCatching { Instant.parse(value) }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(value).toInstant() }.getOrNull()
+        ?: runCatching { LocalDate.parse(value).atStartOfDay(zone).toInstant() }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(value).atZone(zone).toInstant() }.getOrNull()
+}
+
+object Feed {
+    fun planner(records: JSONArray, kind: Kind, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): JSONObject {
+        val today = now.atZone(zone).toLocalDate()
+        val rows = mutableListOf<Pair<Instant, JSONObject>>()
+        for (r in records.objects()) {
+            val task = kind == Kind.TASKS
+            if (r.value("kind") != (if (task) "task" else "event") || r.optBoolean("done")) continue
+            val date = r.value(if (task) "due" else "starts")
+            val allDay = date.length == 10 || r.optBoolean("all_day")
+            val sourceZone = runCatching { ZoneId.of(r.value("zone")) }.getOrDefault(zone)
+            val start = if (allDay) widgetInstant(date.take(10), zone) else widgetInstant(date, sourceZone)
+            if (!task && start == null) continue
+            val day = start?.atZone(zone)?.toLocalDate()
+            if (!task && start != null && day != null) {
+                val rawEnd = r.value("ends")
+                val end = if (allDay) widgetInstant(rawEnd.take(10), zone) ?: day.plusDays(1).atStartOfDay(zone).toInstant()
+                    else widgetInstant(rawEnd, sourceZone) ?: start
+                if (!end.isAfter(now)) continue
+            }
+            val label = when (day) {
+                null -> "No due date"
+                today -> "Today"
+                today.plusDays(1) -> "Tomorrow"
+                else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+            }
+            val time = if (allDay || start == null) "" else " · " + start.atZone(zone)
+                .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+            val subtitle = (if (task && day != null && day < today) "Overdue · " else "") + label + time
+            val link = linked(kind.page, "item" to r.value("web_uid"), "start" to if (task) "" else date,
+                "calendar" to r.value("web_calendar"))
+            val row = JSONObject().put("title", r.value("title")).put("detail", subtitle).put("path", link)
+            if (task) row.put("id", r.getString("id")).put("version", r.getString("version"))
+            rows.add((start ?: Instant.MAX) to row)
+        }
+        val ordered = rows.sortedBy { it.first }.take(50).map { it.second }
+        return JSONObject().put("rows", JSONArray(ordered))
+    }
+
+    fun agents(catalog: JSONObject): JSONObject {
+        val chats = catalog.getJSONArray("chats").objects().filterNot { it.optBoolean("archived") || it.optBoolean("done") }
+        val counts = IntArray(3)
+        val rows = chats.map { chat ->
+            val activity = chat.optJSONObject("activity")
+            val status = activity?.value("status")?.ifEmpty { null } ?: chat.value("status")
+            val group = when {
+                status == "blocked" -> 0
+                status in setOf("", "idle", "done") && activity?.optBoolean("unread") == true -> 1
+                status == "working" -> 2
+                else -> 3
+            }
+            if (group < 3) counts[group]++
+            val pane = chat.value("paneId")
+            val path = if (pane.isNotEmpty() && group in setOf(0, 2))
+                linked("/agents", "pane" to pane, "view" to "chat")
+            else linked("/agents", "saved" to chat.getString("id"))
+            val row = JSONObject().put("title", chat.value("title").ifBlank { "Untitled conversation" })
+                .put("detail", listOf("Needs input", "Unread", "Working", "Recent")[group])
+                .put("path", path)
+            Triple(group == 0, chat.optLong("updated"), row)
+        }.sortedWith(compareByDescending<Triple<Boolean, Long, JSONObject>> { it.first }.thenByDescending { it.second })
+        return JSONObject().put("summary", "${counts[0]} need input · ${counts[1]} unread · ${counts[2]} working")
+            .put("rows", JSONArray(rows.take(40).map { it.third }))
+    }
+}

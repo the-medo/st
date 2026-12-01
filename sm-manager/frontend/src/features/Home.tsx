@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { isWorkmode, withWorkmode } from "../lib/workmode";
 import { Link, useLocation } from "react-router";
 import { segments, type ChartPoint } from "../components/Chart";
@@ -61,6 +62,18 @@ export function Home({
   config: UiConfig | null;
   error: string;
 }) {
+  const [widgetsLink, setWidgetsLink] = useState("");
+  useEffect(() => {
+    if (!/Android/i.test(navigator.userAgent)) return;
+    const controller = new AbortController();
+    fetch("/api/widgets/connection", { signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      const { api } = await response.json();
+      if (typeof api === "string")
+        setWidgetsLink("stwidgets://connect?api=" + encodeURIComponent(api));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
   const workmode = isWorkmode(useLocation().search);
   const history = usePoll<History>("/api/history?hours=0.25&entity=host");
   const stale =
@@ -140,6 +153,7 @@ export function Home({
           >
             View system monitor
           </Link>
+          {widgetsLink && <a className="home-monitor-link" href={widgetsLink}>Connect Android widgets</a>}
         </aside>
         <section
           className="home-services"

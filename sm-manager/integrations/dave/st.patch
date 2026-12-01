@@ -446,11 +446,72 @@ index 6e876c8..7907bfd 100644
                  <button
                    onClick={() => setSidebarOpen(true)}
                    className="text-muted-foreground hover:text-foreground"
+diff --git a/packages/frontend/src/pages/CalendarPage.tsx b/packages/frontend/src/pages/CalendarPage.tsx
+index fc659d6..23cf6a4 100755
+--- a/packages/frontend/src/pages/CalendarPage.tsx
++++ b/packages/frontend/src/pages/CalendarPage.tsx
+@@ -816,6 +816,32 @@ export default function CalendarPage() {
+     setEditModal({ calendarEvent: null, initialStart: start, initialEnd: end, allDay: false, calendarId: calId });
+   }, [visibleCalendars, calQuery.data]);
+ 
++  // A widget can link to an occurrence in a calendar hidden on this device.
++  // Read that occurrence explicitly without changing the saved visibility filter.
++  useEffect(() => {
++    const query = new URLSearchParams(location.search);
++    const uid = query.get('item');
++    const start = query.get('start');
++    const calendar = calQuery.data?.find(cal => cal.id === query.get('calendar'));
++    const create = query.get('new') === '1';
++    if ((!uid && !create && !start) || !calQuery.isSuccess || !calRef.current) return;
++    for (const key of ['item', 'start', 'calendar', 'new']) query.delete(key);
++    navigate({ pathname: location.pathname, search: query.toString() }, { replace: true });
++    if (create) { handleNewEvent(); return; }
++    const time = start ? Date.parse(start) : NaN;
++    if (!start || !Number.isFinite(time)) return;
++    calRef.current.getApi().gotoDate(start);
++    if (!uid) return;
++    if (!calendar) { setPendingSelectEventId(uid); return; }
++    const day = 86400000;
++    void getCalendarEvents(calendar.id, new Date(time - day).toISOString(), new Date(time + day).toISOString())
++      .then(events => {
++        const event = events.find(e => e.data.uid === uid && e.data.start === start);
++        if (event) setPopup({ calendarEvent: event, calendar });
++        else showToast('This event is no longer available.', 'err');
++      }).catch(() => showToast('Could not load this event.', 'err'));
++  }, [location.search, location.pathname, navigate, calQuery.isSuccess, calQuery.data, handleNewEvent]);
++
+   useHotkey('n', handleNewEvent);
+ 
+   useHotkey('Escape', () => {
 diff --git a/packages/frontend/src/pages/TasksPage.tsx b/packages/frontend/src/pages/TasksPage.tsx
-index 4dd1682..012ccae 100644
+index 4dd1682..62c9837 100644
 --- a/packages/frontend/src/pages/TasksPage.tsx
 +++ b/packages/frontend/src/pages/TasksPage.tsx
-@@ -1905,11 +1905,20 @@ export default function TasksPage() {
+@@ -1873,6 +1873,23 @@ export default function TasksPage() {
+     setCreateMode(true);
+   }, [taskCollections]);
+ 
++  // External widget links enter through ST's persistent planner router.
++  useEffect(() => {
++    const query = new URLSearchParams(location.search);
++    const uid = query.get('item');
++    const create = query.get('new') === '1';
++    if (!uid && !create) return;
++    if (create && !calQuery.isSuccess) return;
++    query.delete('item');
++    query.delete('new');
++    navigate({ pathname: location.pathname, search: query.toString() }, { replace: true });
++    if (create) handleCreate();
++    else if (uid) {
++      void fetchTask(uid).then(task => setEditingTaskData({ task, fullData: task.data }))
++        .catch(() => showToast('This task is no longer available.'));
++    }
++  }, [location.search, location.pathname, calQuery.isSuccess, navigate, handleCreate, showToast]);
++
+   const handleAddSubtask = useCallback((parentTask: Task) => {
+     setSubtaskParent(parentTask);
+     setCreateMode(true);
+@@ -1905,11 +1922,20 @@ export default function TasksPage() {
    // resolves ensures the UI reflects tasks that were already on the server before
    // the cache was seeded (e.g., after a cache clear or first login).
    useEffect(() => {

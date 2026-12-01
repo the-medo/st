@@ -291,6 +291,8 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
             if url.path == "/api/night-mode":
                 return self.respond(200, {**night_control("status"), "token": token})
             if url.path.startswith("/api/"):
+                if url.path == "/api/assistant/session":
+                    return self.respond(200, {"token": token})
                 if url.path == "/api/assistant":
                     return self.respond(200, {**assistant.status(), "token": token})
                 if url.path == "/api/github":

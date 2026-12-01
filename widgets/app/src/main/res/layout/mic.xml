@@ -1,0 +1,3 @@
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/mic"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/surface"
+    android:contentDescription="@string/mic" android:scaleType="center" android:src="@drawable/microphone" />

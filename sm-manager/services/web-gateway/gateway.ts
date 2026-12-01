@@ -1,4 +1,5 @@
 import type { ServerWebSocket } from "bun";
+import { widgetRequest } from "./widgets";
 import { ownerAuth, type OwnerAuthConfig } from "./owner-auth";
 export type GatewayConfig = {
   port: number;
@@ -117,6 +118,7 @@ export function createGateway(config: GatewayConfig) {
       const denial =
         !artifactPreview && auth?.check(request, localHosts.has(host));
       if (denial) return denial;
+      if (url.pathname.startsWith("/api/widgets/")) return widgetRequest(request, config);
       if (/^\/ovis(?:\/|$)/.test(url.pathname))
         return new Response("Not found", { status: 404 });
       if (url.pathname === "/api/gateway-health")

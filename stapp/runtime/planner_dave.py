@@ -117,7 +117,7 @@ class DavePlanner:
         data = task["data"]
         record_id = identity(task["uid"])
         record = self.base_record("task", record_id, data["summary"], task["etag"])
-        record.update(body=data.get("description", ""), due=data.get("due"),
+        record.update(web_uid=task["uid"], body=data.get("description", ""), due=data.get("due"),
                       done=data.get("status") in ("COMPLETED", "CANCELLED"),
                       priority=data.get("priority") or 0, labels=data.get("categories", []),
                       completed_at=data.get("completed"), recurrence_rule=data.get("rrule"))
@@ -133,7 +133,9 @@ class DavePlanner:
         data = event["data"]
         record_id = identity(event["id"] + (":" + data["recurrenceId"] if data.get("recurrenceId") else ""))
         record = self.base_record("event", record_id, data["summary"], event["etag"])
-        record.update(body=data.get("description", ""), starts=data["start"], ends=data.get("end") if data.get("end") != data["start"] else None,
+        record.update(web_uid=data.get("uid", event["id"]), web_calendar=event.get("calendarId"),
+                      all_day=bool(data.get("allDay")),
+                      body=data.get("description", ""), starts=data["start"], ends=data.get("end") if data.get("end") != data["start"] else None,
                       zone=data.get("tzid") or self.zone)
         self.sources[record_id] = ("event", event)
         return record

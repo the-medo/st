@@ -116,7 +116,7 @@ are independent of coding workspaces.
 
 Recurring calendar events, reminders/notification scheduling, attachments,
 comments, project nesting, bulk import from external accounts, mobile pairing,
-mobile offline synchronization and the Android application are future work.
+and mobile offline synchronization are future work. The [Android widgets](../../widgets/README.md) cache the last online view and use the existing planner for completion.
 The current faceplate edits task titles and project assignment and completes
 occurrences. Recurrence editing is available through MCP/HTTP, not yet a screen
 form. To edit a hidden task on the faceplate, first show its project again.
