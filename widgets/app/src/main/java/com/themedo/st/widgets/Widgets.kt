@@ -100,14 +100,15 @@ object Widgets {
         val locale = Locale.getDefault()
         val agenda = if (kind == Kind.AGENDA) AgendaRows.events(items, now, zone, locale) else emptyList()
         val title = if (kind == Kind.AGENDA) now.atZone(zone).format(DateTimeFormatter.ofPattern("EEE d", locale)) else kind.title
-        // A single row leaves too little room for the label at the minimum resize width.
-        val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-        val narrow = minWidth in 1 until 160
-        views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
-        views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
-        views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
-        views.setTextViewText(R.id.title, title)
-        views.setViewVisibility(R.id.header_logo, if (kind == Kind.AGENTS) View.VISIBLE else View.GONE)
+        if (kind != Kind.AGENTS) {
+            // Stack the actions below the planner title when the two cannot fit side by side.
+            val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val narrow = minWidth in 1 until 160
+            views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
+            views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
+            views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
+            views.setTextViewText(R.id.open_page, title)
+        }
         val (pageLabel, refreshLabel, addLabel) = when (kind) {
             Kind.AGENTS -> Triple(R.string.open_agents, R.string.refresh_agents, R.string.new_conversation)
             Kind.AGENDA -> Triple(R.string.open_calendar_date, R.string.refresh_calendar, R.string.add_event)
