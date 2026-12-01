@@ -13,28 +13,46 @@ import room_reply as decisions
 
 class Decisions(unittest.TestCase):
     @patch.dict(os.environ, STAPP_ROUTER="clef-flash")
-    def test_exact_phrases_and_context(self):
-        for mode, words, expected in [
-            ("answer", "No.", "continue"),
-            ("follow_up", "No thanks", "continue"),
-            ("anything_else", "No, thanks.", "close"),
-            ("answer", "Okay, that’s all.", "close"),
-            ("anything_else", "No, add eggs instead.", "continue"),
-            ("answer", "Ne.", "continue"),
-            ("anything_else", "Ne, díky.", "close"),
-            ("answer", "To je všechno.", "close"),
+    def test_all_spoken_replies_use_the_provider_decision(self):
+        for mode, words in [
+            ("answer", "No."),
+            ("follow_up", "Yes"),
+            ("anything_else", "No, thanks."),
+            ("answer", "Okay, that’s all."),
+            ("anything_else", "No, add eggs instead."),
+            ("answer", "Ne."),
+            ("anything_else", "Ne, díky."),
+            ("answer", "To je všechno."),
         ]:
             with self.subTest(words=words, mode=mode):
                 router = Mock()
-                router.choose.return_value = "continue"
+                router.choose.return_value = "background"
                 self.assertEqual(
-                    decisions.decide(mode, "Previous question?", words, router), expected
+                    decisions.decide(mode, "Previous question?", words, router), "background"
                 )
-                if words.startswith("No, add"):
-                    state = json.loads(router.choose.call_args.args[1])
-                    self.assertEqual(state, {"invitation": "Previous question?", "reply": words})
-                else:
-                    router.choose.assert_not_called()
+                router.choose.assert_called_once()
+                key, context = router.choose.call_args.args[:2]
+                self.assertEqual(key, "reply")
+                self.assertEqual(
+                    json.loads(context),
+                    {"mode": mode, "invitation": "Previous question?", "reply": words},
+                )
+
+    def test_silence_and_disabled_provider_close_without_classification(self):
+        for provider, words in [
+            ("clef-flash", "  "),
+            ("disabled", "Yes"),
+            ("disabled", "No thanks"),
+        ]:
+            with (
+                self.subTest(provider=provider, words=words),
+                patch.dict(os.environ, STAPP_ROUTER=provider),
+            ):
+                router = Mock()
+                self.assertEqual(
+                    decisions.decide("follow_up", "Want the list?", words, router), "background"
+                )
+                router.choose.assert_not_called()
 
     def test_uncertain_or_unavailable_decisions_close_capture(self):
         for reason in ("uncertain", "timeout", "input_budget", "missing_or_invalid_credentials"):
@@ -54,7 +72,9 @@ class Decisions(unittest.TestCase):
 
 class Targets(unittest.TestCase):
     def setUp(self):
-        self.server = integration.isolated_room(self)
+        self.server = integration.isolated_room(
+            self, {"Include tomorrow?": "continue", "Anything else?": "close"}
+        )
 
     def new(self, voice=True):
         self.server.ask("room", "A synthetic request", voice=voice)

@@ -108,19 +108,23 @@ Fluid transcribed “No” as an answer to a clarification and “Yes” as a fo
 in the original thread. “No thanks” after “Anything else?” ended the exchange.
 Silence closed the six-second window and left the clarification pending. The
 speaker monitor also checked the closing sound after an ordinary completed
-answer. The recording contained four rising and three falling chirps.
+answer. The recording contained four rising and three falling chirps. A scripted
+Clef endpoint recorded three classification requests, one per spoken reply.
+The silent window and idle capture made zero requests.
 Reproduce with `python3 tests/room_conversation.py` after building the release
 binaries and installing the speech models. `python3 tests/room_reply_targets.py`
 covers stale invitations, simultaneous questions, device ownership and retries.
 
-On 24 synthetic English and Czech development cases, six exact replies took
-the local path. Clef Flash classified all 18 remaining replies correctly with
-zero fallbacks and zero accepted errors. The remote median was 308 ms and
-p95 was 657 ms. Overall accuracy was 12/12 for each
-language. Run `python3 experiments/laya/benchmark_room_replies.py` to print the
-individual cases, decisions and latency distribution. The separate 100-case
-capability routing regression scored 97/100 raw (English 73/76, Czech 24/24)
-and 96/100 after fallback, with four uncertain results and two accepted
-misroutes (032 and 096). Its median and p95 were 150 ms and 295 ms.
+The hosted Clef Flash development evaluation made 30 requests for 30 synthetic
+replies, including one-word answers and sign-offs. With invitation-specific
+criteria it scored 30/30 raw and effective (English 15/15, Czech 15/15), with
+zero fallbacks and zero accepted errors. Median decision latency was 135 ms
+and p95 was 238 ms. An earlier prompt misclassified Czech “Ne” after a specific
+question. These figures are from the development set used to check the revision.
+Run `python3 experiments/laya/benchmark_room_replies.py` for the individual
+cases and latency distribution. The separate 100-case capability routing
+regression scored 97/100 raw (English 73/76, Czech 24/24) and 95/100 after
+fallback, with five uncertain results and two accepted misroutes (032 and
+096). Its median and p95 were 145 ms and 278 ms.
 Both classifier evaluations use synthetic text. Living-room recordings with
 the TV on are still needed to measure false replies.

@@ -68,7 +68,14 @@ def cue_counts(raw):
 
 class RoomConversation(unittest.TestCase):
     def test_room_playback_and_reply(self):
-        server = integration.isolated_room(self)
+        server = integration.isolated_room(
+            self,
+            {
+                "Should I include tomorrow?": "continue",
+                "Would you like the full list?": "continue",
+                "Anything else?": "close",
+            },
+        )
         rpc = server.rpc
         state = server.data / "voice"
         binary = root / "target/release/st-voice"
@@ -109,6 +116,7 @@ pcm.fixture_speaker {{ type pulse device "{sink}" hint {{ show on description "T
                 "--device=" + sink + ".monitor",
                 "--format=s16le",
                 "--rate=8000",
+                "--latency-msec=40",
                 "--channels=1",
             ],
             stdout=file,
@@ -205,11 +213,24 @@ pcm.fixture_speaker {{ type pulse device "{sink}" hint {{ show on description "T
             # Wait through playback and its trailing chirp before stopping the monitor.
             wait(lambda: (state / "speaking").exists())
             wait(lambda: not (state / "speaking").exists())
+            # Let the monitor deliver its buffered output, including the final chirp.
+            end_bytes = recording.stat().st_size + 4000  # 250 ms of 8 kHz mono s16
+            wait(lambda: recording.stat().st_size >= end_bytes, timeout=4)
             (state / "quit").touch()
             proc.wait(timeout=6)
             monitor.terminate()
             monitor.wait()
             file.close()
+            calls = [
+                json.loads(line)
+                for line in (server.data / "clef-requests.jsonl").read_text().splitlines()
+            ]
+            self.assertEqual(
+                [call["mode"] for call in calls], ["answer", "follow_up", "anything_else"]
+            )
+            self.assertEqual(calls[0]["reply"], answer)
+            self.assertEqual(calls[1]["reply"], next_job["text"])
+            self.assertRegex(calls[2]["reply"].casefold(), r"\bno\W+thanks\b")
             rising, falling = cue_counts(recording.read_bytes())
             self.assertEqual(rising, 4)
             self.assertEqual(falling, 3)

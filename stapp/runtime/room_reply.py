@@ -2,46 +2,27 @@
 
 import json
 import os
-import re
 import sys
 from routing import ROUTER
 
-CHOICES = {
-    "continue": "Answers the question or asks S.T. to do or explain something, including a correction.",
-    "close": "Ends the conversation or declines the offer of more help without making a request.",
-    "background": "Unrelated speech such as television dialogue, or unintelligible audio.",
+BACKGROUND = "Unrelated speech such as television dialogue, or unintelligible audio."
+SPECIFIC_QUESTION = {
+    "continue": "Answers the specific question (including yes, no, ano, ne), makes a correction, or gives a new instruction.",
+    "close": "Signs off for the whole conversation (for example, that’s all, nic dalšího, už nic) or asks S.T. to stop listening.",
+    "background": BACKGROUND,
 }
-INSTRUCTIONS = (
-    "Decide how to handle the reply to the preceding spoken invitation. "
-    "A negative answer to a specific question is still an answer. "
-    "A refusal followed by an instruction is a continuation."
-)
-SIGNOFFS = {
-    "that's all",
-    "that is all",
-    "okay that's all",
-    "ok that's all",
-    "that's it",
-    "nothing else",
-    "stop listening",
-    "that will be all",
-    "to je vše",
-    "to je všechno",
-    "už nic",
-    "přestaň poslouchat",
+MORE_HELP = {
+    "continue": "Wants more help, makes a request, or gives a correction.",
+    "close": "Declines the offer of more help (even just no) or ends the conversation.",
+    "background": BACKGROUND,
 }
-NEGATIVES = {"no", "nope", "no thanks", "no thank you", "ne", "ne díky", "ne děkuji"}
+INSTRUCTIONS = "Classify the full reply in the context of S.T.'s spoken invitation."
 
 
 def decide(mode, previous, text, router=ROUTER):
-    words = " ".join(re.findall(r"[^\W_]+(?:'[^\W_]+)*", text.casefold().replace("’", "'")))
-    if not words or words in SIGNOFFS or (mode == "anything_else" and words in NEGATIVES):
-        return "close"
-    if words in NEGATIVES or words in {"yes", "yeah", "ano", "jo"}:
-        return "continue"
-    if os.getenv("STAPP_ROUTER") == "disabled":
+    if not text.strip() or os.getenv("STAPP_ROUTER") == "disabled":
         return "background"
-    context = json.dumps({"invitation": previous, "reply": text}, ensure_ascii=False)
+    context = json.dumps({"mode": mode, "invitation": previous, "reply": text}, ensure_ascii=False)
 
     def finish(reason, **result):
         if reason == "classified":
@@ -53,7 +34,7 @@ def decide(mode, previous, text, router=ROUTER):
         "reply",
         context,
         INSTRUCTIONS,
-        CHOICES,
+        MORE_HELP if mode == "anything_else" else SPECIFIC_QUESTION,
         {"minimum_probability": 0.6, "minimum_margin": 0.12},
         finish,
     )

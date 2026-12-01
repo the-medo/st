@@ -13,6 +13,10 @@ from routing import Router
 
 
 class MeasuredRouter(Router):
+    def _request(self, account, token, body):
+        self.requested = True
+        return super()._request(account, token, body)
+
     def choose(self, key, state, instructions, criteria, policy, finish):
         def record(reason, **result):
             self.reason = reason
@@ -25,9 +29,12 @@ class MeasuredRouter(Router):
 def main():
     router = MeasuredRouter()
     rows = []
-    for line in (here / "room-replies.jsonl").read_text().splitlines():
+    lines = (here / "room-replies.jsonl").read_text().splitlines()
+    lines.extend((here / "room-short-replies.jsonl").read_text().splitlines())
+    for line in lines:
         case = json.loads(line)
-        router.reason = "exact"
+        router.reason = "skipped"
+        router.requested = False
         router.raw_choice = None
         started = time.monotonic()
         result = decide(case["mode"], case["invitation"], case["reply"], router)
@@ -37,11 +44,12 @@ def main():
                 result=result,
                 reason=router.reason,
                 raw=router.raw_choice,
+                requested=router.requested,
                 ms=round(1000 * (time.monotonic() - started), 2),
             )
         )
 
-    remote = [r for r in rows if r["reason"] != "exact"]
+    remote = [r for r in rows if r["requested"]]
     latencies = sorted(r["ms"] for r in remote)
     languages = sorted({r["language"] for r in rows})
     summary = {
@@ -49,7 +57,7 @@ def main():
         "correct": sum(r["result"] == r["expected"] for r in rows),
         "raw_remote_correct": sum(r["raw"] == r["expected"] for r in remote),
         "remote_calls": len(remote),
-        "fallbacks": sum(r["reason"] != "classified" for r in remote),
+        "fallbacks": sum(r["reason"] != "classified" for r in rows),
         "accepted_errors": [
             r for r in remote if r["reason"] == "classified" and r["result"] != r["expected"]
         ],
@@ -66,7 +74,10 @@ def main():
         },
     }
     print(json.dumps({"summary": summary, "cases": rows}, indent=2, ensure_ascii=False))
-    return 0 if remote and summary["correct"] == len(rows) and not summary["fallbacks"] else 1
+    passed = (
+        len(remote) == len(rows) and summary["correct"] == len(rows) and not summary["fallbacks"]
+    )
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

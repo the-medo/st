@@ -1,0 +1,6 @@
+{"language":"en","mode":"follow_up","invitation":"Should I read you the list?","reply":"Yes.","expected":"continue"}
+{"language":"en","mode":"anything_else","invitation":"Would you like anything else?","reply":"No.","expected":"close"}
+{"language":"en","mode":"answer","invitation":"Which list should I open?","reply":"Stop listening.","expected":"close"}
+{"language":"cs","mode":"follow_up","invitation":"Mám přečíst seznam?","reply":"Jo.","expected":"continue"}
+{"language":"cs","mode":"anything_else","invitation":"Ještě něco potřebuješ?","reply":"Ne.","expected":"close"}
+{"language":"cs","mode":"answer","invitation":"Který seznam mám otevřít?","reply":"Už nic.","expected":"close"}

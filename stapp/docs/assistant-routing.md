@@ -46,10 +46,10 @@ text. Never let a classifier decide whether a destructive action is authorized.
 ## Room reply decisions
 
 The normal route classifier still chooses a capability. A separate Clef Flash
-choice handles utterances captured after an audible room invitation. Its input
-contains just the last spoken invitation and the transcribed reply. The allowed
-choices are `continue`, `close`, and `background`. A clear terminal phrase or
-a yes/no answer can be handled without a network call. The reply classifier
+choice handles every nonempty transcript captured after an audible room invitation,
+including yes/no answers and sign-offs. Its input contains the invitation type,
+the spoken invitation and the full reply transcript. The allowed choices are
+`continue`, `close`, and `background`. The reply classifier
 shares the routing credential, response validation and input budget. A provider
 error, truncated input or uncertain decision returns the room to wake-word mode.
 The coordinator authenticates the device, checks the invitation event again at

@@ -22,16 +22,20 @@ sys.path.insert(0, str(root / "runtime"))
 from transport import rpc
 
 
-def isolated_room(test):
-    """Start a temporary room coordinator with the network classifier disabled."""
-    config = patch.dict(os.environ, STAPP_ROOM_REPLY_SCRIPT=str(root / "runtime/room_reply.py"),
-                        STAPP_ROUTER="disabled")
+def isolated_room(test, clef_responses):
+    """Start a temporary room coordinator with a fixture in place of Clef's HTTP endpoint."""
+    config = patch.dict(
+        os.environ,
+        STAPP_ROOM_REPLY_SCRIPT=str(root / "tests/fixtures/room_clef.py"),
+        STAPP_ROUTER="clef-flash",
+    )
     config.start()
     test.addCleanup(config.stop)
     server = Daemon()
     test.addCleanup(server.doCleanups)
     server.setUp()
     test.assertEqual(os.environ["STAPP_SOCKET"], str(server.data / "control.sock"))
+    (server.data / "clef-responses.json").write_text(json.dumps(clef_responses))
     return server
 
 

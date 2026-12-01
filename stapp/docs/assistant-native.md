@@ -83,8 +83,10 @@ Only a room-originated spoken request can invite wake-free input. Permission
 and command approvals keep the ordinary deliberate-input path.
 
 During the window, Fluid receives audio once local VAD detects speech. The
-coordinator handles clear sign-offs locally and uses Clef Flash for ambiguous
-speech, sending the preceding spoken invitation and the new transcript.
+coordinator sends each transcribed reply to hosted Clef Flash, including “yes,”
+“no,” and sign-offs. Clef receives the invitation type, the words S.T. spoke,
+and the reply transcript. The room runs no local conversation decision model.
+Idle monitoring and silence make no decision API calls.
 Low-confidence, unrelated, or unavailable decisions close the window. Real TV
 dialogue can still sound like an answer. The shared five-minute Fluid idle timer
 is independent of the microphone window.
