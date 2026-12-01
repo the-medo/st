@@ -1,8 +1,40 @@
 diff --git a/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts b/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts
-index ffcf91a..0646211 100644
+index ffcf91a..b93a72b 100644
 --- a/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts
 +++ b/packages/backend/src/__tests__/ical.tasks.recurrence.test.ts
-@@ -38,6 +38,17 @@ function baseTask(overrides: Partial<TaskJson> = {}): TaskJson {
+@@ -1,5 +1,6 @@
+ import { describe, it, expect } from 'vitest';
+-import { computeNextOccurrence, rollForwardTask } from '../lib/ical.js';
++import { computeNextOccurrence, rollForwardTask, parseDateStringsFromIcs, recordTaskCompletion,
++  resetTaskToNeedsAction, serializeIcalTask } from '../lib/ical.js';
+ import type { TaskJson } from '@dave/shared';
+ 
+ function makeIcs(lines: string[]): string {
+@@ -35,9 +36,41 @@ function baseTask(overrides: Partial<TaskJson> = {}): TaskJson {
+   };
+ }
+ 
++describe('completion history', () => {
++  it('retains the total and latest 256 occurrences through a calendar round trip', () => {
++    const task = baseTask();
++    const entries = Array.from({ length: 256 }, (_, day) => ({
++      completed_at: new Date(Date.UTC(2025, 0, day + 1)).toISOString(), due: null,
++    }));
++    recordTaskCompletion(task, { stCompletionCount: 300, stHistory: entries });
++    const read = parseDateStringsFromIcs(serializeIcalTask(task)).history;
++    expect(read?.stCompletionCount).toBe(301);
++    expect(read?.stHistory).toEqual([...entries.slice(1), { completed_at: task.completed, due: null }]);
++  });
++
++  it('preserves a completed timestamp on older tasks restored from the archive', () => {
++    const raw = makeIcs(['UID:old', 'STATUS:COMPLETED', 'DUE;VALUE=DATE:20260104', 'COMPLETED:20260103T120000Z']);
++    const restored = resetTaskToNeedsAction(raw);
++    expect(parseDateStringsFromIcs(restored).history).toEqual({
++      stCompletionCount: 1, stHistory: [{ due: '2026-01-04', completed_at: '2026-01-03T12:00:00.000Z' }],
++    });
++  });
++});
++
  // ── computeNextOccurrence ─────────────────────────────────────────────────────
  
  describe('computeNextOccurrence', () => {
@@ -21,9 +53,16 @@ index ffcf91a..0646211 100644
      const ics = makeIcs([
        'UID:test-uid',
 diff --git a/packages/backend/src/lib/ical.ts b/packages/backend/src/lib/ical.ts
-index f006a69..18263ac 100644
+index f006a69..94937f7 100644
 --- a/packages/backend/src/lib/ical.ts
 +++ b/packages/backend/src/lib/ical.ts
+@@ -1,5 +1,5 @@
+ import { createRequire } from 'node:module';
+-import type { EventJson, AlarmJson, AttendeeJson, RecurrenceRule, TaskJson, NoteJson } from '@dave/shared';
++import type { EventJson, AlarmJson, AttendeeJson, RecurrenceRule, TaskJson, TaskCompletion, NoteJson } from '@dave/shared';
+ // crypto is available as a global in Node 19+; the import keeps older Node happy.
+ import { randomUUID } from 'node:crypto';
+ 
 @@ -854,6 +854,9 @@ export function parseVTodoToTaskJson(rawIcs: string): { uid: string; data: TaskJ
        priority: typeof priority === 'number' ? priority : null,
        dtstart: dateValToIso('dtstart'),
@@ -34,7 +73,18 @@ index f006a69..18263ac 100644
        completed: dateValToIso('completed'),
        percentComplete: typeof percentComplete === 'number' ? percentComplete : null,
        lastModified: dateValToIso('last-modified'),
-@@ -908,6 +911,15 @@ export function resetTaskToNeedsAction(rawIcs: string): string {
+@@ -882,6 +885,10 @@ export function resetTaskToNeedsAction(rawIcs: string): string {
+   const vtodo: any = vcal.getFirstSubcomponent('vtodo');
+   if (!vtodo) throw new Error('No VTODO component in ICS');
+ 
++  // Old completed objects may only have a COMPLETED timestamp. Keep that
++  // occurrence before restoring removes the timestamp from the VTODO.
++  const history = parseDateStringsFromIcs(rawIcs).history;
++  if (history?.stCompletionCount) persistTaskHistory(vtodo, history);
+   vtodo.updatePropertyWithValue('status', 'NEEDS-ACTION');
+   vtodo.updatePropertyWithValue('percent-complete', 0);
+   vtodo.removeProperty('completed');
+@@ -908,6 +915,15 @@ export function resetTaskToNeedsAction(rawIcs: string): string {
   * strictly after max(anchor, afterDate). Pass today's date when completing
   * an overdue task so the next due always lands in the future.
   */
@@ -50,7 +100,7 @@ index f006a69..18263ac 100644
  export function computeNextOccurrence(
    rawIcs: string,
    currentDtstart: string | null,
-@@ -946,11 +958,18 @@ export function computeNextOccurrence(
+@@ -946,11 +962,18 @@ export function computeNextOccurrence(
        : ICAL.Time.fromJSDate(new Date(currentDue), true);
    }
  
@@ -70,7 +120,7 @@ index f006a69..18263ac 100644
      expansionComp = new ICAL.Component('vtodo');
      const dp = new ICAL.Property('dtstart');
      dp.resetType(anchorTime.isDate ? 'date' : 'date-time');
-@@ -975,14 +994,20 @@ export function computeNextOccurrence(
+@@ -975,14 +998,20 @@ export function computeNextOccurrence(
      // eslint-disable-next-line @typescript-eslint/no-explicit-any
      const afterTime: any = /^\d{4}-\d{2}-\d{2}$/.test(afterDate)
        ? ICAL.Time.fromDateString(afterDate)
@@ -93,7 +143,7 @@ index f006a69..18263ac 100644
      next = expansion.next();
    }
  
-@@ -990,12 +1015,12 @@ export function computeNextOccurrence(
+@@ -990,12 +1019,12 @@ export function computeNextOccurrence(
  
    const nextStr: string = next.isDate
      ? (next.toString() as string).substring(0, 10)
@@ -108,18 +158,63 @@ index f006a69..18263ac 100644
      const nextDue = currentDue ? applyDueDelta(nextStr, origDtstart, currentDue) : null;
      return { nextDtstart: nextStr, nextDue };
    }
-@@ -1052,8 +1077,8 @@ export function parseDtstartFromVJournalIcs(rawIcs: string | null): string | nul
+@@ -1051,9 +1080,53 @@ export function parseDtstartFromVJournalIcs(rawIcs: string | null): string | nul
+   }
  }
  
++const historyLimit = 256;
++
++type TaskHistory = { stCompletionCount: number; stHistory: TaskCompletion[] };
++
++function storedHistory(
++  vtodo: { getFirstPropertyValue: (key: string) => unknown },
++  completed: string | null,
++  due: string | null,
++): TaskHistory {
++  const saved = vtodo.getFirstPropertyValue('x-st-completions');
++  const encoded = saved ?? vtodo.getFirstPropertyValue('x-stapp-data');
++  if (typeof encoded === 'string') {
++    try {
++      const record = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
++      const belongsToTask = saved != null || (record.schema === 1 && record.kind === 'task' &&
++        record.id === vtodo.getFirstPropertyValue('uid'));
++      if (belongsToTask && Array.isArray(record.history) && Number.isSafeInteger(record.completion_count) &&
++          record.completion_count > 0 && record.completion_count >= record.history.length) {
++        const entries = record.history.slice(-historyLimit);
++        if (entries.every((entry: TaskCompletion) => typeof entry?.completed_at === 'string' &&
++            (entry.due === null || typeof entry.due === 'string'))) {
++          return { stCompletionCount: record.completion_count, stHistory: entries };
++        }
++      }
++    } catch { /* An external calendar client may have supplied unrelated metadata. */ }
++  }
++  if (completed && vtodo.getFirstPropertyValue('status') === 'COMPLETED') {
++    return { stCompletionCount: 1, stHistory: [{ completed_at: completed, due }] };
++  }
++  return { stCompletionCount: 0, stHistory: [] };
++}
++
++function persistTaskHistory(vtodo: unknown, history: TaskHistory): void {
++  // Base64url keeps unknown-property TEXT escaping consistent across CalDAV servers.
++  const metadata = JSON.stringify({ completion_count: history.stCompletionCount, history: history.stHistory });
++  setPropText(vtodo, 'x-st-completions', Buffer.from(metadata).toString('base64url'));
++}
++
++export function recordTaskCompletion(task: TaskJson, previous?: TaskHistory): void {
++  const history = previous ?? { stCompletionCount: 0, stHistory: [] };
++  task.stCompletionCount = history.stCompletionCount + 1;
++  task.stHistory = [...history.stHistory, { completed_at: task.completed!, due: task.due ?? null }].slice(-historyLimit);
++}
++
  // Re-parse dtstart and due from a VTODO ICS to preserve DATE vs DATE-TIME distinction.
 -export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: string | null; due: string | null } {
 -  if (!rawIcs) return { dtstart: null, due: null };
-+export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: string | null; due: string | null; location: string; stDeadline: string | null; stTimeZone: string | null } {
++export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: string | null; due: string | null; location: string; stDeadline: string | null; stTimeZone: string | null; history?: TaskHistory } {
 +  if (!rawIcs) return { dtstart: null, due: null, location: '', stDeadline: null, stTimeZone: null };
    try {
      // eslint-disable-next-line @typescript-eslint/no-explicit-any
      const jcal: any = ICAL.parse(rawIcs);
-@@ -1061,7 +1086,7 @@ export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: strin
+@@ -1061,7 +1134,7 @@ export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: strin
      const vcal = new ICAL.Component(jcal) as any;
      // eslint-disable-next-line @typescript-eslint/no-explicit-any
      const vtodo: any = vcal.getFirstSubcomponent('vtodo');
@@ -128,13 +223,14 @@ index f006a69..18263ac 100644
  
      function propToStr(propName: string): string | null {
        const prop = vtodo.getFirstProperty(propName);
-@@ -1080,8 +1105,11 @@ export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: strin
+@@ -1080,8 +1153,12 @@ export function parseDateStringsFromIcs(rawIcs: string | null): { dtstart: strin
        return jsDate ? jsDate.toISOString() : null;
      }
  
 -    return { dtstart: propToStr('dtstart'), due: propToStr('due') };
 -  } catch { return { dtstart: null, due: null }; }
-+    return { dtstart: propToStr('dtstart'), due: propToStr('due'),
++    const due = propToStr('due');
++    return { dtstart: propToStr('dtstart'), due, history: storedHistory(vtodo, propToStr('completed'), due),
 +      location: vtodo.getFirstPropertyValue('location') ?? '',
 +      stDeadline: vtodo.getFirstPropertyValue('x-st-deadline') ?? null,
 +      stTimeZone: vtodo.getFirstPropertyValue('x-st-time-zone') ?? null };
@@ -142,21 +238,33 @@ index f006a69..18263ac 100644
  }
  
  export function parseAlarmsFromIcs(rawIcs: string | null): AlarmJson[] {
-@@ -1242,6 +1270,9 @@ export function serializeIcalTask(task: TaskJson, rawIcs?: string): string {
+@@ -1242,6 +1319,12 @@ export function serializeIcalTask(task: TaskJson, rawIcs?: string): string {
  
    setPropText(vtodo, 'summary', task.summary);
    setPropText(vtodo, 'description', task.description || null);
 +  if (task.location !== undefined) setPropText(vtodo, 'location', task.location || null);
++  if (task.stCompletionCount && task.stHistory) {
++    persistTaskHistory(vtodo, { stCompletionCount: task.stCompletionCount, stHistory: task.stHistory });
++  }
 +  if (task.stDeadline !== undefined) setPropText(vtodo, 'x-st-deadline', task.stDeadline || null);
 +  if (task.stTimeZone !== undefined) setPropText(vtodo, 'x-st-time-zone', task.stTimeZone || null);
  
    if (task.status) {
      setPropText(vtodo, 'status', task.status.toUpperCase());
 diff --git a/packages/backend/src/routes/tasks.ts b/packages/backend/src/routes/tasks.ts
-index 1d464a4..10ee8c0 100644
+index 1d464a4..68c7a2c 100644
 --- a/packages/backend/src/routes/tasks.ts
 +++ b/packages/backend/src/routes/tasks.ts
-@@ -35,6 +35,20 @@ interface EntryRow {
+@@ -7,7 +7,7 @@ import type { Task, TaskJson, TasksResponse, TaskRelation, TasksQueryParams, Ala
+ import { requireAuth } from '../plugins/session.js';
+ import { resolveCollectionUrl, matchObjectUrl } from '../services/collectionResolver.js';
+ import {
+-  applyCompletion, rollForwardTask, serializeIcalTask, parseVTodoToTaskJson,
++  applyCompletion, recordTaskCompletion, rollForwardTask, serializeIcalTask, parseVTodoToTaskJson,
+   parseDateStringsFromIcs, parseAlarmsFromIcs, parseRruleFromIcs, parseRecurringInstanceFromIcs,
+ } from '../lib/ical.js';
+ import { createTask as davCreateTask, updateTask as davUpdateTask, deleteTask as davDeleteTask, createTaskRaw, fetchArchivedCompletedTasks, archiveSearchWindow, restoreArchivedTask as davRestoreArchivedTask } from '../lib/dav.js';
+@@ -35,11 +35,26 @@ interface EntryRow {
  }
  
  
@@ -177,41 +285,142 @@ index 1d464a4..10ee8c0 100644
  function rowToTask(
    row: EntryRow,
    categories: string[],
-@@ -49,6 +63,9 @@ function rowToTask(
+   relations: TaskRelation[],
+   alarms: AlarmJson[] = [],
++  includeHistory = false,
+ ): Task {
+   const dateDates = parseDateStringsFromIcs(row.raw_ics ?? null);
+   let data: TaskJson = {
+@@ -49,6 +64,11 @@ function rowToTask(
      status: row.status,
      priority: row.priority,
      dtstart: dateDates.dtstart ?? msToIso(row.dtstart),
 +    location: dateDates.location,
++    stCompletionCount: dateDates.history?.stCompletionCount ?? 0,
++    ...(includeHistory && { stHistory: dateDates.history?.stHistory ?? [] }),
 +    stDeadline: dateDates.stDeadline,
 +    stTimeZone: dateDates.stTimeZone,
      due: dateDates.due ?? msToIso(row.due),
      completed: msToIso(row.completed),
      percentComplete: row.percent_complete,
-@@ -518,6 +535,7 @@ export async function tasksRoutes(
+@@ -496,6 +516,7 @@ export async function tasksRoutes(
+         catRows.map((c) => c.category),
+         relRows.map((r) => ({ relatedUid: r.related_uid, reltype: r.reltype })),
+         alarms,
++        true,
+       );
+ 
+       return reply.send(task);
+@@ -518,7 +539,10 @@ export async function tasksRoutes(
          return reply.status(400).send({ error: 'summary is required', statusCode: 400 });
        }
  
 +      if (!validStTaskFields(data)) return reply.status(400).send({ error: 'Invalid task location, deadline or time zone' });
        let taskData = applyCompletion(data);
++      delete taskData.stHistory;
++      delete taskData.stCompletionCount;
  
        // Auto-set due to today (or dtstart if it's future) when rrule is set
-@@ -591,12 +609,15 @@ export async function tasksRoutes(
+       // and the user didn't provide an explicit due date.
+@@ -531,6 +555,8 @@ export async function tasksRoutes(
+         };
+       }
+ 
++      if (taskData.status === 'COMPLETED') recordTaskCompletion(taskData);
++
+       let result;
+       try {
+         const target = await resolveCollectionUrl(
+@@ -582,55 +608,40 @@ export async function tasksRoutes(
+ 
+       // Look up existing entry from cache for object_url and raw_ics.
+       const existing = cacheDb.prepare(`
+-        SELECT object_url, collection_url, raw_ics
++        SELECT object_url, collection_url, status, raw_ics
+         FROM entries
+         WHERE uid = ? AND user_id = ? AND component_type = 'VTODO'
+-      `).get(uid, session.username) as { object_url: string; collection_url: string; raw_ics: string | null } | undefined;
++      `).get(uid, session.username) as Pick<EntryRow, 'object_url' | 'collection_url' | 'status' | 'raw_ics'> | undefined;
+ 
+       if (!existing) {
          return reply.status(404).send({ error: 'Task not found', statusCode: 404 });
        }
  
+-      let taskData = applyCompletion({ ...data, uid });
 +      if (!validStTaskFields(data)) return reply.status(400).send({ error: 'Invalid task location, deadline or time zone' });
-       let taskData = applyCompletion({ ...data, uid });
++      const history = parseDateStringsFromIcs(existing.raw_ics).history ?? { stCompletionCount: 0, stHistory: [] };
++      let taskData = applyCompletion({ ...data, uid, ...history });
++      const newlyCompleted = taskData.status === 'COMPLETED' && existing.status !== 'COMPLETED';
++      if (newlyCompleted) recordTaskCompletion(taskData, history);
++      let completedCopy: TaskJson | undefined;
  
        // Recurring roll-forward: completing a recurring task advances it to the
        // next occurrence instead of marking it done (spec §5.5).
-       if (taskData.status === 'COMPLETED' && taskData.rrule && existing.raw_ics) {
+-      if (taskData.status === 'COMPLETED' && taskData.rrule && existing.raw_ics) {
 -        const today = new Date().toISOString().substring(0, 10);
++      if (newlyCompleted && taskData.rrule && existing.raw_ics) {
 +        const today = taskData.stTimeZone
 +          ? new Intl.DateTimeFormat('en-CA', { timeZone: taskData.stTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 +          : new Date().toISOString().substring(0, 10);
          const rolled = rollForwardTask(taskData, existing.raw_ics, today);
          if (rolled !== null) {
-           // Persist the just-completed occurrence as a history record before
+-          // Persist the just-completed occurrence as a history record before
+-          // advancing the main task. Non-fatal if the copy fails.
+-          const completedCopy: TaskJson = {
++          completedCopy = {
+             ...taskData,
++            stCompletionCount: undefined,
++            stHistory: undefined,
+             uid: randomUUID(),
+             rrule: null,            // one-time completed instance
+             recurringInstance: true, // marks this as a history copy
+             relations: [],          // don't inherit parent/child hierarchy
+             alarms: [],             // no alarms needed on a completed copy
+           };
+-          try {
+-            const copyTarget = await resolveCollectionUrl(
+-              session, session.username, completedCopy.collectionUrl, cacheDb, config,
+-            );
+-            const copyResult = await davCreateTask(session, copyTarget, completedCopy, config);
+-            // Upsert into local cache immediately so the copy appears in the
+-            // next GET without waiting for a background sync.
+-            const copyParsed = parseEntry(
+-              copyResult.rawIcs,
+-              copyResult.url,
+-              copyResult.collectionUrl,
+-              session.username,
+-              copyResult.etag,
+-            );
+-            if (copyParsed) {
+-              try { upsertEntry(cacheDb, copyParsed); } catch (e) {
+-                app.log.warn({ e }, 'cache upsert failed after completed copy');
+-              }
+-            }
+-          } catch (err) {
+-            app.log.warn({ err }, 'Failed to create completed-instance copy for recurring task');
+-          }
+           taskData = rolled;
+         }
+       }
+@@ -691,6 +702,18 @@ export async function tasksRoutes(
+         try { upsertEntry(cacheDb, parsed); } catch (e) { app.log.warn({ e }, 'cache upsert failed after update'); }
+       }
+ 
++      // Only a successful advance gets an archive copy. The original VTODO already
++      // contains its durable history even if writing this secondary object fails.
++      if (completedCopy) {
++        try {
++          const copy = await davCreateTask(session, result.collectionUrl, completedCopy, config);
++          const entry = parseEntry(copy.rawIcs, copy.url, copy.collectionUrl, session.username, copy.etag);
++          if (entry) upsertEntry(cacheDb, entry);
++        } catch (err) {
++          app.log.warn({ err }, 'Failed to create completed-instance copy for recurring task');
++        }
++      }
++
+       // Cascade collection move to all descendants.
+       const childMoveErrors: Array<{ uid: string; error: string }> = [];
+       if (isMove) {
 diff --git a/packages/frontend/src/App.tsx b/packages/frontend/src/App.tsx
 index ce6b05e..1d9778c 100755
 --- a/packages/frontend/src/App.tsx
@@ -1025,14 +1234,28 @@ index 315ad47..5a8b1f9 100644
      host: '0.0.0.0',
      port: 5173,
 diff --git a/packages/shared/src/index.ts b/packages/shared/src/index.ts
-index 8f3bf57..8fff2fd 100755
+index 8f3bf57..e8d1ddb 100755
 --- a/packages/shared/src/index.ts
 +++ b/packages/shared/src/index.ts
-@@ -347,6 +347,9 @@ export interface TaskJson {
+@@ -339,6 +339,11 @@ export interface TaskRelation {
+   reltype: string; // 'PARENT' | 'CHILD' | 'UNKNOWN'
+ }
+ 
++export interface TaskCompletion {
++  completed_at: string;
++  due: string | null;
++}
++
+ export interface TaskJson {
+   uid: string;
+   summary: string;
+@@ -347,6 +352,11 @@ export interface TaskJson {
    priority: number | null;      // 1–9 per RFC 5545; null = no priority
    dtstart: string | null;       // ISO datetime
    due: string | null;
 +  location?: string; // VTODO LOCATION
++  stCompletionCount?: number; // total recorded on the original VTODO
++  stHistory?: TaskCompletion[]; // newest 256 in chronological order, omitted from lists
 +  stDeadline?: string | null; // independent all-day deadline
 +  stTimeZone?: string | null; // wall clock for timed recurrence
    completed: string | null;

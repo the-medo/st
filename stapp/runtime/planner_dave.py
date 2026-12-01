@@ -121,7 +121,10 @@ class DavePlanner:
         record.update(web_uid=task["uid"], zone=data.get("stTimeZone") or record["zone"], body=data.get("description", ""), due=data.get("due"), deadline=data.get("stDeadline"),
                       done=data.get("status") in ("COMPLETED", "CANCELLED"),
                       location=data.get("location") or "", priority=data.get("priority") or 0, labels=data.get("categories", []),
-                      completed_at=data.get("completed"), recurrence_rule=data.get("rrule"))
+                      completed_at=data.get("completed"), recurrence_rule=data.get("rrule"),
+                      history=data.get("stHistory", []), completion_count=data.get("stCompletionCount", 0))
+        if record["history"]:
+            record["last_completed_at"] = record["history"][-1]["completed_at"]
         calendar = next((c for c in self.calendars if c["url"] == task["collectionUrl"]), None)
         if calendar and calendar["id"] != self.default_id:
             record["project_id"] = self.project_id(calendar)
@@ -152,6 +155,8 @@ class DavePlanner:
         projects = [self.project(c) for c in self.calendars if "VTODO" in c["components"] and c["id"] != self.default_id]
         tasks = self.request("GET", "/api/tasks")["tasks"]
         records = [self.task(t) for t in tasks if not t["data"].get("recurringInstance")]
+        for task in records:
+            del task["history"]
         now = datetime.now(timezone.utc)
         # DAVe expands recurring events. Keep the faceplate/MCP projection bounded;
         # the full calendar and archived task search remain available in DAVe.

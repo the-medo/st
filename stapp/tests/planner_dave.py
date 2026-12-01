@@ -117,6 +117,7 @@ class SharedPlanner(unittest.TestCase):
         today = datetime.now(timezone.utc).date().isoformat()
         task = self.save(kind="task", title="Recurring shared task", due=today,
                          recurrence={"frequency": "weekly", "count": 3})
+        original_web_task = self.web_task(task["id"])
         key = str(uuid.uuid4())
         args = {"id": task["id"], "version": task["version"]}
         completed = self.call("complete", args, key)
@@ -124,6 +125,11 @@ class SharedPlanner(unittest.TestCase):
         self.assertGreater(completed["due"], today)
         self.assertEqual(self.call("complete", args, key), completed)
         before = self.shared.request("GET", "/api/tasks")["total"]
+        original_web_task["data"]["status"] = "COMPLETED"
+        with self.assertRaises(legacy.PlannerError):
+            self.shared.request("PUT", "/api/tasks/" + task["id"],
+                                {"data": original_web_task["data"], "etag": original_web_task["etag"]})
+        self.assertEqual(self.shared.request("GET", "/api/tasks")["total"], before)
         original = self.shared.request
         def lose_response(method, path, data=None, **kwargs):
             result = original(method, path, data, **kwargs)
@@ -139,6 +145,59 @@ class SharedPlanner(unittest.TestCase):
             self.call("complete", args, key)
         self.assertEqual(failure.exception.status, 409)
         self.assertEqual(self.shared.request("GET", "/api/tasks")["total"], before + 1)
+        current = self.call("get", {"id": task["id"]})
+        self.assertEqual(current["completion_count"], 2)
+        self.assertEqual([entry["due"] for entry in current["history"]], [today, completed["due"]])
+
+    def test_recurring_history_follows_the_original_task_across_clients(self):
+        due = (datetime.now(timezone.utc).date() + timedelta(days=1)).isoformat()
+        task = self.save(kind="task", title="Invoice", due=due, recurrence={"frequency": "daily", "count": 2})
+        other = self.save(kind="task", title="Invoice", due=due)
+        path = "/api/tasks/" + task["id"]
+        web = self.web_task(task["id"])
+        web["data"].update(status="COMPLETED", stHistory=[], stCompletionCount=40)
+        first = self.shared.request("PUT", path, {"data": web["data"], "etag": web["etag"]})
+        self.assertEqual(first["data"]["stCompletionCount"], 1)
+        following = self.call("get", {"id": task["id"]})
+        self.assertEqual([entry["due"] for entry in following["history"]], [due])
+        self.assertFalse(following["done"])
+        project = self.save(kind="project", title="Bills")
+        moved = self.save(id=task["id"], version=following["version"], title="Send invoice", project_id=project["id"])
+        done = self.call("complete", {"id": moved["id"], "version": moved["version"]})
+        self.assertTrue(done["done"])
+        self.assertEqual(done["completion_count"], 2)
+        self.assertEqual([entry["due"] for entry in done["history"]], [due, following["due"]])
+        self.assertEqual(done["last_completed_at"], done["history"][-1]["completed_at"])
+        for entry in done["history"]:
+            self.assertIsNotNone(datetime.fromisoformat(entry["completed_at"]).tzinfo)
+        # Web forms may send just the editable fields. Editing a completed task
+        # and reopening it must both retain the completed occurrences.
+        web = self.web_task(task["id"])
+        web["data"].pop("stHistory")
+        web["data"].pop("stCompletionCount")
+        web["data"]["description"] = "Already paid"
+        edited = self.shared.request("PUT", path, {"data": web["data"], "etag": web["etag"]})
+        reopened = self.save(id=task["id"], version=edited["etag"], done=False)
+        self.assertFalse(reopened["done"])
+        self.assertEqual(reopened["history"], done["history"])
+        self.assertEqual(self.call("get", {"id": other["id"]})["history"], [])
+        fresh = self.call("list", {"fresh": True})["records"]
+        summary = next(r for r in fresh if r["id"] == task["id"])
+        self.assertEqual(summary["completion_count"], 2)
+        self.assertNotIn("history", summary)
+        self.assertEqual(self.call("get", {"id": task["id"]})["history"], done["history"])
+
+    def test_shared_task_preserves_completions_from_the_legacy_planner(self):
+        old = self.old.call({"action": "save", "args": {"kind": "task", "title": "Call back"}, "key": str(uuid.uuid4())})
+        old = self.old.call({"action": "complete", "args": {"id": old["id"], "version": old["version"]}, "key": str(uuid.uuid4())})
+        self.call("list", {"fresh": True})
+        current = self.call("get", {"id": old["id"]})
+        self.assertEqual(current["history"], old["history"])
+        again = self.save(id=old["id"], version=current["version"], done=False)
+        done = self.call("complete", {"id": old["id"], "version": again["version"]})
+        self.assertEqual(done["completion_count"], 2)
+        self.assertEqual(done["history"][0], old["history"][0])
+        self.assertIsNone(done["history"][1]["due"])
 
     def test_projects_are_dave_collections_and_keep_faceplate_visibility(self):
         project = self.save(kind="project", title="Shared project", color="#12ab34", visible_on_screen=False)

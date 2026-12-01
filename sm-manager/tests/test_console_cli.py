@@ -22,6 +22,7 @@ class ConsoleCli(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.requests = []
         self.status = 200
+        self.responder = None
         self.response = {"snapshot": {"workspaces": [{"workspace_id":"w1","label":"ST"}], "panes": [
             {"pane_id":"w1:p1","workspace_id":"w1","agent":"codex","agent_status":"working","cwd":"/tmp/st","label":"Build"},
             {"pane_id":"w1:p2","workspace_id":"w1","agent":None,"agent_status":"idle"},
@@ -37,12 +38,13 @@ class ConsoleCli(unittest.TestCase):
             def reply(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 fixture.requests.append((self.command, self.path, json.loads(body) if body else None, dict(self.headers)))
-                self.send_response(fixture.status)
-                if fixture.status == 302:
+                status, response = fixture.responder(*fixture.requests[-1][:3]) if fixture.responder else (fixture.status, fixture.response)
+                self.send_response(status)
+                if status == 302:
                     self.send_header("Location", "http://127.0.0.1:1/never-follow")
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps(fixture.response).encode())
+                self.wfile.write(json.dumps(response).encode())
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -57,6 +59,40 @@ class ConsoleCli(unittest.TestCase):
                                 env=self.env, input=input, capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode == 0, ok, result.stderr)
         return result
+
+    def test_mobile_mode_reads_and_sets_the_shared_revision(self):
+        state = {"enabled": False, "revision": 7, "phoneRegistered": True}
+
+        def mobile(method, path, body):
+            if method == "POST":
+                if body["revision"] != state["revision"]:
+                    return 409, state
+                state.update(enabled=body["enabled"], revision=state["revision"] + 1)
+            return 200, state
+
+        self.responder = mobile
+        self.assertEqual(self.cli("mobile-mode").stdout.strip(), "Mobile mode off (phone registered)")
+        self.assertEqual(json.loads(self.cli("mobile-mode", "status", "--json").stdout), state)
+        for action, expected in [("on", 8), ("on", 8), ("off", 9), ("off", 9)]:
+            result = json.loads(self.cli("mobile-mode", "--json", action).stdout)
+            self.assertEqual(result, {"enabled": action == "on", "revision": expected, "phoneRegistered": True})
+        self.assertEqual({path for _, path, _, _ in self.requests}, {"/agents/api/medo/mobile"})
+        self.assertEqual([body for method, _, body, _ in self.requests if method == "POST"],
+                         [{"enabled": True, "revision": 7}, {"enabled": False, "revision": 8}])
+
+    def test_mobile_mode_handles_a_concurrent_change_without_replaying(self):
+        for other_enabled in (True, False):
+            with self.subTest(other_enabled=other_enabled):
+                self.requests.clear()
+                self.responder = lambda method, path, body: (
+                    (200, {"enabled": False, "revision": 4, "phoneRegistered": False}) if method == "GET"
+                    else (409, {"enabled": other_enabled, "revision": 6, "phoneRegistered": False}))
+                result = self.cli("mobile-mode", "on", ok=other_enabled)
+                if other_enabled:
+                    self.assertIn("Mobile mode on (no phone registered)", result.stdout)
+                else:
+                    self.assertIn("Another device changed mobile mode", result.stderr)
+                self.assertEqual([req[0] for req in self.requests], ["GET", "POST"])
 
     def test_default_list_filters_shells_and_can_show_all(self):
         data = json.loads(self.cli("agents","--json").stdout)

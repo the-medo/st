@@ -108,6 +108,12 @@ enum Op {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Read or set mobile mode for phone notifications (run on the host).
+    #[command(disable_help_flag = true)]
+    MobileMode {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// List monitored worktrees and resources (run on the host).
     #[command(disable_help_flag = true)]
     Worktrees {
@@ -251,6 +257,12 @@ pub fn run() -> Result<()> {
         } => json!({"op":"requests","project":project,"status":status,"limit":limit}),
         Op::Agents { args } => {
             return monitor([vec!["agents".into()], args].concat(), cli.ssh.as_deref())
+        }
+        Op::MobileMode { args } => {
+            return monitor(
+                [vec!["mobile-mode".into()], args].concat(),
+                cli.ssh.as_deref(),
+            )
         }
         Op::Worktrees { args } => {
             return monitor(
