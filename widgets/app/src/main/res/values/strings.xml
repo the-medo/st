@@ -8,4 +8,8 @@
     <string name="refresh_agents">Refresh conversations</string>
     <string name="new_conversation">New conversation</string>
     <string name="mobile_mode">Mobile mode</string>
+    <string name="open_calendar_date">Open calendar, %1$s</string>
+    <string name="refresh_calendar">Refresh calendar</string>
+    <string name="add_event">Add event</string>
+    <string name="add_task">Add task</string>
 </resources>

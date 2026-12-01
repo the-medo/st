@@ -137,7 +137,10 @@ class DavePlanner:
         data = event["data"]
         record_id = identity(event["id"] + (":" + data["recurrenceId"] if data.get("recurrenceId") else ""))
         record = self.base_record("event", record_id, data["summary"], event["etag"])
-        record.update(web_uid=data.get("uid", event["id"]), web_calendar=event.get("calendarId"),
+        calendar_id = event.get("calendarId") or data.get("calendarId")
+        calendar = next((c for c in self.calendars if c["id"] == calendar_id), {})
+        record.update(web_uid=data.get("uid", event["id"]), web_calendar=calendar_id,
+                      calendar_color=calendar.get("color"),
                       all_day=bool(data.get("allDay")),
                       body=data.get("description", ""), starts=data["start"], ends=data.get("end") if data.get("end") != data["start"] else None,
                       zone=data.get("tzid") or self.zone)

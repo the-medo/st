@@ -41,13 +41,19 @@ object Feed {
             val allDay = date.length == 10 || r.optBoolean("all_day")
             val sourceZone = runCatching { ZoneId.of(r.value("zone")) }.getOrDefault(zone)
             val start = if (allDay) widgetInstant(date.take(10), zone) else widgetInstant(date, sourceZone)
-            if (!task && start == null) continue
             val day = start?.atZone(zone)?.toLocalDate()
-            if (!task && start != null && day != null) {
+            val row = JSONObject()
+            if (!task) {
+                if (start == null || day == null) continue
                 val rawEnd = r.value("ends")
-                val end = if (allDay) widgetInstant(rawEnd.take(10), zone) ?: day.plusDays(1).atStartOfDay(zone).toInstant()
-                    else widgetInstant(rawEnd, sourceZone) ?: start
+                val end = if (allDay) {
+                    widgetInstant(rawEnd.take(10), zone) ?: day.plusDays(1).atStartOfDay(zone).toInstant()
+                } else widgetInstant(rawEnd, sourceZone) ?: start
                 if (!end.isAfter(now)) continue
+                // Floating all-day dates must stay on the same calendar day when traveling.
+                row.put("starts", if (allDay) day.toString() else start.toString())
+                row.put("ends", if (allDay) end.atZone(zone).toLocalDate().toString() else end.toString())
+                row.put("calendarColor", r.value("calendar_color"))
             }
             val label = when (day) {
                 null -> "No due date"
@@ -60,7 +66,7 @@ object Feed {
             val subtitle = (if (task && day != null && day < today) "Overdue · " else "") + label + time
             val link = linked(kind.page, "item" to r.value("web_uid"), "start" to if (task) "" else date,
                 "calendar" to r.value("web_calendar"))
-            val row = JSONObject().put("title", r.value("title")).put("detail", subtitle).put("path", link)
+            row.put("title", r.value("title")).put("detail", subtitle).put("path", link)
             if (task) row.put("id", r.getString("id")).put("version", r.getString("version"))
                 .put("priority", r.optInt("priority", 0))
             rows.add((start ?: Instant.MAX) to row)

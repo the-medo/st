@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 
 class FeedTest {
     private val now = Instant.parse("2026-03-29T11:00:00Z")
@@ -22,6 +23,34 @@ class FeedTest {
         assertEquals("Today", rows.getJSONObject(0).getString("detail"))
         assertTrue(rows.getJSONObject(0).getString("path").contains("item=shared%2Fa%20%26%20b"))
         assertEquals("/planner/calendar?item=series&start=2026-03-29T10%3A30%3A00Z&calendar=team", rows.getJSONObject(1).getString("path"))
+    }
+
+    @Test fun agendaGroupsByPhoneDayAndKeepsCalendarColorsAndOccurrenceLinks() {
+        val records = JSONArray("""[
+          {"kind":"event","title":"Conference","starts":"2026-03-28","ends":"2026-03-30","calendar_color":"#AB679EFF"},
+          {"kind":"event","title":"Review","starts":"2026-03-29T13:00:00Z","web_uid":"r"},
+          {"kind":"event","title":"Late call","starts":"2026-03-29T22:30:00Z","web_uid":"c","calendar_color":"#83CECC"},
+          {"kind":"event","title":"Day off","starts":"2026-03-30","web_uid":"o","calendar_color":"invalid"}
+        ]""")
+        val feed = Feed.planner(records, Kind.AGENDA, now, zone).getJSONArray("rows")
+        val events = AgendaRows.events(feed, now, zone, Locale.UK)
+        assertEquals(listOf("Conference", "15:00 · Review", "Day off", "00:30 · Late call"), events.map { it.caption })
+        assertEquals(listOf(null, null, "Mon 30 Mar", null), events.map { it.heading })
+        assertEquals(0xffab679e.toInt(), events[0].color)
+        assertEquals(events[1].color, events[2].color)
+        assertEquals(0xff83cecc.toInt(), events[3].color)
+        assertTrue(events[3].path.contains("item=c&start=2026-03-29T22%3A30%3A00Z"))
+        val tomorrow = AgendaRows.events(feed, Instant.parse("2026-03-29T22:10:00Z"), zone, Locale.UK)
+        assertEquals(listOf("Day off", "00:30 · Late call"), tomorrow.map { it.caption })
+        assertTrue(tomorrow.all { it.heading == null })
+    }
+
+    @Test fun upgradingOfflineStillShowsCachedEventDetails() {
+        val rows = JSONArray("""[{"title":"Dentist","detail":"Tomorrow · 09:00","path":"/planner/calendar?item=d"}]""")
+        val event = AgendaRows.events(rows, now, zone, Locale.UK).single()
+        assertTrue(event.caption.contains("Dentist"))
+        assertTrue(event.caption.contains("09:00"))
+        assertEquals("/planner/calendar?item=d", event.path)
     }
 
     @Test fun taskTapCarriesTheVersionSeenOnTheHomeScreen() {

@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import java.util.UUID
 
 abstract class WidgetProvider(private val kind: Kind) : AppWidgetProvider() {
@@ -52,6 +53,7 @@ object Widgets {
         val views = RemoteViews(c.packageName, when (kind) {
             Kind.MOBILE -> R.layout.mobile_mode
             Kind.MIC -> R.layout.mic
+            Kind.AGENDA -> R.layout.agenda
             Kind.AGENTS -> R.layout.agents
             else -> R.layout.widget
         })
@@ -92,16 +94,21 @@ object Widgets {
             manager.updateAppWidget(id, views)
             return
         }
+        val items = data?.optJSONArray("rows")
+        val now = Instant.now()
+        val zone = ZoneId.systemDefault()
+        val locale = Locale.getDefault()
+        val agenda = if (kind == Kind.AGENDA) AgendaRows.events(items, now, zone, locale) else emptyList()
         if (kind == Kind.AGENTS) {
             views.setOnClickPendingIntent(R.id.agents_home, tap("page"))
         } else {
-            views.setTextViewText(R.id.title, kind.title)
+            val title = if (kind == Kind.AGENDA) now.atZone(zone).format(DateTimeFormatter.ofPattern("EEE d", locale)) else kind.title
+            views.setTextViewText(R.id.title, title)
             views.setOnClickPendingIntent(R.id.title, tap("page"))
-            views.setContentDescription(R.id.add, if (kind == Kind.AGENDA) "Add event" else "Add task")
+            if (kind == Kind.AGENDA) views.setContentDescription(R.id.title, c.getString(R.string.open_calendar_date, title))
         }
         views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
         views.setOnClickPendingIntent(R.id.add, tap("add"))
-        val items = data?.optJSONArray("rows")
         val problem = prefs.getString("error-$kind", null)
         val message = when {
             connected == null -> "Tap to connect to S.T."
@@ -113,7 +120,8 @@ object Widgets {
             }
             data == null -> "Updating…"
             kind == Kind.AGENTS -> if (items == null || items.length() == 0) "No conversations" else ""
-            items == null || items.length() == 0 -> if (kind == Kind.AGENDA) "No upcoming events" else "No upcoming tasks"
+            kind == Kind.AGENDA -> if (agenda.isEmpty()) "No upcoming events" else ""
+            items == null || items.length() == 0 -> "No upcoming tasks"
             else -> ""
         }
         views.setTextViewText(R.id.status, message)
@@ -121,14 +129,19 @@ object Widgets {
         views.setOnClickPendingIntent(R.id.status, tap("refresh"))
         val collection = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
         val icons = if (kind == Kind.AGENTS) AgentRows.bitmaps(data?.optJSONObject("icons")) else emptyMap()
-        for (i in 0 until (items?.length() ?: 0)) {
-            val item = items!!.getJSONObject(i)
-            val row = if (kind == Kind.AGENTS) AgentRows.render(c, item, icons) else {
-                RemoteViews(c.packageName, R.layout.row).apply {
-                    setTextViewText(R.id.item_title, item.value("title"))
-                    setTextViewText(R.id.detail, item.value("detail"))
-                    setViewVisibility(R.id.check, if (kind == Kind.TASKS) View.VISIBLE else View.GONE)
-                    if (kind == Kind.TASKS) {
+        fun addRow(index: Int, row: RemoteViews, path: String) {
+            row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", path))
+            collection.addItem(index.toLong(), row)
+        }
+        if (kind == Kind.AGENDA) {
+            agenda.forEachIndexed { index, event -> addRow(index, AgendaRows.render(c, event), event.path) }
+        } else if (items != null) {
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val row = if (kind == Kind.AGENTS) AgentRows.render(c, item, icons) else {
+                    RemoteViews(c.packageName, R.layout.row).apply {
+                        setTextViewText(R.id.item_title, item.value("title"))
+                        setTextViewText(R.id.detail, item.value("detail"))
                         val priority = TaskPriority.fromPlanner(item.optInt("priority"))
                         setTextColor(R.id.check, priority.color)
                         setContentDescription(R.id.check, "Complete ${item.value("title")}, ${priority.caption} priority")
@@ -136,9 +149,8 @@ object Widgets {
                             .putExtra("version", item.getString("version")))
                     }
                 }
+                addRow(i, row, item.getString("path"))
             }
-            row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", item.getString("path")))
-            collection.addItem(i.toLong(), row)
         }
         views.setPendingIntentTemplate(R.id.list, tap("item", true))
         views.setRemoteAdapter(R.id.list, collection.build())

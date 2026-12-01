@@ -381,7 +381,8 @@ test("widget reads and completions use the private identity and a fixed upstream
   const calls: {path: string; auth: string | null; body: string}[] = [];
   const backend = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(request) {
     calls.push({path: new URL(request.url).pathname, auth: request.headers.get("authorization"), body: await request.text()});
-    return Response.json({records: [{kind: "task", id: "one", title: "Test", version: "v1", priority: 5, body: "private details"}]});
+    return Response.json({records: [{kind: "task", id: "one", title: "Test", version: "v1", priority: 5, body: "private details"},
+      {kind: "event", title: "Lunch", web_calendar: "work", calendar_color: "#8844aaFF", body: "private notes"}]});
   }});
   const base = `http://127.0.0.1:${backend.port}`;
   const gateway = createGateway({port: 0, publicOrigin: "https://console.example", monitorOrigin: base, ovisOrigin: base,
@@ -396,7 +397,8 @@ test("widget reads and completions use the private identity and a fixed upstream
     expect((await call("complete", {"sec-fetch-site":"cross-site"}, {})).status).toBe(403);
     expect(calls).toHaveLength(0);
     expect(await (await call("connection")).json()).toEqual({api:"https://identity.example", web:"https://console.example"});
-    expect(await (await call("planner")).json()).toEqual({projects:[], records:[{kind:"task", id:"one", title:"Test", version:"v1", priority:5}]});
+    expect(await (await call("planner")).json()).toEqual({projects:[], records:[{kind:"task", id:"one", title:"Test", version:"v1", priority:5},
+      {kind:"event", title:"Lunch", web_calendar:"work", calendar_color:"#8844aaFF"}]});
     const key = "0e94149e-3c11-4cf9-aceb-34ad93157031";
     expect((await call("complete", {}, {id:"one", version:"v1", key, action:"delete"})).status).toBe(200);
     expect(JSON.parse(calls[1]!.body)).toEqual({action:"complete",args:{id:"one",version:"v1"},idempotency_key:key});

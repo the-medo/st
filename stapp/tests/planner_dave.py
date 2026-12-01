@@ -224,6 +224,9 @@ class SharedPlanner(unittest.TestCase):
         self.shared.request("PUT", "/api/events/" + raw["id"], {"data": raw["data"], "etag": raw["etag"]})
         event = next(r for r in self.call("list", {"fresh": True})["records"] if r["id"] == event["id"])
         self.assertEqual(event["title"], "Web event edit")
+        self.shared.request("PATCH", "/api/calendars/" + event["web_calendar"], {"displayName": "Team", "color": "#775599"})
+        updated = next(r for r in self.call("list", {"fresh": True})["records"] if r["id"] == event["id"])
+        self.assertEqual(updated["calendar_color"][:7].lower(), "#775599")
         self.save(id=event["id"], version=event["version"], title="Faceplate event rename")
         self.call("list", {"fresh": True})
         raw = self.shared.sources[event["id"]][1]

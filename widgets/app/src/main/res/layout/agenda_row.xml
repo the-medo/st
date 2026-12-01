@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+    android:paddingTop="3dp" android:paddingBottom="2dp">
+    <TextView android:id="@+id/day_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="7dp" android:paddingTop="4dp" android:paddingBottom="5dp"
+        android:textColor="#F4E4DF" android:textSize="16sp" />
+    <FrameLayout android:id="@+id/open" android:layout_width="match_parent" android:layout_height="wrap_content">
+        <ImageView android:id="@+id/event_fill" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="fitXY" android:src="@drawable/event_pill" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/item_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="26dp" android:gravity="center_vertical" android:paddingHorizontal="9dp" android:paddingVertical="3dp"
+            android:textColor="#FFFFFF" android:textSize="14sp" android:maxLines="2" android:ellipsize="end" />
+    </FrameLayout>
+</LinearLayout>

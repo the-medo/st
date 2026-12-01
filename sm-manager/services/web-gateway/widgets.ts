@@ -76,8 +76,8 @@ export async function widgetRequest(request: Request, config: GatewayConfig) {
     const { records, projects } = await result.json() as {records?: unknown; projects?: unknown};
     if (!Array.isArray(records)) throw new Error("Missing planner records");
     return json({projects: Array.isArray(projects) ? projects.map(({id, title}) => ({id, title})) : [], records: records.filter(r => !r.done && (r.kind === "task" || r.kind === "event"))
-      .map(({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, all_day, priority}) =>
-        ({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, all_day, priority}))});
+      .map(({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, calendar_color, all_day, priority}) =>
+        ({id, kind, title, version, due, starts, ends, zone, web_uid, web_calendar, calendar_color, all_day, priority}))});
   } catch {
     return json({error: "Planner temporarily unavailable"}, 503);
   }
