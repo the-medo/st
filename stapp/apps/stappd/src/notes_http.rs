@@ -141,7 +141,9 @@ async fn post_empty_trash(State(a): State<App>, h: HeaderMap) -> Result<Json<Val
     auth(&a, &h)?;
     let mut store = a.store.lock().unwrap();
     let assets_dir = store.assets_dir.clone();
-    Ok(Json(empty_trash(&mut store.db, &assets_dir).map_err(map_err)?))
+    Ok(Json(
+        empty_trash(&mut store.db, &assets_dir).map_err(map_err)?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,10 +178,7 @@ async fn patch_notebook(
 ) -> Result<Json<Value>, HttpError> {
     auth(&a, &h)?;
     let mut store = a.store.lock().unwrap();
-    let stack_ref = input
-        .stack
-        .as_ref()
-        .map(|opt| opt.as_deref());
+    let stack_ref = input.stack.as_ref().map(|opt| opt.as_deref());
     let updated =
         update_notebook(&mut store.db, id, input.name.as_deref(), stack_ref).map_err(map_err)?;
     Ok(Json(updated))
@@ -370,10 +369,7 @@ async fn import_enex(
             }
             continue;
         }
-        let orig_name = field
-            .file_name()
-            .unwrap_or("import.enex")
-            .to_string();
+        let orig_name = field.file_name().unwrap_or("import.enex").to_string();
         let tmp_path = temp_dir.join(format!("{}.enex", Uuid::new_v4()));
         let mut out = fs::File::create(&tmp_path)
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;

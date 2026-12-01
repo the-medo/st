@@ -2,8 +2,8 @@
 //! blob store, converts ENML to sanitized HTML, preserves tags & timestamps,
 //! and indexes everything into SQLite FTS5.
 use crate::notes_store::{
-    ensure_notebook, escape_html, html_to_text, now_unix, sanitize_html, set_note_tags,
-    store_blob, sync_note_fts, NotesError, NotesResult,
+    ensure_notebook, escape_html, html_to_text, now_unix, sanitize_html, set_note_tags, store_blob,
+    sync_note_fts, NotesError, NotesResult,
 };
 use anyhow::{Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -92,10 +92,7 @@ fn ext_for_mime(mime: &str) -> &'static str {
 }
 
 fn decode_base64_relaxed(raw: &str) -> Result<Vec<u8>> {
-    let cleaned: Vec<u8> = raw
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let cleaned: Vec<u8> = raw.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     STANDARD
         .decode(&cleaned)
         .context("Decode base64 resource data")
@@ -112,10 +109,7 @@ fn attr_val(e: &BytesStart<'_>, name: &[u8]) -> Option<String> {
     None
 }
 
-fn render_en_media(
-    e: &BytesStart<'_>,
-    by_md5: &HashMap<String, &ParsedResource>,
-) -> String {
+fn render_en_media(e: &BytesStart<'_>, by_md5: &HashMap<String, &ParsedResource>) -> String {
     let hash = attr_val(e, b"hash")
         .map(|h| h.trim().to_ascii_lowercase())
         .unwrap_or_default();
@@ -174,10 +168,8 @@ fn write_open_tag(out: &mut String, name: &str, e: &BytesStart<'_>, self_closing
 }
 
 fn enml_to_html(enml: &str, resources: &[ParsedResource]) -> String {
-    let by_md5: HashMap<String, &ParsedResource> = resources
-        .iter()
-        .map(|r| (r.md5_hex.clone(), r))
-        .collect();
+    let by_md5: HashMap<String, &ParsedResource> =
+        resources.iter().map(|r| (r.md5_hex.clone(), r)).collect();
 
     let mut reader = Reader::from_str(enml);
     reader.config_mut().check_end_names = false;
@@ -436,7 +428,11 @@ pub fn import_enex_file(
         .unwrap_or_else(|| {
             path.file_name()
                 .and_then(|n| n.to_str())
-                .map(|n| n.strip_suffix(".enex").or_else(|| n.strip_suffix(".ENEX")).unwrap_or(n))
+                .map(|n| {
+                    n.strip_suffix(".enex")
+                        .or_else(|| n.strip_suffix(".ENEX"))
+                        .unwrap_or(n)
+                })
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or("Imported")
@@ -661,7 +657,9 @@ mod tests {
             CreateNoteInput {
                 title: Some("Boiler maintenance".into()),
                 notebook: Some("Household".into()),
-                content_html: Some("<p>Check pressure gauge at <b>1.5 bar</b></p><script>alert(1)</script>".into()),
+                content_html: Some(
+                    "<p>Check pressure gauge at <b>1.5 bar</b></p><script>alert(1)</script>".into(),
+                ),
                 tags: Some(vec!["home".into(), "plumbing".into()]),
                 ..Default::default()
             },
@@ -669,8 +667,14 @@ mod tests {
         .unwrap();
         let id = created["id"].as_i64().unwrap();
         assert_eq!(created["version"].as_i64(), Some(1));
-        assert!(!created["content_html"].as_str().unwrap().contains("<script>"));
-        assert!(created["content_text"].as_str().unwrap().contains("1.5 bar"));
+        assert!(!created["content_html"]
+            .as_str()
+            .unwrap()
+            .contains("<script>"));
+        assert!(created["content_text"]
+            .as_str()
+            .unwrap()
+            .contains("1.5 bar"));
 
         // FTS5 search
         let found = list_notes(

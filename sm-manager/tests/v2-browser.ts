@@ -12,11 +12,11 @@ import { verifyNavigation } from "./navigation-browser";
 import { verifyShortcuts } from "./shortcuts-browser";
 const root = resolve("sm_manager/web");
 const planner = `<!doctype html><html><head><link rel="stylesheet" href="/st-theme.css"><link rel="stylesheet" href="/st-planner.css"><script src="/st-planner.js"></script></head><body><h1>Fixture planner</h1><nav aria-label="Planner navigation"></nav><input aria-label="Task title"><main></main><button id="home">ST home</button><script>
-const names={contacts:'New',tasks:'New task',notes:'New note',journals:'New journal'};
+const names={contacts:'New',tasks:'New task',journals:'New journal'};
 function form(name){const dialog=document.createElement('div');dialog.role='dialog';dialog.setAttribute('aria-label',name);dialog.innerHTML='<input aria-label="New title"><button>Cancel</button>';dialog.querySelector('button').onclick=()=>dialog.remove();document.body.append(dialog);dialog.querySelector('input').focus();}
 function draw(path){
  const current=path.split('?')[0].split('/').pop();
- document.querySelector('nav').innerHTML=['contacts','calendar','tasks','notes','journals'].map(p=>'<a href="/planner/'+p+'" '+(p===current?'aria-current="page"':'')+'>'+p+'</a>').join(' ');
+ document.querySelector('nav').innerHTML=['contacts','calendar','tasks','journals'].map(p=>'<a href="/planner/'+p+'" '+(p===current?'aria-current="page"':'')+'>'+p+'</a>').join(' ');
  document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();draw(a.getAttribute('href'));parent.postMessage({type:'st:route',path:a.getAttribute('href')},location.origin);});
  document.querySelector('main').innerHTML=current==='calendar'?'<div class="fc"><div class="fc-toolbar"></div><div class="fc-day-today"><div class="fc-daygrid-day-frame">Today</div></div></div>':'<button>'+names[current]+'</button>';
  const bind=()=>{const add=document.querySelector('main button');if(add)add.onclick=()=>form(names[current]);};
@@ -33,7 +33,7 @@ const server = Bun.serve({
   port: 0,
   async fetch(req) {
     const url = new URL(req.url);
-    if (url.pathname.startsWith("/api/"))
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/notes/api"))
       return Response.json(fixtureApi(url, req.method));
     if (url.searchParams.has("st-embedded"))
       return new Response(planner, {

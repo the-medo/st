@@ -21,6 +21,7 @@ jobs:
           name: stapp-room-linux-x64
           path: stapp/target/distribution/stapp-room-linux-x64.tar.gz
       - run: cargo test --locked -p st-audio -p st-core
+      - run: python3 tests/integration.py
       - run: python3 tests/assistant.py && python3 tests/assistant_management.py
       - run: python3 tests/photos.py
       - run: python3 tests/cli.py && python3 tests/immich_access.py

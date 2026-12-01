@@ -87,8 +87,8 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
     let path = req.uri().path().to_string();
     let origin = h.get("origin").and_then(|x| x.to_str().ok());
     let host = h.get("host").and_then(|x| x.to_str().ok()).unwrap_or("");
-    let loopback_host = host.split(':').next() == Some("127.0.0.1")
-        || host.split(':').next() == Some("localhost");
+    let loopback_host =
+        host.split(':').next() == Some("127.0.0.1") || host.split(':').next() == Some("localhost");
     let trusted_notes_proxy = path.starts_with("/api/notes") && loopback_host && is_gateway(&a, h);
     if !trusted_notes_proxy
         && (!(host == a.origin.trim_start_matches("https://") || loopback_host)

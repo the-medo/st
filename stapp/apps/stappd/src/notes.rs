@@ -44,11 +44,7 @@ fn str_vec(v: Option<&Value>) -> Result<Option<Vec<String>>> {
     let arr = val.as_array().context("Expected array of tag strings")?;
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
-        out.push(
-            item.as_str()
-                .context("Expected string tag")?
-                .to_string(),
-        );
+        out.push(item.as_str().context("Expected string tag")?.to_string());
     }
     Ok(Some(out))
 }
@@ -100,12 +96,18 @@ impl Store {
         }
 
         if name == "empty_trash" {
-            ensure!(device == "owner", "Emptying trash requires local owner access");
+            ensure!(
+                device == "owner",
+                "Emptying trash requires local owner access"
+            );
             return empty_trash(&mut self.db, &self.assets_dir).map_err(|e| anyhow!("{e}"));
         }
 
         if name == "add_attachment" {
-            ensure!(device == "owner", "Adding attachments via path requires local owner access");
+            ensure!(
+                device == "owner",
+                "Adding attachments via path requires local owner access"
+            );
             let note_id = args
                 .get("note_id")
                 .and_then(Value::as_i64)
@@ -140,7 +142,10 @@ impl Store {
         }
 
         if name == "delete_attachment" {
-            ensure!(device == "owner", "Deleting attachments requires local owner access");
+            ensure!(
+                device == "owner",
+                "Deleting attachments requires local owner access"
+            );
             let att_id = args
                 .get("id")
                 .and_then(Value::as_str)
@@ -156,8 +161,9 @@ impl Store {
                 .and_then(Value::as_str)
                 .context("Expected path to .enex file or directory")?;
             let notebook = args.get("notebook").and_then(Value::as_str);
-            let summary = import_enex_path(&mut self.db, &self.assets_dir, Path::new(path), notebook)
-                .map_err(|e| anyhow!("{e}"))?;
+            let summary =
+                import_enex_path(&mut self.db, &self.assets_dir, Path::new(path), notebook)
+                    .map_err(|e| anyhow!("{e}"))?;
             return Ok(serde_json::to_value(summary)?);
         }
 
@@ -168,10 +174,7 @@ impl Store {
                     .get("notebook")
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                tag: args
-                    .get("tag")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                tag: args.get("tag").and_then(Value::as_str).map(str::to_string),
                 tag_id: args.get("tag_id").and_then(Value::as_i64),
                 q: args
                     .get("q")
@@ -181,16 +184,12 @@ impl Store {
                     .map(str::to_string),
                 pinned: args.get("pinned").and_then(Value::as_bool),
                 trashed: args.get("trashed").and_then(Value::as_bool),
-                sort: args
-                    .get("sort")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                sort: args.get("sort").and_then(Value::as_str).map(str::to_string),
                 limit: args.get("limit").and_then(Value::as_i64),
                 offset: args.get("offset").and_then(Value::as_i64),
             };
             let res = list_notes(&self.db, &params).map_err(|e| anyhow!("{e}"))?;
-            if name == "list_notes" && args.get("envelope").and_then(Value::as_bool) != Some(true)
-            {
+            if name == "list_notes" && args.get("envelope").and_then(Value::as_bool) != Some(true) {
                 return Ok(res["notes"].clone());
             }
             return Ok(res);
@@ -266,7 +265,11 @@ impl Store {
                     version: args.get("version").and_then(Value::as_i64),
                     title: args
                         .get("title")
-                        .map(|v| v.as_str().context("Expected note title").map(str::to_string))
+                        .map(|v| {
+                            v.as_str()
+                                .context("Expected note title")
+                                .map(str::to_string)
+                        })
                         .transpose()?,
                     notebook_id: args.get("notebook_id").and_then(Value::as_i64),
                     notebook: args

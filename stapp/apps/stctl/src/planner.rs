@@ -343,9 +343,7 @@ pub enum AttachmentOp {
         mime: Option<String>,
     },
     /// Remove an attachment by ID (and delete its blob if unreferenced).
-    Delete {
-        id: String,
-    },
+    Delete { id: String },
 }
 
 #[derive(Subcommand)]

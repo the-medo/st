@@ -74,7 +74,11 @@ impl Store {
             [data.join("assistant").to_string_lossy().as_ref()],
         )?;
         let assets_dir = crate::notes_store::default_assets_dir(data);
-        Ok(Self { db, root, assets_dir })
+        Ok(Self {
+            db,
+            root,
+            assets_dir,
+        })
     }
     pub fn call(&mut self, device: &str, v: &Value) -> Result<Value> {
         let op = field(v, "op")?;

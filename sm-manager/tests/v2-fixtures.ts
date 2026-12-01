@@ -147,6 +147,14 @@ export function fixtureApi(url: URL, method: string) {
   const p = url.pathname;
   const now = Date.now() / 1000;
   if (p === "/api/ui-config") return ui;
+  if (p === "/notes/api/sidebar")
+    return {
+      notebooks: [],
+      tags: [],
+      counts: { all: 0, pinned: 0, trashed: 0 },
+    };
+  if (p === "/notes/api")
+    return { notes: [], total: 0, limit: 100, offset: 0 };
   if (p === "/api/artifacts")
     return { artifacts: [], token: "synthetic-artifacts-token" };
   if (p === "/api/github") return githubFixture;

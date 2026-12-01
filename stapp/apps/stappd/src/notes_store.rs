@@ -691,9 +691,7 @@ pub fn list_notes(db: &Connection, p: &ListParams) -> NotesResult<Value> {
     } else {
         if !raw_q.is_empty() {
             let pattern = format!("%{}%", raw_q.to_lowercase());
-            conditions.push(
-                "(LOWER(n.title) LIKE ? OR LOWER(n.content_text) LIKE ?)".to_string(),
-            );
+            conditions.push("(LOWER(n.title) LIKE ? OR LOWER(n.content_text) LIKE ?)".to_string());
             binds.push(pattern.clone().into());
             binds.push(pattern.into());
         }
@@ -708,11 +706,9 @@ pub fn list_notes(db: &Connection, p: &ListParams) -> NotesResult<Value> {
     let count_sql = format!(
         "SELECT COUNT(*) FROM notes n JOIN notebooks nb ON nb.id = n.notebook_id {join_fts} WHERE {where_clause}"
     );
-    let total: i64 = db.query_row(
-        &count_sql,
-        rusqlite::params_from_iter(binds.iter()),
-        |r| r.get(0),
-    )?;
+    let total: i64 = db.query_row(&count_sql, rusqlite::params_from_iter(binds.iter()), |r| {
+        r.get(0)
+    })?;
 
     let mut query_binds = binds.clone();
     query_binds.push(limit.into());
@@ -1146,8 +1142,7 @@ pub fn delete_note(
 
     let mut orphan_candidates = Vec::new();
     if permanent {
-        let mut stmt =
-            tx.prepare("SELECT sha256 FROM note_attachments WHERE note_id = ?")?;
+        let mut stmt = tx.prepare("SELECT sha256 FROM note_attachments WHERE note_id = ?")?;
         orphan_candidates = stmt
             .query_map([id], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1195,11 +1190,7 @@ pub fn empty_trash(db: &mut Connection, assets_dir: &Path) -> NotesResult<Value>
     Ok(json!({ "deleted": deleted }))
 }
 
-pub fn create_notebook(
-    db: &mut Connection,
-    name: &str,
-    stack: Option<&str>,
-) -> NotesResult<Value> {
+pub fn create_notebook(db: &mut Connection, name: &str, stack: Option<&str>) -> NotesResult<Value> {
     let name = name.trim();
     if name.is_empty() || name.len() > 255 {
         return Err(NotesError::BadRequest("Invalid notebook name".into()));
@@ -1276,11 +1267,7 @@ pub fn update_notebook(
     }))
 }
 
-pub fn delete_notebook(
-    db: &mut Connection,
-    id: i64,
-    move_to: Option<i64>,
-) -> NotesResult<Value> {
+pub fn delete_notebook(db: &mut Connection, id: i64, move_to: Option<i64>) -> NotesResult<Value> {
     let tx = db.transaction()?;
     let exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM notebooks WHERE id = ?)",
@@ -1290,10 +1277,11 @@ pub fn delete_notebook(
     if !exists {
         return Err(NotesError::NotFound(format!("Unknown notebook {id}")));
     }
-    let count: i64 =
-        tx.query_row("SELECT COUNT(*) FROM notes WHERE notebook_id = ?", [id], |r| {
-            r.get(0)
-        })?;
+    let count: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM notes WHERE notebook_id = ?",
+        [id],
+        |r| r.get(0),
+    )?;
     if count > 0 {
         let Some(target) = move_to else {
             return Err(NotesError::Conflict(

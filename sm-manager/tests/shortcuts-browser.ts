@@ -77,6 +77,7 @@ export async function verifyShortcuts(page: Page, base: string) {
     d: "/dbs",
     f: "/faceplate",
     q: "/air-quality",
+    e: "/notes",
     t: "/planner/tasks",
     c: "/planner/calendar",
     h: "/",
@@ -84,6 +85,15 @@ export async function verifyShortcuts(page: Page, base: string) {
     await armShortcuts(page);
     await page.keyboard.press(key);
     await page.waitForURL(base + path);
+    if (path === "/notes") {
+      await page.getByRole("complementary", { name: "Notes navigation" }).waitFor();
+      await page.getByText("No notes here yet.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "New Note", exact: true }).waitFor();
+      assert.equal(
+        await page.locator('iframe[title="ST Planner"]:visible').count(),
+        0,
+      );
+    }
   }
 
   // Page navigation stays armed, omits the current page and exposes its own Q.
@@ -100,7 +110,6 @@ export async function verifyShortcuts(page: Page, base: string) {
     );
   for (const [key, path, label] of [
     ["o", "contacts", "New"],
-    ["n", "notes", "New note"],
     ["j", "journals", "New journal"],
     ["t", "tasks", "New task"],
   ]) {
@@ -283,7 +292,7 @@ export async function verifyShortcuts(page: Page, base: string) {
         [...document.querySelectorAll<HTMLElement>(".st-shortcut-key")].filter(
           (el) => el.getClientRects().length > 0,
         ).length === expected,
-      width === 900 ? 13 : 3,
+      width === 900 ? 15 : 4,
     );
     assert(
       await page
