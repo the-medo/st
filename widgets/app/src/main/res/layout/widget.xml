@@ -8,6 +8,6 @@
         <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginHorizontal="10dp" android:textSize="12sp" android:textColor="#DEBDAF" android:maxLines="2" />
         <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginHorizontal="10dp" android:divider="#443C3A" android:dividerHeight="1dp" />
+            android:divider="#403D3D" android:dividerHeight="1dp" />
     </LinearLayout>
 </FrameLayout>

@@ -42,9 +42,13 @@ object Feed {
             val sourceZone = runCatching { ZoneId.of(r.value("zone")) }.getOrDefault(zone)
             val start = if (allDay) widgetInstant(date.take(10), zone) else widgetInstant(date, sourceZone)
             val day = start?.atZone(zone)?.toLocalDate()
+            if (start == null || day == null) continue
             val row = JSONObject()
-            if (!task) {
-                if (start == null || day == null) continue
+            if (task) {
+                row.put("due", if (allDay) day.toString() else start.toString())
+                    .put("id", r.getString("id")).put("version", r.getString("version"))
+                    .put("priority", r.optInt("priority")).put("recurring", r.optBoolean("recurring"))
+            } else {
                 val rawEnd = r.value("ends")
                 val end = if (allDay) {
                     widgetInstant(rawEnd.take(10), zone) ?: day.plusDays(1).atStartOfDay(zone).toInstant()
@@ -54,24 +58,22 @@ object Feed {
                 row.put("starts", if (allDay) day.toString() else start.toString())
                 row.put("ends", if (allDay) end.atZone(zone).toLocalDate().toString() else end.toString())
                 row.put("calendarColor", r.value("calendar_color"))
+                val label = when (day) {
+                    today -> "Today"
+                    today.plusDays(1) -> "Tomorrow"
+                    else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
+                }
+                val time = if (allDay) "" else " · " + start.atZone(zone)
+                    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+                row.put("detail", label + time)
             }
-            val label = when (day) {
-                null -> "No due date"
-                today -> "Today"
-                today.plusDays(1) -> "Tomorrow"
-                else -> day.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault()))
-            }
-            val time = if (allDay || start == null) "" else " · " + start.atZone(zone)
-                .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-            val subtitle = (if (task && day != null && day < today) "Overdue · " else "") + label + time
             val link = linked(kind.page, "item" to r.value("web_uid"), "start" to if (task) "" else date,
                 "calendar" to r.value("web_calendar"))
-            row.put("title", r.value("title")).put("detail", subtitle).put("path", link)
-            if (task) row.put("id", r.getString("id")).put("version", r.getString("version"))
-                .put("priority", r.optInt("priority", 0))
-            rows.add((start ?: Instant.MAX) to row)
+            row.put("title", r.value("title")).put("path", link)
+            rows.add(start to row)
         }
-        val ordered = rows.sortedBy { it.first }.take(50).map { it.second }
+        // Task sections sort in the phone's current time zone when the widget is drawn.
+        val ordered = (if (kind == Kind.TASKS) rows else rows.sortedBy { it.first }.take(50)).map { it.second }
         return JSONObject().put("rows", JSONArray(ordered))
     }
 

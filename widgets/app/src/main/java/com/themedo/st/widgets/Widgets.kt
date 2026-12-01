@@ -132,12 +132,22 @@ object Widgets {
             data == null -> "Updating…"
             kind == Kind.AGENTS -> if (items == null || items.length() == 0) "No conversations" else ""
             kind == Kind.AGENDA -> if (agenda.isEmpty()) "No upcoming events" else ""
-            items == null || items.length() == 0 -> "No upcoming tasks"
             else -> ""
         }
         views.setTextViewText(R.id.status, message)
         views.setViewVisibility(R.id.status, if (message.isBlank()) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.status, tap("refresh"))
+        views.setPendingIntentTemplate(R.id.list, tap("item", true))
+        if (kind == Kind.TASKS) {
+            val adapter = Intent(c, TaskListService::class.java).apply {
+                this.data = Uri.parse("st-widget-tasks://list/$id")
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            }
+            views.setRemoteAdapter(R.id.list, adapter)
+            manager.updateAppWidget(id, views)
+            manager.notifyAppWidgetViewDataChanged(id, R.id.list)
+            return
+        }
         val collection = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
         val icons = if (kind == Kind.AGENTS) AgentRows.bitmaps(data?.optJSONObject("icons")) else emptyMap()
         fun addRow(index: Int, row: RemoteViews, path: String) {
@@ -149,21 +159,10 @@ object Widgets {
         } else if (items != null) {
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
-                val row = if (kind == Kind.AGENTS) AgentRows.render(c, item, icons) else {
-                    RemoteViews(c.packageName, R.layout.row).apply {
-                        setTextViewText(R.id.item_title, item.value("title"))
-                        setTextViewText(R.id.detail, item.value("detail"))
-                        val priority = TaskPriority.fromPlanner(item.optInt("priority"))
-                        setTextColor(R.id.check, priority.color)
-                        setContentDescription(R.id.check, "Complete ${item.value("title")}, ${priority.caption} priority")
-                        setOnClickFillInIntent(R.id.check, Intent().putExtra("task", item.getString("id"))
-                            .putExtra("version", item.getString("version")))
-                    }
-                }
+                val row = AgentRows.render(c, item, icons)
                 addRow(i, row, item.getString("path"))
             }
         }
-        views.setPendingIntentTemplate(R.id.list, tap("item", true))
         views.setRemoteAdapter(R.id.list, collection.build())
         manager.updateAppWidget(id, views)
     }

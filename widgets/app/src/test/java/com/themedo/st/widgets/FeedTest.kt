@@ -60,13 +60,73 @@ class FeedTest {
           {"kind":"task","id":"c","version":"etag-2","priority":4,"web_uid":"task/1","due":"2026-03-27"}
         ]""")
         val rows = Feed.planner(records, Kind.TASKS, now, zone).getJSONArray("rows")
-        assertEquals(2, rows.length())
-        assertEquals(TaskPriority.P2, TaskPriority.fromPlanner(rows.getJSONObject(0).getInt("priority")))
-        assertEquals(TaskPriority.P4, TaskPriority.fromPlanner(rows.getJSONObject(1).getInt("priority")))
-        assertEquals("etag-2", rows.getJSONObject(0).getString("version"))
-        assertTrue(rows.getJSONObject(0).getString("detail").startsWith("Overdue"))
-        assertEquals("/planner/tasks?item=task%2F1", rows.getJSONObject(0).getString("path"))
-        assertEquals("No due date", rows.getJSONObject(1).getString("detail"))
+        assertEquals(1, rows.length())
+        val task = rows.getJSONObject(0)
+        assertEquals(TaskPriority.P2, TaskPriority.fromPlanner(task.getInt("priority")))
+        assertEquals("etag-2", task.getString("version"))
+        assertEquals("2026-03-27", task.getString("due"))
+        assertEquals("/planner/tasks?item=task%2F1", task.getString("path"))
+    }
+
+    @Test fun tasksKeepSevenHeadingsAndPreciselyTwoLaterWeeks() {
+        val records = JSONArray()
+        for (offset in listOf(21L, 20L, 7L, 6L, 1L, 0L, -1L, -60L)) {
+            val due = now.atZone(zone).toLocalDate().plusDays(offset).toString()
+            records.put(JSONObject().put("kind", "task").put("id", due).put("version", "v")
+                .put("due", due).put("title", offset.toString()).put("recurring", offset == -1L))
+        }
+        val cache = Feed.planner(records, Kind.TASKS, now, zone).getJSONArray("rows")
+        val rows = TaskRows.upcoming(cache, now, zone, Locale.UK)
+        assertEquals(listOf("Overdue", "-60", "-1", "Sunday, 29 Mar • Today", "0", "Monday, 30 Mar • Tomorrow", "1",
+            "Tuesday, 31 Mar", "Wednesday, 1 Apr", "Thursday, 2 Apr", "Friday, 3 Apr", "Saturday, 4 Apr", "6",
+            "Other", "7", "20"), rows.map {
+                when (it) {
+                    is TaskRow.Heading -> it.title
+                    is TaskRow.Item -> it.task.getString("title")
+                }
+            })
+        val yesterday = rows[2] as TaskRow.Item
+        assertTrue(yesterday.overdue && yesterday.task.getBoolean("recurring"))
+        assertEquals("Yesterday", yesterday.detail)
+        assertFalse((rows[7] as TaskRow.Heading).populated)
+        assertEquals("18 Apr", (rows.last() as TaskRow.Item).detail)
+        assertEquals(7, TaskRows.upcoming(JSONArray(), now, zone, Locale.UK).filterIsInstance<TaskRow.Heading>().size)
+        assertTrue(TaskRows.upcoming(null, now, zone, Locale.UK).isEmpty())
+    }
+
+    @Test fun tasksRegroupTheCacheAcrossMidnightAndTimeZones() {
+        val records = JSONArray("""[
+            {"kind":"task","id":"timed","version":"v","due":"2026-03-29T23:15:00","zone":"Europe/London"},
+            {"kind":"task","id":"date","version":"v","due":"2026-03-29","zone":"Pacific/Honolulu"}
+        ]""")
+        val cache = Feed.planner(records, Kind.TASKS, now, zone).getJSONArray("rows")
+        val midnight = Instant.parse("2026-03-29T22:05:00Z")
+        val paris = TaskRows.upcoming(cache, midnight, zone, Locale.UK)
+        assertEquals("Overdue", (paris[0] as TaskRow.Heading).title)
+        assertEquals("date", (paris[1] as TaskRow.Item).task.getString("id"))
+        assertEquals("Monday, 30 Mar • Today", (paris[2] as TaskRow.Heading).title)
+        assertEquals("00:15", (paris[3] as TaskRow.Item).detail)
+        val london = TaskRows.upcoming(cache, midnight, ZoneId.of("Europe/London"), Locale.UK)
+        assertEquals("Sunday, 29 Mar • Today", (london[0] as TaskRow.Heading).title)
+        assertEquals("23:15", (london[2] as TaskRow.Item).detail)
+    }
+
+    @Test fun aLongOverdueListStillIncludesTheUpcomingWeek() {
+        val records = JSONArray()
+        for (i in 0..70) records.put(JSONObject().put("kind", "task").put("id", i.toString())
+            .put("version", "v").put("due", if (i < 70) "2026-03-20" else "2026-03-30"))
+        val cache = Feed.planner(records, Kind.TASKS, now, zone).getJSONArray("rows")
+        val tasks = TaskRows.upcoming(cache, now, zone, Locale.UK).filterIsInstance<TaskRow.Item>()
+        assertEquals(71, tasks.size)
+        assertEquals("70", tasks.last().task.getString("id"))
+    }
+
+    @Test fun upgradingOfflinePreservesCachedTaskActionsUntilASuccessfulRefresh() {
+        val old = JSONArray("""[{"id":"a","version":"seen","title":"Print","path":"/planner/tasks?item=a","detail":"Today · 10:00"}]""")
+        val task = TaskRows.upcoming(old, now, zone, Locale.UK).single() as TaskRow.Item
+        assertEquals("Today · 10:00", task.detail)
+        assertEquals("seen", task.task.getString("version"))
+        assertEquals("/planner/tasks?item=a", task.task.getString("path"))
     }
 
     @Test fun agentRowsKeepProjectAppearanceAndPrioritizeRequestsForInput() {
