@@ -28,6 +28,7 @@ class Photos(unittest.TestCase):
     start = integration.Daemon.start
     stop = integration.Daemon.stop
     http = integration.Daemon.http
+    rpc = integration.Daemon.rpc
     tool = integration.Daemon.tool
 
     def setUp(self):
@@ -78,12 +79,12 @@ class Photos(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}"
-        self.env = dict(os.environ, STAPP_DATA=str(self.data), STAPP_PORT=str(self.port),
+        self.enterContext(patch.dict(os.environ, STAPP_DATA=str(self.data), STAPP_SOCKET=str(self.data / "control.sock")))
+        os.environ.pop("STAPP_SSH", None)
+        self.env = dict(os.environ, STAPP_PORT=str(self.port),
                         STAPP_WEB=str(root / "apps/kiosk/dist"), STAPP_PANEL_KEY="test-panel",
                         STAPP_PHOTOS_SCRIPT=str(root / "runtime/photos.py"), STAPP_PHOTOS_CONFIG=str(config))
         self.env.pop("STAPP_PLANNER_SOCKET", None)
-        os.environ["STAPP_SOCKET"] = str(self.data / "control.sock")
-        self.addCleanup(os.environ.pop, "STAPP_SOCKET", None)
         self.start()
 
     def test_cli_status_and_search_never_return_key(self):
