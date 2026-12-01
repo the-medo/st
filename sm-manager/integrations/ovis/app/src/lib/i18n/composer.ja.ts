@@ -111,6 +111,7 @@ export const COMPOSER_JA: Record<string, string> = {
   "Not updated: the question on screen may have changed.": "更新されていません：画面の質問が変わっている可能性があります。",
   "Send": "送信",
   "The dictation does not fit in the box": "音声入力の内容が入力欄の上限を超えるため挿入しませんでした",
+  "Local dictation is unavailable on the Steam Machine": "Steam Machine のローカル音声入力を利用できません",
   "No speech was heard": "音声が聞こえませんでした",
   "Add an OpenAI API key in Settings > Voice input": "設定 > 音声入力で OpenAI API キーを追加してください",
   "Cancel dictation": "音声入力をキャンセル",

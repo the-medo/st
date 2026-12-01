@@ -8,6 +8,8 @@ export type VoiceMode = "chat" | "terminal";
 export interface VoiceStatus {
   /** a key is set: the server can transcribe */
   configured: boolean;
+  /** Installed local recognizer, available without a provider key. */
+  local_model?: string;
   /** where the key comes from; an env key cannot be changed from the app */
   source: "env" | "file" | null;
   /** OpenAI-compatible API root, e.g. https://api.openai.com/v1 */

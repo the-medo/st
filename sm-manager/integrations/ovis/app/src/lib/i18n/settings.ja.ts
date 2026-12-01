@@ -142,6 +142,8 @@ export const SETTINGS_JA: Record<string, string> = {
   "OpenAI key set by OVIS_OPENAI_API_KEY": "OVIS_OPENAI_API_KEY で OpenAI キーが設定されています",
   "Remove key": "キーを削除",
   "Save key": "キーを保存",
+  "Auto uses Fluid Speech Pro on the Steam Machine and detects the spoken language.": "「自動」では Steam Machine の Fluid Speech Pro が音声の言語を判別します。",
+  "The Steam Machine transcribes your audio locally while the microphone is active.": "マイクの使用中、Steam Machine がローカルで音声を文字に変換します。",
   "Voice input": "音声入力",
   "Not saved on the server yet; reloading or closing this page can undo the change.": "まだサーバーに保存されていません。このページを再読み込みするか閉じると、変更が取り消されることがあります。",
   "Sending the change to the server…": "変更をサーバーに送信しています…",

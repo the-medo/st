@@ -811,6 +811,33 @@ The existing Herdr terminals and managed Codex daemon remain external services.
 Use `start` to restore the preview's owned Serve mapping after `stop`.
 An unsuccessful initial Ovis activation restores the previous console service.
 
+### Local dictation in Agents
+
+On the Linux host, run the installer as the user who runs the Agents service.
+It needs Python 3.13 with venv and a systemd user manager.
+
+```sh
+python3.13 services/dictation/install.py
+systemctl --user status st-agents-dictation.socket
+```
+
+The installer verifies and caches [Fluid Speech Pro by FluidVoice (INT8 ONNX)](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-onnx)
+and Silero VAD under `~/.local/share/st-agents-dictation`. The user socket starts
+a two-thread CPU recognizer on the first recording. Five idle minutes later the
+worker exits. The socket remains ready for the next press.
+
+Open an Agents conversation and tap the microphone, or hold it while speaking.
+The browser streams mono audio to the host through the signed-in Agents gateway.
+Phrases appear beside the composer as you pause. Finish to insert the final
+editable draft, or cancel to discard the take. The worker keeps recordings in
+memory and detects the spoken language, including Czech and English.
+
+In Agents settings, **Chat → More → Voice input → Speech recognition** offers
+**Fluid Speech Pro** when the socket is installed. **Auto** prefers it. Existing
+explicit **Browser** and **API key** choices remain available. Disable the
+local provider with `systemctl --user disable --now st-agents-dictation.socket`
+and refresh the browser.
+
 Agents is mounted natively at `/agents`, with its own conversation sidebar beside ST.
 The frontend retains chat drafts while navigating to console pages. Its packaged
 server entry omits the upstream self updater and runtime installer; deploy this

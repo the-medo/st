@@ -23,7 +23,7 @@ export const LOCAL_DRIVE_POSTS: readonly string[] = [
   "worktree/remove", "tab/create", "tab/rename", "tab/close", "tab/move", "tab/move-to-workspace",
   "agent/rename", "sessions/resume", "plugin/action", "seen", "connection-diagnostics",
   "agent-catalog/install", "agent-catalog/sign-in", "usage/statusline", "usage/login", "usage/login/code",
-  "usage/login/cancel", "usage/accounts", "cliproxy/login", "cliproxy/callback", "voice/transcribe", "telemetry",
+  "usage/login/cancel", "usage/accounts", "cliproxy/login", "cliproxy/callback", "voice/transcribe", "voice/local", "telemetry",
 ].map(path => `/api/${path}`);
 
 /** Settings → Memory's changes (server/memory/routes.ts): a person driving this PC makes them, an account's phone too. */

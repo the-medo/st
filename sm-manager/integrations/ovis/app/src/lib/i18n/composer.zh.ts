@@ -111,6 +111,7 @@ export const COMPOSER_ZH: Record<string, string> = {
   "Not updated: the question on screen may have changed.": "未更新：屏幕上的问题可能已经变化。",
   "Send": "发送",
   "The dictation does not fit in the box": "听写内容超出输入框上限，未插入",
+  "Local dictation is unavailable on the Steam Machine": "Steam Machine 上的本地语音输入不可用",
   "No speech was heard": "没有听到语音",
   "Add an OpenAI API key in Settings > Voice input": "请在设置 > 语音输入中添加 OpenAI API 密钥",
   "Cancel dictation": "取消听写",

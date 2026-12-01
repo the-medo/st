@@ -4,7 +4,7 @@
  * log line or error message carries it.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   VOICE_DEFAULTS, VOICE_FORM, VOICE_KEYWORD_MAX_CHARS, VOICE_KEYWORDS_MAX, VOICE_MAX_AUDIO_BYTES,
@@ -72,8 +72,9 @@ export interface VoiceClip {
 
 export interface VoiceServiceOptions {
   stateDir: string;
+  localSocket?: string;
   env: Record<string, string | undefined>;
-  fetch(url: string, init: RequestInit): Promise<Response>;
+  fetch(url: string, init: BunFetchRequestInit): Promise<Response>;
 }
 
 /** Owner-only, and written whole: a crash mid-write must not leave half a key file. */
@@ -93,7 +94,7 @@ function baseUrlOf(value: string): string {
 
 const tooLarge = () => new VoiceError("audio_too_large", 413, `A recording may hold at most ${VOICE_MAX_AUDIO_BYTES} bytes`);
 
-async function readLimited(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+async function readLimited(request: Request, limit: number, oversize = tooLarge): Promise<Uint8Array<ArrayBuffer>> {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -102,7 +103,7 @@ async function readLimited(request: Request, limit: number): Promise<Uint8Array<
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > limit) { await reader.cancel(); throw tooLarge(); }
+    if (size > limit) { await reader.cancel(); throw oversize(); }
     chunks.push(value);
   }
   const body = new Uint8Array(size);
@@ -203,10 +204,12 @@ export function parseClip(form: FormData): VoiceClip {
 
 export class VoiceService {
   private readonly path: string;
+  private readonly localSocket: string | undefined;
   private readonly env: Record<string, string | undefined>;
   private readonly fetch: VoiceServiceOptions["fetch"];
 
   constructor(options: VoiceServiceOptions) {
+    this.localSocket = options.localSocket;
     this.path = join(options.stateDir, "voice.json");
     this.env = options.env;
     this.fetch = options.fetch;
@@ -250,11 +253,33 @@ export class VoiceService {
     const current = this.settings(file);
     return {
       configured: current.key !== null,
+      ...(this.localSocket && statSync(this.localSocket, { throwIfNoEntry: false })?.isSocket() ? { local_model: "Fluid Speech Pro" } : {}),
       source: text(this.env[ENV_KEY]) ? "env" : file.api_key ? "file" : null,
       base_url: current.base,
       transcribe_model: current.transcribeModel,
       polish_model: current.polishModel,
     };
+  }
+
+  async localPacket(request: Request): Promise<Response> {
+    if (!this.localSocket) throw new VoiceError("voice_not_configured", 409, "Local dictation is unavailable");
+    const action = request.headers.get("x-dictation-action");
+    if (!action || !["start", "audio", "finish", "cancel"].includes(action)) throw invalid("Unknown dictation action");
+    const session = request.headers.get("x-recording") ?? "";
+    const sequence = request.headers.get("x-sequence") ?? "";
+    if (action !== "start" && !/^[A-Za-z0-9_-]{43}$/.test(session)) throw invalid("Invalid recording");
+    if ((action === "audio" || action === "finish") && !/^\d{1,4}$/.test(sequence)) throw invalid("Invalid packet sequence");
+    const body = await readLimited(request, 32_000, () => new VoiceError("audio_too_large", 413, "A PCM packet may hold at most one second of audio"));
+    if ((action !== "audio" && body.length) || body.length % 2) throw invalid("Invalid PCM packet");
+    try {
+      const response = await this.fetch(`http://localhost/${action}`, {
+        unix: this.localSocket, method: "POST", body,
+        headers: { "x-recording": session, "x-sequence": sequence }, signal: request.signal,
+      });
+      return jsonResponse(await response.json(), response.status, { "cache-control": "no-store" });
+    } catch {
+      throw new VoiceError("provider_error", 503, "The local dictation worker is unavailable");
+    }
   }
 
   update(change: unknown): VoiceStatus {
@@ -373,6 +398,11 @@ export async function handleVoiceRequest(request: Request, pathname: string, ser
     let body: unknown;
     try { body = await request.json(); } catch { return voiceError(invalid("Send a JSON object")); }
     try { return jsonResponse(service.update(body), 200, noStore); } catch (error) { return voiceError(error); }
+  }
+  if (pathname === "/api/voice/local") {
+    setRequestRoute(pathname);
+    if (request.method !== "POST") return jsonResponse({ error: { code: "method_not_allowed", message: "Use POST" } }, 405, { allow: "POST" });
+    try { return await service.localPacket(request); } catch (error) { return voiceError(error); }
   }
   if (pathname === "/api/voice/transcribe") {
     setRequestRoute(pathname);

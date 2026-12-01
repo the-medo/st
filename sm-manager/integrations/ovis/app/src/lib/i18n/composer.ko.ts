@@ -111,6 +111,7 @@ export const COMPOSER_KO: Record<string, string> = {
   "Not updated: the question on screen may have changed.": "갱신되지 않음: 화면의 질문이 바뀌었을 수 있습니다.",
   "Send": "보내기",
   "The dictation does not fit in the box": "받아쓴 내용이 입력창 한도를 넘어 넣지 않았습니다",
+  "Local dictation is unavailable on the Steam Machine": "Steam Machine에서 로컬 받아쓰기를 사용할 수 없습니다",
   "No speech was heard": "말소리가 들리지 않았습니다",
   "Add an OpenAI API key in Settings > Voice input": "설정 > 음성 입력에서 OpenAI API 키를 추가하세요",
   "Cancel dictation": "받아쓰기 취소",

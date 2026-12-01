@@ -1,4 +1,7 @@
 /** S.T. owns deployment. This entry has no upstream updater or runtime installer. */
+import { join } from "node:path";
+import { VoiceService } from "../../integrations/ovis/app/server/voice";
+
 process.env["ST_OVIS_BASE_PATH"] = "/agents";
 const { createServer } = await import(
   "../../integrations/ovis/app/server/index"
@@ -11,7 +14,12 @@ const port = Number(process.env["PORT"]);
 if (!stateDir || !Number.isInteger(port) || port < 1024 || port > 65535)
   throw new Error("Supply a private OVIS_STATE_DIR and unprivileged PORT");
 const adapter = await startRuntime(stateDir);
+const runtimeDir = process.env["XDG_RUNTIME_DIR"];
 const instance = createServer({
+  voice: new VoiceService({
+    stateDir, env: process.env, fetch,
+    ...(runtimeDir ? { localSocket: join(runtimeDir, "st-agents-dictation.sock") } : {}),
+  }),
   stateDir,
   port,
   hostname: "127.0.0.1",

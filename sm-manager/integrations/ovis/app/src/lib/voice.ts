@@ -1,5 +1,6 @@
 /**
- * Dictation for the composer and the terminal input line. With a key on the server the
+ * Dictation for the composer and terminal input. Local mode streams PCM to the Steam Machine.
+ * With a key on the server the
  * browser records a clip (MediaRecorder) and POSTs it to /api/voice/transcribe, which streams
  * NDJSON VoiceEvents back; without one it falls back to the browser's own SpeechRecognition.
  * Text is only ever handed to `onText` for the caller to insert, never sent.
@@ -8,6 +9,7 @@
  * waveform moves at frame rate without a React render per frame.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { startLocalDictation, supportsLocalDictation } from "./localDictation.ts";
 import { fetchVoiceStatus } from "./api.ts";
 import { getTransport } from "./transport.ts";
 import { LOCALE_TAGS, type Language, type LanguageSetting } from "./i18n.ts";
@@ -24,10 +26,10 @@ import {
 } from "../../shared/voice.ts";
 
 export type VoiceState = "idle" | "starting" | "recording" | "transcribing";
-export type VoiceEngine = "server" | "browser";
+export type VoiceEngine = "server" | "browser" | "local";
 export type VoiceError = "insecure" | "permission" | "no_mic" | "speech_unavailable" | "not_configured" | "provider_auth" | "provider" | "network" | "too_large" | "no_speech";
 /** why the mic button is off: the setting, no https, or neither a server key nor browser speech */
-export type VoiceUnavailable = "disabled" | "insecure" | "not_configured" | "unsupported";
+export type VoiceUnavailable = "local_unavailable" | "disabled" | "insecure" | "not_configured" | "unsupported";
 export interface VoiceText { text: string; phase: "raw" | "polished"; take: number }
 
 export const HOLD_MS = 300;
@@ -377,6 +379,7 @@ interface Take {
   chunks: Blob[];
   heard: boolean;
   startedAt: number | null;
+  local?: ReturnType<typeof startLocalDictation>;
   recognition: SpeechRecognitionLike | null;
   finalText: string;
 }
@@ -429,7 +432,7 @@ export function createVoiceEngine(io: EngineIO) {
     const dt = meter.last === 0 ? 16 : now - meter.last;
     meter.last = now;
     const current = take;
-    let rms = 0;
+    let rms = current?.local?.level() ?? 0;
     if (audio && current?.engine === "server" && current.recorder) {
       audio.analyser.getFloatTimeDomainData(audio.samples);
       let sum = 0;
@@ -452,7 +455,7 @@ export function createVoiceEngine(io: EngineIO) {
     const elapsed = now - current.startedAt;
     const second = Math.floor(elapsed / 1000);
     if (second !== meter.second) { meter.second = second; io.setElapsed(second * 1000); }
-    if (current.engine === "server") {
+    if (current.engine !== "browser") {
       if (rms >= SILENT_RMS) meter.loudAt = now;
       const silent = now - meter.loudAt >= SILENT_AFTER_MS;
       if (silent !== meter.silent) { meter.silent = silent; io.setSilent(silent); }
@@ -613,6 +616,7 @@ export function createVoiceEngine(io: EngineIO) {
 
   function discardTake(current: Take): void {
     current.discard = true;
+    current.local?.cancel();
     const recorder = current.recorder;
     if (recorder) {
       recorder.ondataavailable = null;
@@ -683,6 +687,19 @@ export function createVoiceEngine(io: EngineIO) {
     const controller = new AbortController();
     pending.add(controller);
     setPhase("transcribing");
+    if (current.local) {
+      const local = current.local;
+      controller.signal.addEventListener("abort", local.cancel, { once: true });
+      void local.finish().then(text => {
+        if (controller.signal.aborted || current.discard) return;
+        if (text) io.options().onText({ text, phase: "raw", take: current.id });
+        else io.setError("no_speech");
+      }).catch(() => {
+        local.cancel();
+        if (!controller.signal.aborted) io.setError("provider");
+      }).finally(() => { pending.delete(controller); settle(); });
+      return;
+    }
     if (current.engine === "browser") {
       current.closing = controller;
       controller.signal.addEventListener("abort", () => { current.discard = true; current.recognition?.abort(); });
@@ -730,7 +747,7 @@ export function createVoiceEngine(io: EngineIO) {
     if (engine === null) return;
     const mime = io.recorder();
     const Speech = io.speech();
-    if (engine === "server" ? !mime : !Speech) return;
+    if ((engine === "server" && !mime) || (engine === "browser" && !Speech)) return;
     io.setError(null);
     io.setElapsed(0);
     io.setSilent(false);
@@ -739,7 +756,25 @@ export function createVoiceEngine(io: EngineIO) {
     take = current;
     pressedAt = performance.now();
     setPhase("starting");
-    if (engine === "server" && mime) {
+    if (engine === "local") {
+      try {
+        current.local = startLocalDictation(
+          () => { if (take === current) markRecording(current, performance.now()); },
+          text => { if (!current.discard) io.options().onPartial?.(text); },
+          error => {
+            current.discard = true;
+            if (take === current) take = null;
+            const micProblem = error instanceof DOMException && ["NotAllowedError", "SecurityError", "NotFoundError", "NotReadableError"].includes(error.name);
+            io.setError(micProblem ? micErrorReason(error.name) : "provider");
+            settle();
+          },
+        );
+      } catch {
+        take = null;
+        io.setError("no_mic");
+        settle();
+      }
+    } else if (engine === "server" && mime) {
       if (!navigator.mediaDevices?.getUserMedia) { take = null; io.setError("insecure"); setPhase("idle"); return; }
       ensureAudioContext();
       void beginServer(current, mime);
@@ -779,10 +814,14 @@ export function createVoiceEngine(io: EngineIO) {
 }
 
 /**
- * The engine a take uses for the chosen one: auto prefers the server's key and falls back to the
+ * The engine a take uses for the chosen one: auto prefers installed local dictation, then the server's key and falls back to the
  * browser's recognition; an explicit choice never falls back, so the mic says why it cannot record.
  */
-export function pickVoiceEngine(choice: VoiceEngineChoice, configured: boolean, recorder: boolean, speech: boolean): { engine: VoiceEngine | null; unavailableReason: VoiceUnavailable | null } {
+export function pickVoiceEngine(choice: VoiceEngineChoice, configured: boolean, recorder: boolean, speech: boolean, localInstalled = false, localSupported = false): { engine: VoiceEngine | null; unavailableReason: VoiceUnavailable | null } {
+  if (choice === "local" || (choice === "auto" && localInstalled)) {
+    if (!localInstalled) return { engine: null, unavailableReason: "local_unavailable" };
+    return localSupported ? { engine: "local", unavailableReason: null } : { engine: null, unavailableReason: "unsupported" };
+  }
   const server = choice !== "browser" && configured && recorder;
   const browser = choice !== "server" && speech;
   if (server) return { engine: "server", unavailableReason: null };
@@ -803,7 +842,7 @@ export function useVoiceInput(options: VoiceInputOptions): VoiceInput {
   if (!options.enabled) unavailableReason = "disabled";
   else if (!secure) unavailableReason = "insecure";
   else if (status === undefined) unavailableReason = null;
-  else ({ engine, unavailableReason } = pickVoiceEngine(settings.voiceEngine, status?.configured === true, mime !== null, Speech !== null));
+  else ({ engine, unavailableReason } = pickVoiceEngine(settings.voiceEngine, status?.configured === true, mime !== null, Speech !== null, !!status?.local_model, supportsLocalDictation()));
 
   const [state, setState] = useState<VoiceState>("idle");
   const [elapsedMs, setElapsed] = useState(0);

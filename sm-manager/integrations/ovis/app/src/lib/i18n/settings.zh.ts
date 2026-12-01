@@ -142,6 +142,8 @@ export const SETTINGS_ZH: Record<string, string> = {
   "OpenAI key set by OVIS_OPENAI_API_KEY": "已通过 OVIS_OPENAI_API_KEY 设置 OpenAI 密钥",
   "Remove key": "移除密钥",
   "Save key": "保存密钥",
+  "Auto uses Fluid Speech Pro on the Steam Machine and detects the spoken language.": "自动模式使用 Steam Machine 上的 Fluid Speech Pro，并自动检测口述语言。",
+  "The Steam Machine transcribes your audio locally while the microphone is active.": "使用麦克风时，Steam Machine 会在本地将音频转为文字。",
   "Voice input": "语音输入",
   "Not saved on the server yet; reloading or closing this page can undo the change.": "尚未保存到服务器；重新加载或关闭此页面可能会撤销此更改。",
   "Sending the change to the server…": "正在将更改发送到服务器…",

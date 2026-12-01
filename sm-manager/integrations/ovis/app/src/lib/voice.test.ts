@@ -182,6 +182,15 @@ describe("replaceIfUnchanged", () => {
 });
 
 describe("pickVoiceEngine", () => {
+  it("uses the installed local model in Auto and honors explicit provider choices", () => {
+    expect(pickVoiceEngine("auto", true, true, true, true, true).engine).toBe("local");
+    expect(pickVoiceEngine("auto", false, false, false, true, true).engine).toBe("local");
+    expect(pickVoiceEngine("browser", true, true, true, true, true).engine).toBe("browser");
+    expect(pickVoiceEngine("server", true, true, true, true, true).engine).toBe("server");
+    expect(pickVoiceEngine("local", true, true, true, false, true).unavailableReason).toBe("local_unavailable");
+    expect(pickVoiceEngine("auto", true, true, true, true, false).unavailableReason).toBe("unsupported");
+  });
+
   it("prefers the key on auto and falls back to the browser", () => {
     expect(pickVoiceEngine("auto", true, true, true)).toEqual({ engine: "server", unavailableReason: null });
     expect(pickVoiceEngine("auto", false, true, true)).toEqual({ engine: "browser", unavailableReason: null });

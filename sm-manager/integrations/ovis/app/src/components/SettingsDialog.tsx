@@ -902,6 +902,7 @@ function VoiceMore() {
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   useEffect(() => { fetchVoiceStatus().then(setVoice, () => setVoice(null)); }, []);
+  const local = settings.voiceEngine === "local" || (settings.voiceEngine === "auto" && !!voice?.local_model);
   const changeVoiceKey = async (api_key: string | null) => {
     setVoiceBusy(true);
     try {
@@ -918,14 +919,14 @@ function VoiceMore() {
     <>
       {settings.voiceInput !== "off" && <>
         <SettingsGroup title={t("Voice input")} section="voice-more">
-          <SettingsRow icon={Languages} label={t("Dictation language")} description={t("The language the microphone listens for. Auto is the app's language, or the browser's when the app is not translated into it.")} htmlFor="settings-voice-language" wide>
+          {!local && <SettingsRow icon={Languages} label={t("Dictation language")} description={t("The language the microphone listens for. Auto is the app's language, or the browser's when the app is not translated into it.")} htmlFor="settings-voice-language" wide>
             <DictationLanguageSelect />
-          </SettingsRow>
-          <SettingsRow icon={AudioLines} label={t("Speech recognition")} description={t("What turns speech into text. Auto uses the OpenAI API key when one is saved and the browser's own recognition when none is; Browser and API key keep to the one chosen.")} condition={settings.voiceEngine === "server" && voice && !voice.configured ? <span className="voice-error">{t("Save an API key to use the mic")}</span> : undefined} wide>
-            <Segmented label={t("Speech recognition")} value={settings.voiceEngine} onChange={(voiceEngine) => update({ voiceEngine })} options={VOICE_ENGINES.map((voiceEngine) => ({ value: voiceEngine, label: t(voiceEngine === "auto" ? "Auto" : voiceEngine === "browser" ? "Browser" : "API key") }))} />
+          </SettingsRow>}
+          <SettingsRow icon={AudioLines} label={t("Speech recognition")} description={voice?.local_model ? t("Auto uses Fluid Speech Pro on the Steam Machine and detects the spoken language.") : t("What turns speech into text. Auto uses the OpenAI API key when one is saved and the browser's own recognition when none is; Browser and API key keep to the one chosen.")} condition={settings.voiceEngine === "server" && voice && !voice.configured ? <span className="voice-error">{t("Save an API key to use the mic")}</span> : undefined} wide>
+            <Segmented label={t("Speech recognition")} value={settings.voiceEngine} onChange={(voiceEngine) => update({ voiceEngine })} options={VOICE_ENGINES.filter(engine => engine !== "local" || voice?.local_model || settings.voiceEngine === "local").map((voiceEngine) => ({ value: voiceEngine, label: voiceEngine === "local" ? "Fluid Speech Pro" : t(voiceEngine === "auto" ? "Auto" : voiceEngine === "browser" ? "Browser" : "API key") }))} />
           </SettingsRow>
         </SettingsGroup>
-        {settings.voiceEngine !== "browser" && (
+        {!local && settings.voiceEngine !== "browser" && (
           <SettingsGroup section="tidy-dictation">
             <SettingsRow icon={WandSparkles} label={t("Tidy dictated text")} description={t("Drops filler words and fixes spacing in what you dictated, in the chat, the terminal's input line or both; code and paths stay as spoken. Where it is off, the text stays exactly as transcribed.")} wide>
               <Segmented label={t("Tidy dictated text")} value={settings.voicePolishChat ? (settings.voicePolishTerminal ? "both" : "chat") : settings.voicePolishTerminal ? "terminal" : "off"} onChange={(where) => update({ voicePolishChat: where === "chat" || where === "both", voicePolishTerminal: where === "terminal" || where === "both" })} options={[{ value: "off", label: t("Off") }, { value: "chat", label: t("Chat") }, { value: "terminal", label: t("Terminal") }, { value: "both", label: t("Both") }] as const} />
@@ -937,7 +938,7 @@ function VoiceMore() {
         <div className="settings-item">
           {voice && (
             <p className="settings-label voice-status">
-              {voice.configured ? t(voice.source === "env" ? "OpenAI key set by OVIS_OPENAI_API_KEY" : "OpenAI key saved on this PC") : t(settings.voiceEngine === "server" ? "No OpenAI key saved" : "No OpenAI key: the browser's speech recognition is used")}
+              {voice.configured ? t(voice.source === "env" ? "OpenAI key set by OVIS_OPENAI_API_KEY" : "OpenAI key saved on this PC") : t(local || settings.voiceEngine === "server" ? "No OpenAI key saved" : "No OpenAI key: the browser's speech recognition is used")}
             </p>
           )}
           {voice && voice.source !== "env" && (
@@ -960,7 +961,7 @@ function VoiceMore() {
           )}
           {voiceError && <p className="settings-hint voice-error" role="alert">{voiceError}</p>}
           <p className="settings-hint voice-privacy">
-            {settings.voiceEngine === "browser" || (voice && !voice.configured && settings.voiceEngine === "auto")
+            {local ? t("The Steam Machine transcribes your audio locally while the microphone is active.") : settings.voiceEngine === "browser" || (voice && !voice.configured && settings.voiceEngine === "auto")
               ? t("Without a key the browser recognizes the speech: Chrome and Edge send the audio to Google or Microsoft. Nothing is recorded until you press the mic.")
               : t("Audio is sent to OpenAI with your key. Nothing is recorded until you press the mic.")}
           </p>

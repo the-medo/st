@@ -34,8 +34,8 @@ export type ChatWidth = "narrow" | "default" | "wide" | "full";
 export const CHAT_WIDTHS: readonly ChatWidth[] = ["narrow", "default", "wide", "full"];
 export type VoiceButton = "auto" | "on" | "off";
 export const VOICE_BUTTONS: readonly VoiceButton[] = ["auto", "on", "off"];
-export type VoiceEngineChoice = "auto" | "browser" | "server";
-export const VOICE_ENGINES: readonly VoiceEngineChoice[] = ["auto", "browser", "server"];
+export type VoiceEngineChoice = "auto" | "browser" | "server" | "local";
+export const VOICE_ENGINES: readonly VoiceEngineChoice[] = ["auto", "local", "browser", "server"];
 /**
  * The languages dictation can be set to, as BCP 47 tags (SpeechRecognition.lang; the transcribe
  * route takes the first subtag).

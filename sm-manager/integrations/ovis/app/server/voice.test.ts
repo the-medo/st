@@ -7,15 +7,15 @@ import { handleVoiceRequest, VoiceService } from "./voice.ts";
 
 const KEY = "sk-test-0123456789abcdef";
 
-type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
+type Handler = (url: string, init: BunFetchRequestInit) => Response | Promise<Response>;
 
 let stateDir: string;
 let requests: Array<{ url: string; init: RequestInit }>;
 let handler: Handler;
 
-function service(env: Record<string, string | undefined> = {}): VoiceService {
+function service(env: Record<string, string | undefined> = {}, localSocket?: string): VoiceService {
   return new VoiceService({
-    stateDir, env,
+    stateDir, env, ...(localSocket ? { localSocket } : {}),
     async fetch(url, init) {
       requests.push({ url, init });
       return handler(url, init);
@@ -74,6 +74,36 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("local dictation", () => {
+  const local = "/api/voice/local";
+  const socket = "/private/fixture.sock";
+  const headers = { "x-dictation-action": "audio", "x-recording": "x".repeat(43), "x-sequence": "2" };
+
+  it("only sends bounded PCM and recording headers to the private worker", async () => {
+    const voice = service({ OVIS_OPENAI_API_KEY: KEY }, socket);
+    handler = async (url, init) => {
+      expect(url).toBe("http://localhost/audio");
+      expect(init.unix).toBe(socket);
+      expect(init.headers).toEqual({ "x-recording": headers["x-recording"], "x-sequence": "2" });
+      expect(Array.from(init.body as Uint8Array)).toEqual([1, 2]);
+      return Response.json({ text: "local phrase" });
+    };
+    const response = await call(voice, local, { method: "POST", headers, body: new Uint8Array([1, 2]) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ text: "local phrase" });
+    expect(requests).toHaveLength(1);
+  });
+
+  it("rejects malformed or oversized packets before reaching the worker", async () => {
+    const voice = service({}, socket);
+    expect((await call(service(), local, { method: "POST", headers })).status).toBe(409);
+    expect((await call(voice, local, { method: "POST" })).status).toBe(400);
+    expect((await call(voice, local, { method: "POST", headers, body: new Uint8Array(1) })).status).toBe(400);
+    expect((await call(voice, local, { method: "POST", headers, body: new Uint8Array(32_002) })).status).toBe(413);
+    expect(requests).toHaveLength(0);
+  });
 });
 
 describe("voice config", () => {

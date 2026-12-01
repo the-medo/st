@@ -6824,6 +6824,15 @@ envelope otherwise. Saved history uses upstream's agy transcript reader on the i
 the store. Usage is the single local Antigravity account the usage service lists; a hub account or two
 local accounts leave it unknown rather than guessed.
 
+### Steam Machine dictation in the S.T. Agents composer
+
+The microphone follows the Codex dictation interaction: speak into an editable
+draft and send it separately. The existing recording pill shows recognized phrases
+while audio is arriving. Releasing a hold or tapping Finish inserts the transcript
+at the caret. Cancel drops the take. In the embedded S.T. deployment, Auto prefers
+Fluid Speech Pro when the private worker socket is installed. Explicit browser
+and API-key selections keep their own recognition path.
+
 ## S.T. artifact shortcuts
 
 The host follows [Claude's conversation artifacts and separate Artifacts library](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them),

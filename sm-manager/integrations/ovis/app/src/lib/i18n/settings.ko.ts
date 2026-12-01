@@ -142,6 +142,8 @@ export const SETTINGS_KO: Record<string, string> = {
   "OpenAI key set by OVIS_OPENAI_API_KEY": "OVIS_OPENAI_API_KEY 환경 변수에 OpenAI 키가 설정되어 있습니다",
   "Remove key": "키 삭제",
   "Save key": "키 저장",
+  "Auto uses Fluid Speech Pro on the Steam Machine and detects the spoken language.": "자동을 선택하면 Steam Machine의 Fluid Speech Pro가 음성 언어를 감지합니다.",
+  "The Steam Machine transcribes your audio locally while the microphone is active.": "마이크가 켜져 있는 동안 Steam Machine에서 음성을 로컬로 받아씁니다.",
   "Voice input": "음성 입력",
   "Not saved on the server yet; reloading or closing this page can undo the change.": "서버에\u00a0아직 저장되지\u00a0않았습니다. 이\u00a0페이지를 새로\u00a0고치거나\u00a0닫으면 변경이\u00a0취소될\u00a0수\u00a0있습니다.",
   "Sending the change to the server…": "변경을 서버로\u00a0보내는\u00a0중…",
