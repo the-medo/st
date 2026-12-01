@@ -10,7 +10,7 @@ import java.util.Locale
 
 enum class Kind(val title: String, val page: String) {
     AGENDA("Agenda", "/planner/calendar"), TASKS("Upcoming tasks", "/planner/tasks"),
-    AGENTS("Agents", "/agents"), MIC("Talk to S.T.", "/assistant")
+    AGENTS("Agents", "/agents"), MIC("Talk to S.T.", "/assistant"), MOBILE("Mobile mode", "/agents")
 }
 
 internal fun JSONObject.value(key: String) = if (isNull(key)) "" else optString(key)

@@ -57,6 +57,8 @@
 .medo-empty{display:block;color:var(--text-dim);padding:5px 47px;font-size:12px}
 .medo-projects footer{display:flex;align-items:center;justify-content:space-between;gap:2px;padding:8px 6px;border-top:1px solid var(--border)}
 .medo-projects footer button{gap:5px;padding:6px 4px;white-space:nowrap}
+.medo-projects footer .medo-mobile-mode{background:transparent;color:var(--text-dim);border-radius:5px}
+.medo-projects footer .medo-mobile-mode[aria-pressed="true"]{background:#f59e42;color:#231408}
 .medo-projects footer .medo-show-done{font-size:11px;color:var(--text-dim)}
 .medo-projects footer .medo-show-done[aria-pressed="true"]{color:var(--status-done);background:var(--status-done-tint)}
 .medo-muted{color:var(--text-dim);font-size:12px;line-height:1.6}.medo-project-scroll>.medo-muted{padding:8px}

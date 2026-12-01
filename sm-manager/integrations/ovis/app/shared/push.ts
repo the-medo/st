@@ -19,6 +19,8 @@ export interface PushPayload {
   title: string;
   body: string;
   tag: string;
+  /** Same-origin S.T. conversation link in phone alerts. */
+  url?: string;
   /**
    * What the alert is about (shared/notify-policy.ts AlertKind). Absent from the test push, a
    * pairing notice and an older server. The server already left out every device that does not

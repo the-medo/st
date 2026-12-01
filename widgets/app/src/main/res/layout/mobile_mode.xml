@@ -1,0 +1,12 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mode_tile" android:background="@drawable/surface"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:contentDescription="@string/mobile_mode">
+    <FrameLayout android:layout_gravity="center" android:layout_width="52dp" android:layout_height="52dp">
+        <ImageView android:layout_width="42dp" android:layout_height="42dp" android:layout_gravity="center"
+            android:src="@drawable/agents_logo" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/mode_phone" android:layout_width="23dp" android:layout_height="27dp"
+            android:layout_gravity="bottom|end" android:background="@drawable/mode_badge"
+            android:padding="2dp" android:src="@drawable/mode_phone" android:importantForAccessibility="no" />
+    </FrameLayout>
+</FrameLayout>

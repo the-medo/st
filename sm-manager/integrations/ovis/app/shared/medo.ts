@@ -7,7 +7,8 @@ export type MedoProvider = 'codex' | 'claude' | 'agy';
 export interface MedoActivity { revision: number; completionId: string | null; unread: boolean; status: string }
 export interface MedoReadReceipt { threadId: string; activity: MedoActivity }
 export interface MedoChat { activity?: MedoActivity; assistant?: boolean; id: string; provider?: MedoProvider; title: string; project: string; cwd: string; updated: number; archived: boolean; done?: boolean; unavailable: string | null; folder: string | null; paneId?: string; status?: string }
-export interface MedoCatalog { drafts?: { address: string; project: string; title: string; folder?: string | null }[]; projects: MedoProject[]; chats: MedoChat[]; organizationRevision: number }
+export interface MobileModeState { enabled: boolean; revision: number; phoneRegistered?: boolean }
+export interface MedoCatalog { mobileMode?: MobileModeState; drafts?: { address: string; project: string; title: string; folder?: string | null }[]; projects: MedoProject[]; chats: MedoChat[]; organizationRevision: number }
 export interface MedoOpen { address: string; reused: boolean; first_message?: { id: string; held?: string } | { error: { message: string } } }
 export interface MedoModel { id: string; label: string; efforts: string[]; defaultEffort: string; isDefault?: boolean; resolvedModel?: string; alias?: boolean }
 export interface MedoProviderOption { id: MedoProvider; label: string; installed: boolean; models: MedoModel[]; error: string | null; usageKey: string | null; defaultModelLabel?: string }

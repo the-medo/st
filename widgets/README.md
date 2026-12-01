@@ -1,6 +1,6 @@
 # S.T. Widgets
 
-Agenda, Upcoming tasks, Agents and Talk to S.T. for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
+Agenda, Upcoming tasks, Agents, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
 
 ## Install
 
@@ -12,6 +12,14 @@ Agenda, Upcoming tasks, Agents and Talk to S.T. for Android 12 and later. The co
 **Agenda** opens the selected occurrence in Calendar. **Upcoming tasks** opens the selected task, and its circle completes the occurrence shown. Both have an add button. **Agents** shows project icons and conversation titles. Orange titles need input, blue titles are working and bold white titles have a finished, unread reply. Tap the centered S.T. logo to open Agents or **+** to start a new conversation. **Talk to S.T.** starts the system speech recognition activity and returns the reply to this phone. Speech provider and offline language support depend on the handset. The personal phone uses its own S.T. voice endpoint.
 
 The list widgets remember their last data on the phone and refresh about every 30 minutes as Android permits. Tap ↻ for an immediate check. Taps use the console’s normal HTTPS address. A matching Chrome WebAPK opens in its standalone window. A Chrome home-screen shortcut opens the same destination in a Chrome tab.
+
+## Mobile mode
+
+On your Android phone, open S.T. Home, tap **Enable phone notifications** and allow notifications in Chrome. This enrolls that phone once. Add the **Mobile mode** 1×1 widget from the S.T. Widgets picker.
+
+Tap the phone icon beside **Active chats** or tap the widget to change the same setting on the Steam Machine. The Agents icon turns orange and the widget turns green when enabled. The server sends a notification when a conversation needs input or finishes with an unread reply. Tap the alert to open that conversation. Switching on starts with the current inbox and leaves older items quiet.
+
+The widget confirms a tap with the server over Tailscale. Changes made in Agents appear on the next widget refresh. Notifications use Web Push and can arrive while S.T. is closed.
 
 ## Release
 

@@ -4,7 +4,7 @@ import type { ConversationPart, ConversationTurn } from '../shared/protocol.ts';
 import { codexReadSkills, skillInvocationPrompt } from './skill-activity.ts';
 import { formatCodexQuestionReply } from '../shared/codex-question-reply.ts';
 import { badRequest, jsonResponse, readJsonObject, setRequestRoute } from './http.ts';
-import type { MedoProviders } from '../shared/medo.ts';
+import type { MedoChat, MedoProviders, MobileModeState } from '../shared/medo.ts';
 import { firstMessageFault } from '../shared/launch-rules.ts';
 import type { FirstMessages } from './workspace-routes.ts';
 import { homeSignIn, systemUsageContext } from './usage.ts';
@@ -87,7 +87,14 @@ export function medoConversation(data: any): RecognizedConversation {
     activity: data.active ? 'working' : 'idle' };
 }
 
+export interface MedoMobile {
+  state(): MobileModeState;
+  observeCatalog(chats: MedoChat[], started: number): Promise<void> | void;
+  handle(request: Request, path: string): Promise<Response>;
+}
+
 interface MedoServices {
+  mobile?: MedoMobile;
   firstMessages?: FirstMessages;
   changed?: () => void;
   timeout?: () => void;
@@ -158,7 +165,14 @@ export async function handleMedoRequest(request: Request, url: URL, readOnly: bo
       return jsonResponse(await call({ operation: 'resources', paneId }), 200, { 'cache-control': 'no-store' });
     }
 
-    if (request.method === 'GET' && url.pathname === '/api/medo/catalog') return jsonResponse(await call({ operation: 'index' }), 200, { 'cache-control': 'no-store' });
+    if (services.mobile && (url.pathname === '/api/medo/mobile' || url.pathname.startsWith('/api/medo/mobile/')))
+      return await services.mobile.handle(request, url.pathname.slice('/api/medo/mobile'.length));
+    if (request.method === 'GET' && url.pathname === '/api/medo/catalog') {
+      const started = performance.now();
+      const catalog = await call({ operation: 'index' });
+      void services.mobile?.observeCatalog(catalog.chats, started);
+      return jsonResponse(services.mobile ? { ...catalog, mobileMode: services.mobile.state() } : catalog, 200, { 'cache-control': 'no-store' });
+    }
     if (request.method === 'GET' && url.pathname === '/api/medo/assistant') {
       return jsonResponse(await call({ operation: 'assistant_state', threadId: url.searchParams.get('thread') }), 200, { 'cache-control': 'no-store' });
     }

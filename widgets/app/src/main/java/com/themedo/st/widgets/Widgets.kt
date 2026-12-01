@@ -33,11 +33,12 @@ abstract class WidgetProvider(private val kind: Kind) : AppWidgetProvider() {
 class AgendaWidget : WidgetProvider(Kind.AGENDA)
 class TasksWidget : WidgetProvider(Kind.TASKS)
 class AgentsWidget : WidgetProvider(Kind.AGENTS)
+class MobileWidget : WidgetProvider(Kind.MOBILE)
 class MicWidget : WidgetProvider(Kind.MIC)
 
 object Widgets {
     private val providers = mapOf(Kind.AGENDA to AgendaWidget::class.java, Kind.TASKS to TasksWidget::class.java,
-        Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java)
+        Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java, Kind.MOBILE to MobileWidget::class.java)
     fun ids(context: Context, kind: Kind) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, providers.getValue(kind)))
 
@@ -49,6 +50,7 @@ object Widgets {
         val data = prefs.getString("feed-$kind", null)?.let { JSONObject(it) }
         val manager = AppWidgetManager.getInstance(c)
         val views = RemoteViews(c.packageName, when (kind) {
+            Kind.MOBILE -> R.layout.mobile_mode
             Kind.MIC -> R.layout.mic
             Kind.AGENTS -> R.layout.agents
             else -> R.layout.widget
@@ -68,6 +70,22 @@ object Widgets {
             }
             return PendingIntent.getActivity(c, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or
                 if (template) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
+        }
+        if (kind == Kind.MOBILE) {
+            val known = prefs.contains("mobile-revision")
+            val enabled = prefs.getBoolean("mobile-enabled", false)
+            val label = when {
+                connected == null -> "Connect S.T. mobile mode"
+                !known -> "Mobile mode, tap to synchronize"
+                enabled -> "Mobile mode on, tap to turn off"
+                else -> "Mobile mode off, tap to turn on"
+            }
+            views.setContentDescription(R.id.mode_tile, label)
+            views.setInt(R.id.mode_phone, "setColorFilter", if (enabled) 0xff70ec9c.toInt() else 0xffd0cdca.toInt())
+            views.setInt(R.id.mode_tile, "setBackgroundResource", if (enabled) R.drawable.mode_on else R.drawable.surface)
+            views.setOnClickPendingIntent(R.id.mode_tile, tap("mobile"))
+            manager.updateAppWidget(id, views)
+            return
         }
         if (kind == Kind.MIC) {
             views.setOnClickPendingIntent(R.id.mic, tap("voice"))
@@ -126,6 +144,10 @@ object Widgets {
 object Updates {
     fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false) {
         if (kind == Kind.MIC || Connection.current(c) == null) return
+        if (kind == Kind.MOBILE) {
+            MobileModeWorker.enqueue(c)
+            return
+        }
         val group = if (kind == Kind.AGENTS) "agents" else "planner"
         val job = OneTimeWorkRequest.Builder(RefreshWorker::class.java)
             .setInputData(Data.Builder().putString("group", group).build()).build()
@@ -162,7 +184,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : Worker(context
                 }
                 edit.putString("feed-$kind", feed.put("at", System.currentTimeMillis()).toString()).remove("error-$kind")
             }
-            if (Connection.current(c) == connection) edit.commit()
+            if (Connection.current(c) == connection) {
+                edit.commit()
+                if (agents) reply.optJSONObject("mobileMode")?.let { MobileModeWorker.remember(c, connection, it) }
+            }
         } catch (e: Exception) {
             if (Connection.current(c) == connection) for (kind in kinds) preferences(c).edit()
                 .putString("error-$kind", if (e is HttpFailure && e.status in 401..403) "Owner sign-in required" else "Offline · tap to retry").apply()

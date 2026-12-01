@@ -72,6 +72,7 @@ class TapActivity : Activity() {
             val conn = Connection.current(this) ?: return
             if (conn.api != intent.data?.getQueryParameter("origin")) return
             when (intent.action) {
+                "mobile" -> if (kind == Kind.MOBILE) MobileModeWorker.enqueue(this, tapped = true)
                 "page" -> WebLinks.open(this, conn, kind.page)
                 "add" -> WebLinks.open(this, conn, kind.page + if (kind == Kind.AGENTS) "?compose=1" else "?new=1")
                 "refresh" -> Updates.refresh(this, kind)
