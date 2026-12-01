@@ -70,7 +70,6 @@ test.each([
   ["copilot", "copilot-1.0.109-trust-logo-a", "Do you trust the files in this folder?"],
   ["copilot", "copilot-1.0.109-ask-32s", "Which color?"],
   ["grok", "grok-1.0.77-ask", "┃  Option A or option B?"],
-  ["agy", "agy-1.5.6-trust", "Do you trust the contents of this project?"],
 ])("answers %s's fallback card on a screen that stands still (%s)", async (agent, name, question) => {
   await withPane(agent, "blocked", recorded(name), async (pane) => {
     const prompt = (await card())!;
@@ -86,6 +85,18 @@ test("answers agy's question through its reader, as a card of its options", asyn
     const prompt = (await card())!;
     expect(prompt.fallback).not.toBe(true);
     expect(prompt.question).toBe("Which file would you like to create?");
+    expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
+    expect(pane.sent).toEqual(["enter"]);
+  });
+});
+
+test("answers agy's folder trust through its approval reader, as a card of its options", async () => {
+  await withPane("agy", "idle", recorded("agy-1.5.6-trust"), async (pane) => {
+    const prompt = (await card())!;
+    expect(prompt.fallback).not.toBe(true);
+    expect(prompt.kind).toBe("approval");
+    expect(prompt.question).toBe("Do you trust the contents of this project?");
+    expect(labels(prompt)).toEqual(["Yes, I trust this folder", "No, exit"]);
     expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 200, code: undefined });
     expect(pane.sent).toEqual(["enter"]);
   });

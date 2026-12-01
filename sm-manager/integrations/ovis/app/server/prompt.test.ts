@@ -5045,6 +5045,48 @@ ${omoRule}
     });
   });
 
+  test("answers an Antigravity tool confirmation by navigating to the chosen option and refuses a changed command", async () => {
+    const draw = (command: string, cursor: 0 | 1 | 2) => [
+      "Run Command",
+      "────────────────────────────────────────────────────────────────────",
+      "Full command:",
+      `  ${command}`,
+      "",
+      "Run this command?",
+      "",
+      `${cursor === 0 ? ">" : " "} 1. Yes, run command`,
+      `${cursor === 1 ? ">" : " "} 2. Yes, and use Auto mode until you exit (auto-approve edits and safe commands)`,
+      `${cursor === 2 ? ">" : " "} 3. No`,
+      ...(cursor === 1 ? ["", "  To make Auto the default, use /config → Agent Mode"] : []),
+      "",
+      "  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command",
+      "auto · esc to cancel                           Gemini 4 Neon · xhigh",
+    ].join("\n");
+
+    await withPane("agy", "blocked", draw("git status", 0), async (pane) => {
+      const prompt = (await card())!;
+      expect(prompt.fallback).not.toBe(true);
+      expect(prompt.kind).toBe("approval");
+      expect(prompt.options.map((option) => option.label)).toEqual([
+        "Yes, run command",
+        "Yes, and use Auto mode until you exit (auto-approve edits and safe commands)",
+        "No",
+      ]);
+      pane.onSent = (sent) => {
+        if (sent === "down") pane.screen = draw("git status", 1);
+      };
+      expect(await answer(prompt.id, { option_index: 1 })).toEqual({ status: 200, code: undefined });
+      expect(pane.sent).toEqual(["down", "enter"]);
+    });
+
+    await withPane("agy", "blocked", draw("git status", 0), async (pane) => {
+      const prompt = (await card())!;
+      pane.screen = draw("rm -rf /tmp/other", 0);
+      expect(await answer(prompt.id, { option_index: 0 })).toEqual({ status: 409, code: "prompt_changed" });
+      expect(pane.sent).toEqual([]);
+    });
+  });
+
   test("does not type a GJC Other answer into a dismissed or replaced editor", async () => {
     for (const next of ["Ready\n\n❯ ", gjcCustomScreen(1, "", "A different question?")]) {
       await withPane("gjc", "blocked", gjcCustomScreen(), async (pane) => {

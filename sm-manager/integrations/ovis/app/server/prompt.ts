@@ -1073,10 +1073,10 @@ async function readKnownPrompt(
     return { prompt: publicPrompt(parsed) };
   }
 
-  // Antigravity's question has a reader (dialogs/agy.ts); its other screens, the folder trust at start among them, stay
-  // with the fallback card and the picker guard, so it is named here and not in SCREEN_READ_AGENTS; dsh-tui's
-  // ask_user_question has a reader too (dialogs/dsh.ts), read only while herdr says the pane waits on the user, as
-  // its fallback card is: a panel's text on the screen of a dsh that is not asking takes no Enter
+  // Antigravity's question, tool confirmation, and workspace trust screens have readers (dialogs/agy.ts); any other
+  // unknown picker stays with the fallback card and picker guard, so it is named here and not in SCREEN_READ_AGENTS;
+  // dsh-tui's ask_user_question has a reader too (dialogs/dsh.ts), read only while herdr says the pane waits on the user,
+  // as its fallback card is: a panel's text on the screen of a dsh that is not asking takes no Enter
   if (!SCREEN_READ_AGENTS.has(agent) && agent !== "agy" && !(agent === "dsh-tui" && pane.agent_status === "blocked")) return { prompt: null };
   const piTranscript = agent === "pi" ? await piTranscriptPath(paneId).catch(() => null) : null;
   // pi-ask's ask_user form, as the web UI's pi extension reports it: answered through pi-ask, never keys
@@ -1443,7 +1443,7 @@ export async function shownPromptText(pane: HerdrPane, panes: HerdrPane[], optio
 const WAITING_RESPONDERS: ReadonlySet<string> = new Set([
   "claude-approval", "claude-confirm", "claude-plan", "claude-question", "claude-submit", "cmd-question",
   "codex-approval", "codex-question", "codex-async-question", "codex-queued-question", "codex-menu",
-  "agy-question", "hermes-approval", "hermes-question", "hermes-input", "omo-question", "omo-review", "omo-pending",
+  "agy-question", "agy-approval", "hermes-approval", "hermes-question", "hermes-input", "omo-question", "omo-review", "omo-pending",
   "omp-approval", "omp-question", "omp-submit", "opencode-v1-question", "opencode-question", "opencode-permission",
 ]);
 
