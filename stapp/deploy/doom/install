@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Run as the graphical desktop owner; install only into that user's home."""
+
+import argparse
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--output", required=True, help="Faceplate connector, e.g. HDMI-A-1")
+parser.add_argument("--width", required=True, type=int)
+parser.add_argument("--height", required=True, type=int)
+parser.add_argument("--add-to-steam", action="store_true",
+                    help="Use SteamOS's supported Add to Steam integration")
+parser.add_argument("--native", action="store_true",
+                    help="Stage the packaged game for SteamOS's newer native SDL controller driver")
+args = parser.parse_args()
+if args.width <= 0 or args.height <= 0 or os.geteuid() == 0:
+    parser.error("Use positive dimensions and run as the desktop user, without sudo.")
+source = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("launcher", source / "faceplate-doom.py")
+launcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(launcher)
+target = {"output": args.output, "width": args.width, "height": args.height}
+try:
+    target["edid_sha256"] = launcher.check_connector(target)
+except (RuntimeError, OSError) as error:
+    parser.error(str(error) + " Connect the faceplate before installation.")
+base = Path.home() / ".local/share/stapp-doom"
+base.mkdir(parents=True, exist_ok=True)
+subprocess.run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
+                "https://flathub.org/repo/flathub.flatpakrepo"], check=True)
+subprocess.run(["flatpak", "install", "--user", "--noninteractive", "-y", "flathub",
+                "org.chocolate_doom.ChocolateDoom"], check=True)
+if args.native:
+    # The engine and shareware remain the exact packaged versions. Copy only
+    # the SDL2 mixer/net libraries missing from SteamOS; use its system SDL.
+    subprocess.run(["flatpak", "run", "--user", "--filesystem=" + str(base),
+                    "--command=python3", launcher.APP, "-c", '''
+from pathlib import Path
+import shutil, sys
+base = Path(sys.argv[1]) / "native"
+for name in ("bin", "lib", "data"):
+    (base / name).mkdir(parents=True, exist_ok=True)
+for name in ("chocolate-doom", "chocolate-doom-setup"):
+    shutil.copy2("/app/bin/" + name, base / "bin" / name)
+for name in ("libSDL2_mixer-2.0.so.0", "libSDL2_net-2.0.so.0"):
+    shutil.copy2("/usr/lib/x86_64-linux-gnu/" + name, base / "lib" / name)
+shutil.copy2("/app/extra/doom/doom1.wad", base / "data/doom1.wad")
+''', str(base)], check=True)
+    environment = dict(os.environ, LD_LIBRARY_PATH=str(base / "native/lib"))
+    subprocess.run([str(base / "native/bin/chocolate-doom"), "--version"],
+                   env=environment, check=True)
+    target["native"] = True
+elif (base / "display.json").exists():
+    target["native"] = json.loads((base / "display.json").read_text()).get("native", False)
+if source != base:
+    shutil.copy2(source / "faceplate-doom.py", base / "faceplate-doom.py")
+(base / "display.json").write_text(json.dumps(target, indent=2) + "\n")
+profile = base / "profile"
+profile.mkdir(exist_ok=True)
+for name, values in (("default.cfg", launcher.DEFAULT), ("chocolate-doom.cfg", launcher.EXTRA)):
+    if not (profile / name).exists():
+        launcher.update_config(profile / name, values)
+desktop = Path.home() / ".local/share/applications/stapp-doom.desktop"
+desktop.parent.mkdir(parents=True, exist_ok=True)
+# Escape Desktop Entry reserved characters in the executable argument.
+path = str(base / "faceplate-doom.py")
+for char in ('\\', '"', '`', '$'):
+    path = path.replace(char, '\\' + char)
+path = path.replace('%', '%%')
+desktop.write_text(f'''[Desktop Entry]
+Type=Application
+Name=DOOM Faceplate
+Comment=Classic Doom on the faceplate with controller support
+Exec=/usr/bin/python3 "{path}"
+Icon=org.chocolate_doom.ChocolateDoom
+Terminal=false
+Categories=Game;ActionGame;
+Actions=Setup;
+
+[Desktop Action Setup]
+Name=Controller and sound settings
+Exec=/usr/bin/python3 "{path}" --setup
+
+''')
+if shutil.which("update-desktop-database"):
+    subprocess.run(["update-desktop-database", str(desktop.parent)], check=True)
+if args.add_to_steam:
+    helper = shutil.which("steamos-add-to-steam") or shutil.which("holo-add-to-steam")
+    if helper:
+        subprocess.run([helper, str(desktop)], check=True)
+        print("Requested a Steam library shortcut. Use a Gamepad layout in Steam Input.")
+    else:
+        print("SteamOS Add to Steam is unavailable; add the desktop entry through Steam manually.")
+print("Installed DOOM Faceplate in the application menu (Desktop Mode).")
+print("Turn on the controller before launch. RT selects menus, A goes back, Start opens the menu.")
+print("Nothing was added to autostart. Quit Doom to reveal the previous desktop or dashboard.")
