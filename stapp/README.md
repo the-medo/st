@@ -165,6 +165,44 @@ st show home
 
 Generated dashboards can contain tasks, events, notes and a clock. Generated apps can use inline CSS, JavaScript, Canvas or WebGL inside a sandboxed iframe. Keep assets self-contained. Codex can publish an app or save a dashboard through the local tools and show it on request.
 
+### Chocolate Doom on a directly connected faceplate
+
+In **Desktop Mode**, run the installer as the account that owns the graphical
+session. Supply the faceplate's connector and desktop dimensions, for example:
+
+```sh
+python3 deploy/doom/install --output HDMI-A-1 --width 800 --height 480
+```
+
+This installs the Chocolate Doom Flatpak for that user, uses its bundled Doom
+1.9 shareware episode, and adds **DOOM Faceplate** to the application menu.
+It records the connected screen's identity, selects the matching SDL display
+at each launch and refuses missing or ambiguous matches. It preserves the
+screen mode and the original 4:3 picture. Native Gaming Mode is not supported
+by this dedicated-display launcher. Nothing is added to autostart.
+
+Turn on the controller before launching. Left stick moves/strafes, right stick
+turns, RT fires, A uses doors/switches, LT runs, bumpers cycle weapons, Y toggles
+the map and Start opens the menu. In Chocolate Doom's menus, **RT selects or
+confirms, A goes back or cancels**, and the D-pad/sticks navigate. Use
+**Start → Quit Game → RT** to return to the previous desktop/dashboard.
+The application menu's secondary action opens the controller/sound settings.
+For a Steam Controller, pass `--add-to-steam` to the installer and launch its
+Steam library shortcut in Desktop Mode with a **Gamepad** Steam Input layout.
+This keeps Steam's desktop mouse/keyboard layout out of gameplay.
+On SteamOS, use `--native` when the Flatpak runtime cannot detect a newer
+controller. This stages the same packaged engine, shareware and SDL2 mixer/net
+libraries in the private installation, while using SteamOS's current SDL
+controller/display driver. Rerun the installer with `--native` to refresh that
+copy after a Chocolate Doom update.
+
+The private installation, settings and saves are under
+`~/.local/share/stapp-doom/`. Existing controls and volume settings survive
+launcher updates. Diagnose screen/controller detection with
+`python3 ~/.local/share/stapp-doom/faceplate-doom.py --check` from that desktop
+account. Launcher checks use `python3 tests/doom_launcher.py -v` and require
+neither a physical display nor a gamepad.
+
 ## Optional integrations
 
 ### Immich photos
