@@ -285,6 +285,35 @@ try {
   await page.waitForFunction(() =>
     document.body.textContent?.includes("Night mode off"),
   ); // authoritative status remains fixture-provided
+  let requestedNight = true;
+  let controlAvailable = true;
+  const nightActions: string[] = [];
+  await page.route("**/api/night-mode", async (route) => {
+    const posting = route.request().method() === "POST";
+    if (posting) {
+      const action = route.request().postDataJSON().action;
+      nightActions.push(action);
+      requestedNight = action === "on";
+    }
+    await route.fulfill({
+      status: posting && !controlAvailable ? 409 : 200,
+      contentType: "application/json",
+      body: JSON.stringify({ available: controlAvailable, night_mode: false,
+        night_mode_requested: requestedNight, mode: "desktop", token: "fixture",
+        error: controlAvailable ? null : "TV connected" }),
+    });
+  });
+  await page.reload();
+  const nightSwitch = page.getByRole("switch", { name: "Night mode on" });
+  await nightSwitch.waitFor();
+  assert.equal(await nightSwitch.getAttribute("aria-checked"), "true");
+  await page.getByText("Faceplate on · desktop mode", { exact: true }).waitFor();
+  controlAvailable = false;
+  await page.reload();
+  await nightSwitch.click();
+  await page.getByRole("switch", { name: "Night mode off" }).waitFor();
+  assert.deepEqual(nightActions, ["off"]);
+  await page.unroute("**/api/night-mode");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
   await page.getByRole("button", { name: "More", exact: true }).click();

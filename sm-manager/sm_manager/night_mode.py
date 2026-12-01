@@ -31,12 +31,14 @@ def properties(text):
 
 
 class Faceplate:
-    def __init__(self, config, drm=Path('/sys/class/drm'), runner=run, state_path=None):
+    def __init__(self, config, drm=Path('/sys/class/drm'), runner=run, state_path=None, preference_path=None):
         self.fingerprint = config.get('faceplate_edid_sha256', '').lower()
         self.drm = Path(drm)
         self.run = runner
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.state_path = state_path
+        self.preference_path = preference_path
+        self.night_requested = None
         self.forced_sleep = None
         if state_path and state_path.exists():
             try:
@@ -45,6 +47,25 @@ class Faceplate:
                     self.forced_sleep = saved
             except (OSError, ValueError):
                 pass
+        if preference_path and preference_path.exists():
+            try:
+                saved = json.loads(preference_path.read_text())
+                if (isinstance(saved, dict) and set(saved) == {'fingerprint', 'night_mode'}
+                        and saved['fingerprint'] == self.fingerprint
+                        and type(saved['night_mode']) is bool):
+                    self.night_requested = saved['night_mode']
+            except (OSError, ValueError):
+                pass
+
+    def remember_requested(self, night):
+        if self.preference_path:
+            self.preference_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            temporary = self.preference_path.with_suffix('.tmp')
+            temporary.write_text(json.dumps({'fingerprint': self.fingerprint, 'night_mode': night}))
+            temporary.chmod(0o600)
+            temporary.replace(self.preference_path)
+        self.night_requested = night
+        logging.info('Faceplate night mode requested: %s', 'on' if night else 'off')
 
     def remember(self, value):
         if self.state_path:
@@ -55,21 +76,25 @@ class Faceplate:
         self.forced_sleep = value
 
     def guard(self):
-        """Release our global Gamescope sleep flag when a TV is hot-plugged.
-
-        Keep ownership across helper restarts; never keep a newly attached TV
-        asleep because a prior night-mode command targeted the faceplate.
-        """
+        """Keep the requested night mode while releasing unsafe Gamescope sleep."""
         with self.lock:
-            if not self.forced_sleep:
+            if self.forced_sleep:
+                session = self.session()
+                if session != self.forced_sleep['session']:
+                    self.remember(None)
+                else:
+                    external = [d for d in self.displays() if not d['name'].startswith(('eDP-', 'LVDS-', 'DSI-'))]
+                    if len(external) != 1 or external[0]['fingerprint'] != self.forced_sleep['fingerprint']:
+                        self.run(self.command(session, 'gamescopectl', 'drm_sleep_external_screen', '0', extra=self.environment(session)))
+                        self.remember(None)
+            if self.night_requested is not True:
                 return
-            session = self.session()
-            if session != self.forced_sleep['session']:
+            target, _, session, reason = self.inspect()
+            if reason:
                 return
-            external = [d for d in self.displays() if not d['name'].startswith(('eDP-', 'LVDS-', 'DSI-'))]
-            if len(external) != 1 or external[0]['fingerprint'] != self.forced_sleep['fingerprint']:
-                self.run(self.command(session, 'gamescopectl', 'drm_sleep_external_screen', '0', extra=self.environment(session)))
-                self.remember(None)
+            if not target['night_mode']:
+                logging.info('Faceplate woke while night mode was requested; restoring sleep in %s mode.', session['mode'])
+                self.apply('on', remember_request=False)
 
     def displays(self):
         result = []
@@ -137,18 +162,26 @@ class Faceplate:
         try:
             target, _, session, reason = self.inspect()
             return {'available': reason is None, 'night_mode': target['night_mode'],
+                    'night_mode_requested': self.night_requested,
                     'mode': session['mode'], 'connector': target['name'], 'error': reason}
         except (ControlError, OSError) as error:
-            return {'available': False, 'night_mode': None, 'mode': None, 'error': str(error)}
+            return {'available': False, 'night_mode': None, 'night_mode_requested': self.night_requested,
+                    'mode': None, 'error': str(error)}
 
-    def apply(self, action):
+    def apply(self, action, *, remember_request=True):
         if action not in {'on', 'off', 'toggle'}:
             raise ControlError('Use on, off, toggle, or status.')
         with self.lock:
+            # An explicit cancellation must stop enforcement even while the
+            # screen is disconnected or Gaming Mode cannot control it alone.
+            if remember_request and (action == 'off' or (action == 'toggle' and self.night_requested is True)):
+                self.remember_requested(False)
+                action = 'off'
             target, displays, session, reason = self.inspect()
             if reason:
                 raise ControlError(reason)
-            night = not target['night_mode'] if action == 'toggle' else action == 'on'
+            current = self.night_requested if self.night_requested is not None else target['night_mode']
+            night = not current if action == 'toggle' else action == 'on'
             extra = self.environment(session)
             if session['mode'] == 'gaming':
                 args = ['gamescopectl', 'drm_sleep_external_screen', '1' if night else '0']
@@ -167,6 +200,8 @@ class Faceplate:
             identity = lambda ds: [(d['path'], d['fingerprint']) for d in ds]
             if reason or fresh_session != session or identity(displays) != identity(fresh_displays):
                 raise ControlError('The session or connected displays changed. Try again.')
+            if remember_request and self.night_requested is not night:
+                self.remember_requested(night)
             if session['mode'] == 'gaming' and night:
                 self.remember({'session': session, 'fingerprint': self.fingerprint})
             self.run(self.command(session, *args, extra=extra))
@@ -198,10 +233,12 @@ def request(action='status'):
 
 
 def serve(config):
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     path = socket_path()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
-    controller = Faceplate(config, state_path=path.parent / 'forced-sleep.json')
+    controller = Faceplate(config, state_path=path.parent / 'forced-sleep.json',
+                          preference_path=Path(config['data_dir']).expanduser() / 'faceplate-night-mode.json')
 
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):

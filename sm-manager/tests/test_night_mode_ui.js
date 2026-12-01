@@ -51,3 +51,21 @@ test('unavailable and failed controls show a reason and do not pretend the scree
   assert.equal(button.disabled, true);
   assert.equal(status.textContent, 'Session changed');
 });
+
+test('unexpected wakes keep the night switch on and allow cancellation while control is unavailable', async () => {
+  const calls = [];
+  let state = { available: true, night_mode: false, night_mode_requested: true, mode: 'desktop', token: 't' };
+  const { ui, button, status } = setup(async (url, options) => {
+    calls.push(options);
+    return reply(state);
+  });
+  await ui.refresh();
+  assert.equal(button.attrs['aria-checked'], 'true');
+  assert.match(status.textContent, /Faceplate on/);
+  state = { ...state, available: false, error: 'TV connected' };
+  await ui.refresh();
+  assert.equal(button.disabled, false);
+  button.click();
+  await tick();
+  assert.deepEqual(JSON.parse(calls.at(-1).body), { action: 'off' });
+});
