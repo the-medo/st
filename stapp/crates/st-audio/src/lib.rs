@@ -1,5 +1,9 @@
-//! Shared native wake/VAD/ASR state machine. Audio never leaves the endpoint.
+//! Native capture, speech gating, wake detection and endpointing.
+#[cfg(target_os = "linux")]
+mod room_gate;
 use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
+use room_gate::SpeechGate;
 use sherpa_onnx::{
     KeywordSpotter, KeywordSpotterConfig, OfflineRecognizer, OfflineRecognizerConfig, OnlineStream,
     VadModelConfig, VoiceActivityDetector,
@@ -22,56 +26,70 @@ pub enum Event {
 /// Streaming windowed-sinc low-pass resampling. State crosses callback boundaries.
 /// A fixed 32-tap filter prevents the aliasing of simple sample decimation.
 pub struct Resampler {
-    input_rate: f64,
-    next: f64,
-    base: i64,
-    samples: VecDeque<f32>,
+    step: usize,
+    phases: Vec<[f32; 32]>,
+    next: usize,
+    samples: Vec<f32>,
 }
 impl Resampler {
     pub fn new(rate: u32) -> Self {
+        // The fractional tap positions repeat exactly for integer sample rates.
+        let mut gcd = RATE;
+        let mut b = rate as usize;
+        while b != 0 {
+            (gcd, b) = (b, gcd % b);
+        }
+        let count = RATE / gcd;
+        let cutoff = (RATE as f64 / rate as f64).min(1.) * 0.9;
+        let phases = (0..count)
+            .map(|phase| {
+                let taps: [f64; 32] = std::array::from_fn(|i| {
+                    let x = i as f64 - 15. - phase as f64 / count as f64;
+                    let pi_x = std::f64::consts::PI * x;
+                    let sinc = if x == 0. {
+                        cutoff
+                    } else {
+                        (pi_x * cutoff).sin() / pi_x
+                    };
+                    sinc * (0.5 + 0.5 * (pi_x / 16.).cos())
+                });
+                let sum: f64 = taps.iter().sum();
+                taps.map(|v| (v / sum) as f32)
+            })
+            .collect();
         Self {
-            input_rate: rate as f64,
-            next: 16.,
-            base: 0,
-            samples: VecDeque::new(),
+            step: rate as usize / gcd,
+            phases,
+            next: 16 * count,
+            samples: Vec::new(),
         }
     }
     pub fn push(&mut self, input: &[f32]) -> Vec<f32> {
-        self.samples.extend(input);
-        let ratio = RATE as f64 / self.input_rate;
-        let cutoff = ratio.min(1.) * 0.9;
-        let mut output = Vec::new();
-        while self.next + 16. < (self.base + self.samples.len() as i64) as f64 {
-            let center = self.next.floor() as i64;
-            let mut total = 0.;
-            let mut weight = 0.;
-            for i in center - 15..=center + 16 {
-                let x = i as f64 - self.next;
-                let sinc = if x.abs() < 1e-9 {
-                    cutoff
-                } else {
-                    (std::f64::consts::PI * x * cutoff).sin() / (std::f64::consts::PI * x)
-                };
-                let window = 0.5 + 0.5 * (std::f64::consts::PI * x / 16.).cos();
-                let w = sinc * window;
-                if let Some(v) = self.samples.get((i - self.base) as usize) {
-                    total += *v as f64 * w;
-                    weight += w;
-                }
-            }
-            output.push((total / weight.max(1e-9)) as f32);
-            self.next += 1. / ratio;
-            let discard = (self.next.floor() as i64 - 16 - self.base).max(0) as usize;
-            for _ in 0..discard.min(self.samples.len()) {
-                self.samples.pop_front();
-                self.base += 1;
-            }
+        self.samples.extend_from_slice(input);
+        let count = self.phases.len();
+        let mut output = Vec::with_capacity(input.len() * count / self.step + 1);
+        while self.next / count + 16 < self.samples.len() {
+            let first = self.next / count - 15;
+            let taps = &self.phases[self.next % count];
+            output.push(
+                self.samples[first..first + 32]
+                    .iter()
+                    .zip(taps)
+                    .map(|(x, w)| x * w)
+                    .sum(),
+            );
+            self.next += self.step;
         }
+        let consumed = (self.next / count - 16).min(self.samples.len());
+        self.samples.drain(..consumed);
+        self.next -= consumed * count;
         output
     }
 }
 
 pub struct Engine {
+    #[cfg(target_os = "linux")]
+    gate: Option<SpeechGate>,
     kws: KeywordSpotter,
     stream: OnlineStream,
     vad: VoiceActivityDetector,
@@ -95,7 +113,7 @@ fn primed_stream(kws: &KeywordSpotter) -> OnlineStream {
     stream
 }
 impl Engine {
-    pub fn new(root: &Path) -> Result<Self> {
+    pub fn new(root: &Path, room: bool) -> Result<Self> {
         let folder = root.join("sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01");
         let mut c = KeywordSpotterConfig::default();
         let part = |prefix: &str| -> Result<String> {
@@ -115,7 +133,14 @@ impl Engine {
         c.model_config.tokens = Some(file(&folder, "tokens.txt")?);
         c.model_config.num_threads = 1;
         c.model_config.provider = Some("cpu".into());
-        c.keywords_file = Some(file(root, "st-keywords.txt")?);
+        if room {
+            // Require spoken letters. The single wordpiece "ST" can also start "Steve".
+            c.keywords_threshold = 0.12;
+            c.keywords_buf =
+                Some(include_str!("../../../assistant/audio/st-room-keywords.txt").into());
+        } else {
+            c.keywords_file = Some(file(root, "st-keywords.txt")?);
+        }
         let kws = KeywordSpotter::create(&c).context("Initialize keyword spotter")?;
         let stream = primed_stream(&kws);
         let mut v = VadModelConfig::default();
@@ -136,11 +161,13 @@ impl Engine {
             .ok()
             .and_then(|s| s.parse::<usize>().ok())
             .unwrap_or(120)
-            .clamp(15, 300);
+            .clamp(15, if room { 120 } else { 300 });
         v.silero_vad.max_speech_duration = max_seconds as f32;
         let vad =
             VoiceActivityDetector::create(&v, max_seconds as f32 + 5.).context("Initialize VAD")?;
         Ok(Self {
+            #[cfg(target_os = "linux")]
+            gate: room.then(SpeechGate::new),
             kws,
             stream,
             vad,
@@ -154,12 +181,26 @@ impl Engine {
     pub fn reset(&mut self) {
         self.active = None;
         self.pre.clear();
+        #[cfg(target_os = "linux")]
+        if self.gate.is_some() {
+            self.gate = Some(SpeechGate::new());
+        }
         self.quiet = 0;
         self.speech = false;
         self.stream = primed_stream(&self.kws);
         self.vad.reset();
     }
-    pub fn start(&mut self) {
+    pub fn captured(&self) -> Option<&[f32]> {
+        self.active.as_deref()
+    }
+    pub fn start_manual(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.gate.is_some() {
+            self.pre.clear();
+        }
+        self.start();
+    }
+    fn start(&mut self) {
         self.active = Some(self.pre.iter().copied().collect());
         self.speech = false;
         self.quiet = 0;
@@ -168,6 +209,14 @@ impl Engine {
             self.vad.accept_waveform(audio);
             self.speech = self.vad.detected();
         }
+    }
+    fn feed_keyword_audio(&mut self, samples: &[f32]) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(gate) = &mut self.gate {
+            return gate.feed(samples, &self.pre, &self.kws, &mut self.stream);
+        }
+        self.stream.accept_waveform(RATE as i32, samples);
+        true
     }
     pub fn push(&mut self, samples: &[f32]) -> Option<Event> {
         if let Some(active) = self.active.as_mut() {
@@ -197,11 +246,12 @@ impl Engine {
                 });
             }
         } else {
+            let check = self.feed_keyword_audio(samples);
             self.pre.extend(samples);
-            while self.pre.len() > RATE * 2 {
-                self.pre.pop_front();
+            self.pre.drain(..self.pre.len().saturating_sub(2 * RATE));
+            if !check {
+                return None;
             }
-            self.stream.accept_waveform(RATE as i32, samples);
             while self.kws.is_ready(&self.stream) {
                 self.kws.decode(&self.stream);
                 if self
@@ -342,6 +392,18 @@ mod tests {
         }
         assert!((out.len() as i32 - 16000).abs() < 20);
         assert!(out.iter().all(|x| (*x - 0.25).abs() < 0.001));
+    }
+    #[test]
+    fn fractional_resampling_keeps_filter_phase_across_callbacks() {
+        let signal: Vec<f32> = (0..44100)
+            .map(|i| (i as f32 * std::f32::consts::TAU * 13000. / 44100.).sin())
+            .collect();
+        let whole = Resampler::new(44100).push(&signal);
+        let mut resampler = Resampler::new(44100);
+        let chunked: Vec<f32> = signal.chunks(137).flat_map(|x| resampler.push(x)).collect();
+        assert_eq!(whole, chunked);
+        assert!(whole.len().abs_diff(RATE) < 20);
+        assert!(whole.iter().all(|x| x.abs() < 0.01));
     }
     #[test]
     fn wake_prefix_only() {

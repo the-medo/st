@@ -17,7 +17,11 @@ ROOT=Path(__file__).resolve().parents[1]
 BINARY=ROOT/'target/release'/('st-voice.exe' if os.name=='nt' else 'st-voice')
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--report',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--report',type=Path)
+    parser.add_argument('--room-fluid', action='store_true',
+                        help='Also exercise the installed Linux room dictation socket with synthetic audio')
+    args=parser.parse_args()
     # Fix synthesis noise so regression inputs are repeatable across runs.
     os.environ['STAPP_TTS_NOISE_SCALE']='0.0001'
     os.environ['STAPP_TTS_NOISE_SCALE_W']='0.0001'
@@ -47,6 +51,49 @@ def main():
             path=synth(name,text);result=run(name,'--check-audio',path)
             assert f'confirmed_count: {expected}' in result,(name,result)
             if expected:assert 'transcript:' in result,result
+        if args.room_fluid:
+            dialogue = synth('tv-dialogue', "The show returns after the break. Stay with us for the evening news. Okay, Steve, let's check the weather.")
+            bare = synth('bare-initials', 'S T. Please list my tasks.')
+            for clip in [dialogue, bare, root/'no-wake.wav', root/'neighbor.wav']:
+                result = run(clip.stem+'-room', '--check-room-audio', clip)
+                assert 'wake_count: 0' in result, (clip, result)
+            for name, phrase in [('hey', 'air quality'), ('okay', 'list my tasks')]:
+                result = run(name+'-room', '--check-room-audio', root/(name+'.wav'))
+                assert 'confirmed_count: 1' in result and phrase in result.lower(), result
+
+            with wave.open(str(root/'hey.wav')) as w:
+                params = w.getparams()
+                hey = w.readframes(w.getnframes())
+            with wave.open(str(root/'okay.wav')) as w:
+                okay = w.readframes(w.getnframes())
+            delayed = root/'delayed-wakes.wav'
+            with wave.open(str(delayed), 'wb') as w:
+                w.setparams(params)
+                for delay, phrase in [(4.137, hey), (2.761, okay), (4.526, hey), (3.587, okay)]:
+                    w.writeframes(bytes(2 * round(delay * params.framerate)))
+                    w.writeframes(phrase)
+            result = run('room-wakes-after-silence', '--check-room-audio', delayed)
+            assert 'confirmed_count: 4' in result, result
+
+            # Two independent utterances mixed at the same sample rate. The
+            # dialogue begins three seconds before the user addresses S.T.
+            with wave.open(str(root/'okay.wav')) as w:
+                params = w.getparams()
+                foreground = array.array('h', w.readframes(w.getnframes()))
+            with wave.open(str(dialogue)) as w:
+                assert w.getframerate() == params.framerate and w.getnchannels() == 1
+                background = array.array('h', w.readframes(w.getnframes()))
+            lead = 3 * params.framerate
+            combined = array.array('h', (round(
+                (0.65 * foreground[i-lead] if i >= lead else 0)
+                + (0.20 * background[i] if i < len(background) else 0)
+            ) for i in range(lead + len(foreground))))
+            mix = root/'room-mix.wav'
+            with wave.open(str(mix), 'wb') as w:
+                w.setparams(params)
+                w.writeframes(combined.tobytes())
+            result = run('room-dialogue-overlap', '--check-room-audio', mix)
+            assert 'confirmed_count: 1' in result and 'list my tasks' in result.lower(), result
         silence=root/'silence.wav'
         with wave.open(str(silence),'w') as w:
             w.setnchannels(1);w.setsampwidth(2);w.setframerate(48000);w.writeframes(b'\0'*(48000*2*60))

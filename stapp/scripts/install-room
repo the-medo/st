@@ -2,6 +2,7 @@
 """Install room voice as the SteamOS user who owns the physical audio devices."""
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -36,15 +37,11 @@ cache = home / ".cache/stapp/models"
 venv = home / ".local/share/stapp-voice-venv"
 for path in (base, conf, state, cache):
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
-shutil.copy2(binary, base / "st-voice")
-(base / "st-voice").chmod(0o755)
 
 
 def run(*cmd, **opts):
     return subprocess.run(cmd, check=True, **opts)
 
-
-import json
 
 probe = run(
     "ssh",
@@ -56,24 +53,31 @@ probe = run(
     args.ssh,
     "stctl",
     "bridge",
-    input='{"op":"projects"}\n',
+    input='{"op":"projects"}\n{"op":"room_dictation","action":"status"}\n',
     capture_output=True,
     text=True,
 )
-if "result" not in json.loads(probe.stdout):
+replies = [json.loads(line) for line in probe.stdout.splitlines()]
+if not replies or "result" not in replies[0]:
     p.error("Pair the room SSH key first")
+if len(replies) != 2 or not (replies[1].get("result") or {}).get("configured"):
+    p.error("Install the shared Fluid worker and updated room stctl bridge on the coordinator")
 assets = root / "audio" if (root / "audio").is_dir() else root.parent / "assistant/audio"
 run(sys.executable, str(models), str(cache), str(assets))
 import ctypes
 try: ctypes.CDLL("libespeak-ng.so.1")
 except OSError: p.error("Install eSpeak NG (libespeak-ng.so.1) before starting native speech")
 names = run(
-    str(base / "st-voice"), "--list", capture_output=True, text=True
+    str(binary), "--list", capture_output=True, text=True
 ).stdout.splitlines()
 if "input: " + args.mic not in names:
     p.error("Selected microphone not found. Available: " + ", ".join(names))
 if "output: " + args.speaker not in names:
     p.error("Selected output not found. Available: " + ", ".join(names))
+staged = base / "st-voice.new"
+shutil.copy2(binary, staged)
+staged.chmod(0o755)
+staged.replace(base / "st-voice")
 settings = {
     "STAPP_DEVICE": "room", "STAPP_SSH": args.ssh,
     "STAPP_MIC": args.mic, "STAPP_SPEAKER": args.speaker,

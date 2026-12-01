@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod dictation;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -129,6 +131,10 @@ impl Client {
         #[cfg(unix)]
         use std::io::Read;
         use std::time::Duration;
+        #[cfg(target_os = "linux")]
+        if self.host.is_none() && req["op"] == "room_dictation" {
+            return dictation::exchange(&self.device, req);
+        }
         let mut msg = req.clone();
         msg["device"] = json!(self.device);
         let mut line = serde_json::to_vec(&msg)?;

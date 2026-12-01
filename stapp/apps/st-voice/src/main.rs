@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod fluid;
 mod management;
 mod output;
 mod ui;
@@ -42,6 +43,9 @@ struct Args {
     /// Run wake/VAD on a WAV fixture without a microphone or network.
     #[arg(long)]
     check_audio: Option<PathBuf>,
+    /// Exercise the room gate and shared Fluid socket with a WAV; never submit a request.
+    #[arg(long, conflicts_with = "check_audio")]
+    check_room_audio: Option<PathBuf>,
     #[arg(long)]
     transcribe: Option<PathBuf>,
     #[arg(long)]
@@ -328,6 +332,8 @@ fn listen(
         )?,
         _ => anyhow::bail!("Unsupported microphone format"),
     };
+    let room = cfg!(target_os = "linux") && args.device == "room";
+    let mut fluid = None;
     let mut resampler = Resampler::new(config.sample_rate.0);
     let mut claim = None;
     let mut manual = args.record_once;
@@ -338,7 +344,8 @@ fn listen(
     let _ = std::fs::remove_file(state.join("capture-error.txt"));
     stage.store(0, Ordering::Relaxed);
     if args.record_once {
-        engine.start();
+        engine.start_manual();
+        fluid = room.then(|| fluid::Recording::start(args.ssh.clone()));
         let id = uuid::Uuid::new_v4().to_string();
         atomic_write(
             &state.join("active-capture.json"),
@@ -358,7 +365,11 @@ fn listen(
         }
         let paused = suspended.load(Ordering::Relaxed) != 0 || state.join("muted").exists();
         if paused || was_suspended {
-            engine.reset();
+            if !was_suspended || !paused {
+                fluid.take();
+                engine.reset();
+                resampler = Resampler::new(config.sample_rate.0);
+            }
             release(&mut claim, &mut client);
             while rx.try_recv().is_ok() {}
             was_suspended = paused;
@@ -367,7 +378,10 @@ fn listen(
             continue;
         }
         if state.join("stop").exists() {
+            fluid.take();
             engine.reset();
+            resampler = Resampler::new(config.sample_rate.0);
+            while rx.try_recv().is_ok() {}
             release(&mut claim, &mut client);
             let _ = std::fs::remove_file(state.join("stop"));
             stage.store(0, Ordering::Relaxed);
@@ -388,7 +402,8 @@ fn listen(
                 continue;
             }
             if claim.is_none() {
-                engine.start();
+                engine.start_manual();
+                fluid = room.then(|| fluid::Recording::start(args.ssh.clone()));
                 manual = true;
                 test_id = if command["action"] == "test_recording" {
                     command["id"].as_str().map(str::to_owned)
@@ -408,7 +423,9 @@ fn listen(
         let count = lost.load(Ordering::Relaxed);
         if count != dropped {
             dropped = count;
+            fluid.take();
             engine.reset();
+            resampler = Resampler::new(config.sample_rate.0);
             release(&mut claim, &mut client);
             while rx.try_recv().is_ok() {}
             let _ = atomic_write(
@@ -434,6 +451,7 @@ fn listen(
                 output::earcon(args.speaker.as_deref(), false, &state.join("stop-speech"));
                 match client.exchange(&json!({"op":"wake","id":id})) {
                     Ok(v) if v["accepted"] == true => {
+                        fluid = room.then(|| fluid::Recording::start(args.ssh.clone()));
                         atomic_write(
                             &state.join("active-capture.json"),
                             &json!({"id":id}).to_string(),
@@ -451,10 +469,26 @@ fn listen(
                     output::earcon(args.speaker.as_deref(), true, &state.join("stop-speech"));
                     stage.store(2, Ordering::Relaxed);
                     suspended.fetch_or(2, Ordering::Relaxed);
-                    let text = asr.transcribe_raw(&audio);
+                    let text = match fluid.take() {
+                        Some(recording) => recording.finish(&audio),
+                        None => asr.transcribe_raw(&audio),
+                    };
                     suspended.fetch_and(!2, Ordering::Relaxed);
                     while rx.try_recv().is_ok() {}
-                    let raw = text?;
+                    let raw = match text {
+                        Ok(raw) => raw,
+                        Err(err) => {
+                            let _ = client.exchange(&json!({"op":"release_wake","id":id}));
+                            if let Some(test) = test_id.take() {
+                                atomic_write(
+                                    &state.join("test-recording.json"),
+                                    &json!({"id":test,"status":"error","error":err.to_string()})
+                                        .to_string(),
+                                )?;
+                            }
+                            return Err(err);
+                        }
+                    };
                     if state.join("stop").exists()
                         || state.join("muted").exists()
                         || state.join("quit").exists()
@@ -533,6 +567,8 @@ fn listen(
                             std::fs::remove_file(path)?;
                         }
                         stage.store(3, Ordering::Relaxed);
+                    } else {
+                        let _ = client.exchange(&json!({"op":"release_wake","id":id}));
                     }
                     if args.record_once {
                         return Ok(());
@@ -541,6 +577,7 @@ fn listen(
                 stage.store(0, Ordering::Relaxed);
             }
             Some(Event::Empty) => {
+                fluid.take();
                 if let Some(test) = test_id.take() {
                     atomic_write(
                         &state.join("test-recording.json"),
@@ -551,6 +588,9 @@ fn listen(
                 stage.store(0, Ordering::Relaxed);
             }
             None => {}
+        }
+        if let (Some(recording), Some(audio)) = (&mut fluid, engine.captured()) {
+            recording.feed(audio);
         }
         asr.unload_if_idle();
     }
@@ -670,13 +710,20 @@ fn main() -> Result<()> {
     if let Some(command) = &args.control {
         return control(&args, &state, command);
     }
-    if let Some(path) = &args.check_audio {
+    let room = cfg!(target_os = "linux") && args.device == "room";
+    if let Some(path) = args.check_audio.as_ref().or(args.check_room_audio.as_ref()) {
+        let shared = args.check_room_audio.is_some();
+        anyhow::ensure!(
+            !shared || room,
+            "Room fixture requires the Linux room device"
+        );
+        let mut fluid = None;
         let wave =
             sherpa_onnx::Wave::read(path.to_str().context("WAV path")?).context("Read WAV")?;
         let mut r = Resampler::new(wave.sample_rate() as u32);
         let mut audio = r.push(wave.samples());
         audio.extend(vec![0.; 6 * st_audio::RATE]);
-        let mut engine = Engine::new(&models)?;
+        let mut engine = Engine::new(&models, room)?;
         let mut asr = Transcriber::new(&models, &args.language);
         let mut wakes = 0;
         let mut confirmed = 0;
@@ -684,10 +731,14 @@ fn main() -> Result<()> {
             match engine.push(chunk) {
                 Some(Event::Wake) => {
                     wakes += 1;
+                    fluid = shared.then(|| fluid::Recording::start(args.ssh.clone()));
                     println!("wake");
                 }
                 Some(Event::Dictation(samples)) | Some(Event::Limit(samples)) => {
-                    let raw = asr.transcribe_raw(&samples)?;
+                    let raw = match fluid.take() {
+                        Some(recording) => recording.finish(&samples)?,
+                        None => asr.transcribe_raw(&samples)?,
+                    };
                     if let Some(text) = st_audio::confirmed_wake(&raw) {
                         if !text.is_empty() {
                             confirmed += 1;
@@ -697,8 +748,14 @@ fn main() -> Result<()> {
                         println!("rejected wake phrase");
                     }
                 }
-                Some(Event::Empty) => println!("empty"),
+                Some(Event::Empty) => {
+                    fluid.take();
+                    println!("empty");
+                }
                 None => {}
+            }
+            if let (Some(recording), Some(audio)) = (&mut fluid, engine.captured()) {
+                recording.feed(audio);
             }
         }
         println!("wake_count: {wakes}");
@@ -781,9 +838,12 @@ fn main() -> Result<()> {
         });
     }
     args = management::configured(&args, &state);
-    let mut engine = Engine::new(&models)?;
+    let mut engine = Engine::new(&models, room)?;
     let mut asr = Transcriber::new(&models, &args.language);
     loop {
+        if state.join("quit").exists() {
+            break;
+        }
         if state.join("reload").exists() {
             let _ = std::fs::remove_file(state.join("reload"));
             args = management::configured(&args, &state);

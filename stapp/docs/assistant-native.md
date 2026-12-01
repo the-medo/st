@@ -4,8 +4,8 @@ The coordinator uses Cloudflare Clef Flash for advisory routing and Codex's
 subscription-authenticated app-server for `gpt-6-luna` with low reasoning. No
 OpenAI API key is needed for this agent path. Cloudflare inference uses the
 separate account token described in [routing maintenance](assistant-routing.md).
-There is no local decision model. Wake detection, transcription and speech run
-locally in the Rust endpoint.
+Wake detection and speech output run in the native client. Linux room transcription
+uses the Steam Machine’s local Fluid service shared with Agents dictation.
 
 ## Installed pieces and behavior
 
@@ -15,7 +15,7 @@ locally in the Rust endpoint.
 - `worker.py`: Clef/context/discovery, up to two active agent turns, independent
   conversations, same-thread follow-ups, compact speech. App-server processes are
   reused and retired after five minutes with no active jobs.
-- `st-voice`: CPAL capture, sherpa keyword spotting/Silero VAD/Whisper base,
+- `st-voice`: CPAL capture, sherpa keyword spotting, Silero endpoint detection,
   native Piper output using eSpeak NG phonemes, local controls and durable outbox.
 - Windows uses the same Rust core and a small topmost popup with `NOACTIVATE`.
   Linux uses a user service and a local status file. There is no Python runtime
@@ -38,17 +38,31 @@ full `display_text` and short `speech_text`. The latter is limited to 45 words.
 
 ## Speech use
 
-Say **Hey ST** or **Okay ST**, then dictate. Silence ends recording. The current
-recording limit is 120 seconds; a short cue marks recording start/end.
-`STAPP_MAX_RECORDING_SECONDS` allows 15–300 seconds. VAD uses 700 ms of silence
-plus a 500 ms hangover; increase `STAPP_ENDPOINT_SILENCE_MS` (200–3000) if pauses
-inside dictation should remain in the same request. Whisper
-uses overlapping 25-second windows so longer dictation is not silently reduced
-to its first window. Empty captures are discarded. A two-second pre-roll preserves
-the command opening and lets transcription remove the full wake phrase. Full ASR
-confirms that phrase before submission; a provisional keyword hit on “Hey Steve”
-is discarded. This protects actions but can still briefly open capture. Wake
-accuracy with the owner’s voice and ambient sound needs physical calibration.
+Say **Hey S.T.** or **Okay S.T.**, pronouncing the letters “ess tee”, then your
+request. The Linux room microphone works in three stages.
+
+1. WebRTC checks 20 ms frames for speech. A rolling two seconds of audio stay in RAM.
+2. During speech, the English sherpa-onnx GigaSpeech Zipformer 3.3M INT8 spotter
+   checks for the two wake phrases. It replays the onset and waits through brief pauses.
+   TV dialogue can keep this stage running. A single microphone can also hear the
+   actual wake phrase coming from the TV.
+3. On an accepted wake claim, the room client streams the utterance, including
+   the buffered opening, through its paired bridge to Fluid Speech Pro. Fluid
+   must hear the wake phrase at the start before the client submits a command.
+   A manual recording skips the wake check. The shared worker exits after five
+   minutes of inactivity across the room microphone and Agents dictation.
+
+In a real-time test on the 12-thread Steam Machine, the native listener used
+about 77 MiB RSS, 0.6–0.7% of one logical CPU in silence, and roughly 3% of one
+logical CPU during synthetic TV dialogue. These are listener-process measurements
+with a virtual microphone. In a separate mix, equally loud overlapping voices
+masked the wake phrase. Physical microphone placement remains untested.
+
+Silence ends capture. A cue marks the start and end. The room limit is 120
+seconds. `STAPP_MAX_RECORDING_SECONDS` allows 15–120 seconds for the room and
+15–300 seconds for Whisper endpoints. Silero uses 700 ms of silence plus a 500 ms
+hangover. Increase `STAPP_ENDPOINT_SILENCE_MS` (200–3000) for longer pauses.
+The Windows client uses local Whisper Base with overlapping 25-second windows.
 
 A pending question on that device consumes the next spoken response, including
 bare answers such as “blue” or “yes.” Say “New request: …” to start a separate
@@ -66,7 +80,7 @@ being submitted later. Speech cursors are persisted before playback: after a cra
 a spoken line can be skipped, but it is not spoken twice and its text is retained.
 
 ASR and TTS are loaded on demand and released after five idle minutes. KWS/VAD
-remain resident. The default voice is English Lessac. Multilingual Whisper input
+remain resident. The default voice is English Lessac. On Whisper endpoints, multilingual input
 is enabled; set `STAPP_LANGUAGE=cs` or `en` if language detection is unreliable.
 For another compatible Piper voice, set `STAPP_TTS_MODEL_DIRECTORY` to a directory
 with its ONNX model, `.onnx.json`, `tokens.txt` and matching `espeak-ng-data`; the
@@ -86,6 +100,13 @@ target/release/st-voice --list
 Models and downloads stay outside Git, with SHA-256 pins in
 `assistant/audio/models.json`. The official sherpa Rust/native release is pinned
 to 2.0.3. Linux also needs `libespeak-ng.so.1` (eSpeak NG).
+
+Install the Fluid worker with `python3 sm-manager/services/dictation/install.py`
+from the repository root as the coordinator owner. The paired room key must use
+the `stctl` bridge from this revision. The bridge accesses the owner's private
+socket. To check a WAV through the whole recognition path without submitting a
+command, run `target/release/st-voice --check-room-audio sample.wav` from
+`stapp` as the owner, or add `--ssh stapp-room` from the paired device.
 
 Pair the device using the existing forced-command SSH setup, then install as
 the logged-in user who owns PipeWire:
