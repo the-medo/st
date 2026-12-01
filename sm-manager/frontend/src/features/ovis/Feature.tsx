@@ -1,5 +1,6 @@
 import { setApplicationName } from "../../../../integrations/ovis/app/src/lib/i18n";
 import { agentsShortcuts } from "./shortcuts";
+import { agentsArtifacts } from "./ArtifactLinks";
 import { ovisTheme } from "@st/theme/ovis";
 import { themeName } from "@st/theme";
 import "@st/theme/ovis.css";
@@ -48,7 +49,7 @@ export default function Feature({ workmode }: { workmode: boolean }) {
         {reader ? (
           <FileReader target={reader} />
         ) : (
-          <App hostShortcuts={agentsShortcuts} />
+          <App hostShortcuts={agentsShortcuts} hostArtifacts={agentsArtifacts} />
         )}
       </SettingsProvider>
     </RenderBoundary>

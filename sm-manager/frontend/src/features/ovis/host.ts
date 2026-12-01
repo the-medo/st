@@ -199,8 +199,10 @@ const hostHistory = new Proxy({} as History, {
         if (host) {
           // The router changes the address before React commits host.active.
           // A late terminal update must not pull navigation back into Agents.
-          if (host.active && /^\/agents(?:\/|$)/.test(globalThis.location.pathname) && url) {
-            const next = routeUrl(url);
+          if (host.active && /^\/agents(?:\/|$)/.test(globalThis.location.pathname)) {
+            // Mobile sheets push state without changing the address. Preserve
+            // those entries too, so Back closes the sheet before leaving Agents.
+            const next = routeUrl(url || globalThis.location.href);
             host.navigate(
               next.pathname + next.search + next.hash,
               key === "replaceState",

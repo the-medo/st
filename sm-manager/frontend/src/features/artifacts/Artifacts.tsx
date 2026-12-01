@@ -14,7 +14,6 @@ import {
   File,
   FolderOpen,
   History,
-  Layers,
   Pencil,
   Plus,
   Search,
@@ -23,6 +22,8 @@ import {
 } from "lucide-react";
 import { api, bytes, usePoll } from "../../lib/api";
 import { Modal, Notice } from "../../components/Ui";
+import { ArtifactIcon } from "../../components/ArtifactIcon";
+import { ArtifactPreview as Preview } from "./ArtifactPreview";
 import {
   agentsSelection,
   recentConversations,
@@ -47,48 +48,6 @@ const ExcalidrawEditor = lazy(() =>
   })),
 );
 
-function Preview({ item, large = false }: { item: Artifact; large?: boolean }) {
-  const url = item.preview_base
-    ? item.preview_base +
-      item.entrypoint.split("/").map(encodeURIComponent).join("/")
-    : fileUrl(item.id, item.revision, item.entrypoint);
-  if (item.mime === "text/html")
-    return (
-      <div className={large ? "artifact-page" : "artifact-thumbnail"}>
-        <iframe
-          src={url}
-          title={`${item.title} preview`}
-          loading="lazy"
-          sandbox={large ? "allow-scripts" : ""}
-          tabIndex={large ? 0 : -1}
-        />
-      </div>
-    );
-  if (item.mime.startsWith("image/"))
-    return (
-      <img
-        className="artifact-image"
-        src={url}
-        alt={item.title}
-        loading="lazy"
-      />
-    );
-  if (item.mime === "application/pdf" && large)
-    return (
-      <iframe className="artifact-page" src={url} title={`${item.title} PDF`} />
-    );
-  return (
-    <div className="artifact-file-preview">
-      <File size={large ? 72 : 48} />
-      <span>
-        {item.mime === "application/pdf"
-          ? "PDF document"
-          : item.entrypoint.split(".").pop()?.toUpperCase()}
-      </span>
-    </div>
-  );
-}
-
 function encode(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -109,7 +68,14 @@ export function Artifacts() {
     token: string;
   }>("/api/artifacts", 10000);
   const [query, setQuery] = useState("");
-  const [project, setProject] = useState("__all");
+  const project = params.get("project") ?? "__all";
+  const setProject = (id: string) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (id === "__all") next.delete("project");
+      else next.set("project", id);
+      return next;
+    });
   const [original, setOriginal] = useState<string | null>(null);
   const [shared, setShared] = useState(false);
   const [upload, setUpload] = useState(false);
@@ -532,7 +498,7 @@ export function Artifacts() {
           </div>
           {!shown.length && library.data && (
             <div className="artifact-empty">
-              <Layers size={40} />
+              <ArtifactIcon size={40} />
               <h2>
                 {items.length
                   ? "No matching artifacts"

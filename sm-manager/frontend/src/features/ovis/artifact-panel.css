@@ -1,0 +1,90 @@
+.st-ovis-root .st-artifact-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: var(--file-panel-shown-w);
+  flex: 0 0 var(--file-panel-shown-w);
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg-panel);
+}
+.st-ovis-root .st-artifact-panel-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  color: var(--text);
+}
+.st-ovis-root .st-artifact-panel-content:focus { outline: none; }
+.st-ovis-root .st-artifact-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.st-ovis-root .st-artifact-panel-heading > svg { flex: none; color: var(--text-dim); }
+.st-ovis-root .st-artifact-panel-heading h2 {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-ovis-root .st-artifact-panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.st-ovis-root .st-artifact-panel-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.st-ovis-root .st-artifact-library-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.st-ovis-root .st-artifact-library-link:hover { background: var(--bg-hover); }
+.st-ovis-root .st-artifact-library-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-ovis-root .st-artifact-panel-notice { margin: 0; padding: 16px; font-size: 13px; }
+.st-ovis-root .st-artifact-panel-notice button { margin-left: 8px; }
+.st-ovis-root .st-artifact-panel-preview { display: flex; flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
+.st-ovis-root .st-artifact-panel-preview .artifact-page,
+.st-ovis-root .st-artifact-panel-preview .artifact-page > iframe {
+  display: block;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  background: var(--bg);
+}
+.st-ovis-root .st-artifact-panel-preview .artifact-image { width: 100%; height: 100%; object-fit: contain; }
+.st-ovis-root .st-artifact-panel-preview .artifact-file-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: var(--text-dim);
+  padding: 24px;
+}
+.st-ovis-root .st-artifact-dialog { display: flex; flex-direction: column; height: min(850px, 90dvh); padding: 0; overflow: hidden; }
+.st-ovis-root .st-artifact-dialog > header { margin: 0; padding: 16px; border-bottom: 1px solid var(--border); }
+.st-ovis-root .st-artifact-dialog > header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-ovis-root .app-body:has(.file-panel-resizer.is-dragging) .st-artifact-panel iframe { pointer-events: none; }

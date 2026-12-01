@@ -14,7 +14,6 @@ import {
   ChevronRight,
   ExternalLink,
   FolderGit2,
-  Files,
   GitPullRequest,
   HardDrive,
   House,
@@ -27,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import herdrIcon from "../assets/herdr.svg";
+import { ArtifactIcon } from "../components/ArtifactIcon";
 import {
   AgentActivity,
   type AgentActivityState,
@@ -49,7 +49,7 @@ export const navigation = [
   ["dbs", "DBs", "/db.svg", "D"],
 ] as const;
 const icons = {
-  artifacts: Files,
+  artifacts: ArtifactIcon,
   overview: LayoutDashboard,
   projects: FolderGit2,
   containers: PanelsTopLeft,

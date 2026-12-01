@@ -331,6 +331,8 @@ try {
     });
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
+  await page.waitForURL((url) => url.searchParams.get("project") === "garden");
+  await projectCard.waitFor({ state: "hidden" });
   assert.equal(
     await page.locator(".artifact-card").count(),
     0,
