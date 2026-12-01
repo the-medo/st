@@ -4,6 +4,7 @@ import { Notice, Panel } from "../components/Ui";
 type Night = {
   available: boolean;
   night_mode: boolean;
+  night_mode_requested?: boolean | null;
   mode: string;
   token: string;
   error?: string;
@@ -14,6 +15,8 @@ export function Faceplate() {
     2000,
   );
   const night = usePoll<Night>("/api/night-mode", 5000);
+  const nightOn =
+    night.data?.night_mode_requested ?? night.data?.night_mode ?? false;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const change = async () => {
@@ -27,7 +30,7 @@ export function Faceplate() {
           "Content-Type": "application/json",
           "X-SM-Token": night.data.token,
         },
-        body: JSON.stringify({ action: night.data.night_mode ? "off" : "on" }),
+        body: JSON.stringify({ action: nightOn ? "off" : "on" }),
       });
       if (result.error) throw new Error(result.error);
       night.refresh();
@@ -44,13 +47,17 @@ export function Faceplate() {
       actions={
         <button
           role="switch"
-          aria-checked={night.data?.night_mode ?? false}
-          disabled={busy || !night.data?.available || !!night.error}
+          aria-checked={nightOn}
+          disabled={
+            busy ||
+            (!night.data?.available && !night.data?.night_mode_requested) ||
+            !!night.error
+          }
           onClick={() => void change()}
         >
           {busy
             ? "Changing screen power…"
-            : `Night mode ${night.data?.night_mode ? "on" : "off"}`}
+            : `Night mode ${nightOn ? "on" : "off"}`}
         </button>
       }
     >
@@ -66,6 +73,14 @@ export function Faceplate() {
             : "Screen power unavailable"}
         </small>
       </p>
+      {nightOn && (
+        <p>
+          <small>
+            Night mode stays on until you turn it off. Unexpected wakes are put
+            back to sleep.
+          </small>
+        </p>
+      )}
       {frame.error && (
         <Notice retry={frame.refresh}>
           Display connection unavailable. Any visible image is the last capture.

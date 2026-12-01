@@ -345,8 +345,9 @@ Running directly from the checkout needs no package installation.
 ### Faceplate night mode and `st`
 
 Open **Devices → Faceplate → Night mode** to put the faceplate to sleep or wake
-it. The switch reports confirmed screen power, including changes made from the
-CLI. `on` means night mode on (screen off):
+it. The switch shows your saved night-mode setting; the status underneath reports
+confirmed screen power, including changes made from the CLI.
+`on` means keep the faceplate asleep until night mode is explicitly turned off:
 
 ```bash
 st night on
@@ -385,9 +386,15 @@ current Gamescope socket. **Gamescope cannot independently sleep two external
 screens**: with another external display connected, the control is unavailable
 and explains why. While the helper runs, it releases its own global sleep flag
 within a few seconds if a TV is connected afterward. This is not support for a
-second independent Gaming Mode output. Desktop DPMS can wake on local input;
-there is no persistent night schedule, input suppression, or automatic reapply
-after changing desktop/gaming sessions.
+second independent Gaming Mode output. Night mode's requested state is saved
+privately in `data_dir/faceplate-night-mode.json`, bound to the paired display's
+identity. The helper checks every two seconds and restores sleep after unexpected
+wakes, helper restarts, reboot or Desktop/Gaming session changes. Desktop input
+can still briefly wake the display before it is put back to sleep. In Gaming Mode
+with another external display, enforcement pauses to protect the TV and resumes
+when the faceplate can be controlled safely. Turning night mode off cancels the
+saved request, even if the screen is temporarily unavailable; waking the screen
+still requires an available session. There is no automatic bedtime schedule.
 
 The web service retains `NoNewPrivileges=true`. A separate user service,
 `sm-manager-faceplate.service`, accepts only status/on/off/toggle through a private

@@ -58,7 +58,9 @@ def main():
         elif data.get("error"):
             print(data["error"], file=sys.stderr)
         else:
-            print(f"Night mode {'on · faceplate off' if data['night_mode'] else 'off · faceplate on'} ({data['mode'].title()} Mode)")
+            requested = data.get('night_mode_requested')
+            night = data['night_mode'] if requested is None else requested
+            print(f"Night mode {'on' if night else 'off'} · faceplate {'off' if data['night_mode'] else 'on'} ({data['mode'].title()} Mode)")
         if data.get("error") or not data.get("available"):
             raise SystemExit(1)
         return

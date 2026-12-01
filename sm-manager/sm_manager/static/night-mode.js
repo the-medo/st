@@ -1,4 +1,4 @@
-/* Actual power state is authoritative; never flip the switch optimistically. */
+/* The switch follows the saved request; status still reports actual power. */
 function createNightMode(button, status, fetcher = fetch) {
   let current = null;
   let busy = false;
@@ -15,18 +15,18 @@ function createNightMode(button, status, fetcher = fetch) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not change screen power. Refresh and try again.");
       current = data;
-      button.setAttribute("aria-checked", String(data.night_mode === true));
+      button.setAttribute("aria-checked", String((data.night_mode_requested ?? data.night_mode) === true));
       status.textContent = data.error || `${data.night_mode ? "Faceplate off" : "Faceplate on"} · ${data.mode === "gaming" ? "Gaming" : "Desktop"} Mode`;
     } catch (error) {
       current = null;
       status.textContent = error.message || "Screen power is unavailable.";
     } finally {
       busy = false;
-      button.disabled = !current?.available;
+      button.disabled = !current?.available && !current?.night_mode_requested;
     }
   }
   button.addEventListener("click", () => {
-    if (current?.available && !busy) void update(current.night_mode ? "off" : "on");
+    if ((current?.available || current?.night_mode_requested) && !busy) void update((current.night_mode_requested ?? current.night_mode) ? "off" : "on");
   });
   return { refresh: () => update() };
 }
