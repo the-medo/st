@@ -62,10 +62,11 @@ class AssistantTests(TestCase):
     def test_assistant_read_is_passive_and_unwraps_spoken_result(self):
         b=object.__new__(Bridge);b.lock=threading.RLock();b.live={};b.approvals={};b.settings={};b.loaded=set();b.shared_daemon=True;b.generation='test';b.revisions={}
         b.metadata=Mock(return_value=({'cwd':str(assistant.data_dir()/'assistant')},{'id':'thread','unavailable':None}))
-        b.rpc=Mock(side_effect=[{'thread':{'status':{'type':'idle'}}},{'data':[{'id':'turn','items':[{'id':'message','type':'agentMessage','text':json.dumps({'display_text':'Human answer','speech_text':'Short answer'})}]}]}])
+        b.rpc=Mock(side_effect=[{'thread':{'status':{'type':'idle'}}}, {'data':[{'id':'turn','items':[]}]},
+                               {'data':[{'turnId':'turn','item':{'id':'message','type':'agentMessage','text':json.dumps({'display_text':'Human answer','speech_text':'Short answer'})}}]}])
         with patch.object(bridge,'state',return_value={'id':'job','status':'completed','events':[]}):
             result=b.read('thread')
-        self.assertEqual([c.args[0] for c in b.rpc.call_args_list],['thread/read','thread/turns/list'])
+        self.assertEqual([c.args[0] for c in b.rpc.call_args_list],['thread/read','thread/turns/list','thread/items/list'])
         self.assertEqual(result['turns'][0]['items'][0]['text'],'Human answer')
 
     def test_assistant_send_never_starts_generic_codex_turn(self):

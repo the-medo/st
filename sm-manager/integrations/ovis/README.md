@@ -44,7 +44,14 @@ do not split that lock. The legacy sidebar launcher retains its independent
 `~/.local/state/herdr-codex-sidebar/launch.lock`. To install the packaged chat service later, use
 `python3 -m integrations.ovis.bridge.chat_service` from `sm-manager`. Do not run
 a second service on the existing socket. The integrated client initially uses
-the already-running shared service.
+the already-running shared service for chat actions. Conversation history uses the
+packaged reader on a separate, passive Codex connection. It reads turn headers and
+pages individual items, normalizing each before retaining the next payload, so a
+turn containing many generated images does not exceed the transport's 32 MiB
+message limit. The limit still applies to an individual item. Generated images
+use Codex's saved file paths and the existing authenticated image preview; base64
+image results are not returned as activity text. Reading history does not resume
+the thread or take ownership of its tools or approvals.
 
 ## Conversation providers
 

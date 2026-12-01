@@ -6862,3 +6862,11 @@ S.T. supplies these optional host slots and refreshes the artifact list and open
 preview while Agents is visible. HTML uses the same scripts-only sandbox as the
 library; it cannot access the chat or its cookies. Standalone Ovis retains its
 existing Claude artifact behavior.
+
+## S.T. generated images in Chat
+
+Generated images follow the Codex terminal's inline image presentation, as shown
+in the reported conversation, and reuse Chat's existing image viewer for opening
+and downloading. The saved image file is loaded through the authenticated file
+preview. Its generation prompt and pending or failed state remain in the activity
+list; encoded image bytes never become activity text. No code or artwork was copied.

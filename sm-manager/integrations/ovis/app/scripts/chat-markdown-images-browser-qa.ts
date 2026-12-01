@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { chromium } from "playwright-core";
 import { chromePath } from "./chrome-path.ts";
+import { medoConversation } from "../server/medo.ts";
 
 const root = mkdtempSync(join(tmpdir(), "ovis-chat-images-"));
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
@@ -19,7 +20,7 @@ const foregroundPath = `${foreground}/out/diagram.svg`;
 const image = (width: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="80"><rect width="${width}" height="80" fill="teal"/></svg>`;
 
 try {
-  const build = await Bun.build({ entrypoints: ["scripts/chat-markdown-images-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"production"' } });
+  const build = await Bun.build({ entrypoints: ["scripts/chat-markdown-images-fixture.tsx"], outdir: root, target: "browser", define: { "process.env.NODE_ENV": '"production"', "import.meta.env": '{"VITE_MEDO_PROJECTS":"1"}' } });
   assert.ok(build.success, String(build.logs));
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
     const url = new URL(request.url);
@@ -220,6 +221,22 @@ try {
   assert.equal(await androidViewer.getByText("Saved to Downloads.").count(), 0, "a refusal takes back the saved note");
   assert.equal(androidNavigations, 0, "Download never navigates the app away");
   console.log("PASS In the Android app Download hands the picture's bytes to the app, and says whether it saved");
+
+  const generatedPath = "/fixture/generated #1.svg";
+  const generated = medoConversation({ thread: { id: "generated-fixture" }, turns: [{ id: "turn", items: [
+    { kind: "imageGeneration", id: "generated", status: "completed", title: "Generated image", imagePath: generatedPath },
+  ] }] });
+  const markdown = generated.turns.flatMap((turn) => turn.parts).filter((part) => part.kind === "text").map((part) => part.text).join("\n");
+  await page.evaluate((text) => window.imageQa.update(text), markdown);
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>("img.markdown-image")?.naturalWidth === 16);
+  assert.equal(stats.at(-1)!.searchParams.get("path"), generatedPath, "the generated image filename is decoded exactly once");
+  assert.equal(reads.at(-1), generatedPath);
+  await page.getByRole("button", { name: "Generated image", exact: true }).click();
+  await viewer.waitFor();
+  assert.equal(await viewer.getByRole("link", { name: "Download", exact: true }).getAttribute("download"), "generated #1.svg");
+  await page.keyboard.press("Escape");
+  await viewer.waitFor({ state: "detached" });
+  console.log("PASS Generated Codex images render inline and open with the original filename in the existing viewer");
 
   assert.deepEqual(errors, []);
 } finally {

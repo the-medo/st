@@ -129,7 +129,9 @@ class HistoryTests(unittest.TestCase):
     def test_paging_keeps_the_read_window_when_new_turns_arrive(self, checked):
         pages={None:{'version':'v','thread':{'id':'chat'},'turns':[{'id':'4'},{'id':'5'},{'id':'6'}],'nextCursor':'old'},
                'old':{'version':'v','thread':{'id':'chat'},'turns':[{'id':'1'},{'id':'2'},{'id':'3'}],'nextCursor':None}}
-        with patch.object(bridge,'request',side_effect=lambda p:pages[p.get('cursor')].copy()):
+        client = Mock()
+        client.read.side_effect = lambda thread, cursor, **kwargs: pages[cursor].copy()
+        with patch.object(bridge, 'Bridge', return_value=client), patch.object(bridge, 'request') as legacy:
             newest=bridge.history('chat',{})
             older=bridge.history('chat',{'before':newest['ovisCursor']})
             self.assertEqual([t['id'] for t in older['turns']],['1','2','3'])
@@ -140,6 +142,17 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual([t['id'] for t in held['turns']],['4','5','6','7'])
             self.assertEqual(held['ovisCursor'],newest['ovisCursor'])
             self.assertTrue(bridge.history('different-chat',{'before':newest['ovisCursor']})['historyChanged'])
+            legacy.assert_not_called()
+            self.assertTrue(all(call.kwargs == {'subscribe': False} for call in client.read.call_args_list))
+            self.assertEqual(client.process.terminate.call_count, 4)
+
+    def test_history_closes_its_passive_connection_when_loading_fails(self):
+        client = Mock()
+        client.read.side_effect = RuntimeError('History failed')
+        with patch.object(bridge.sidebar, 'checked_thread'), patch.object(bridge, 'Bridge', return_value=client), \
+                self.assertRaisesRegex(RuntimeError, 'History failed'):
+            bridge.history('chat', {})
+        client.process.terminate.assert_called_once_with()
     def test_title_binding_follows_the_live_thread_and_refuses_ambiguity(self):
         first='01234567-1234-1234-1234-123456789abc';second='01234567-1234-1234-1234-987654321abc'
         terminal={'foreground':{'name':'codex'},'title':first[:29]+'...','labels':{'medo.codex.thread':second}}

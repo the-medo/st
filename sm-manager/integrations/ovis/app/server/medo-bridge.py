@@ -412,6 +412,18 @@ def cursor(thread, page):
 
 
 def history(thread, p):
+    # History must use this checkout's bounded reader, not the independently
+    # deployed chat service (which may still request whole image-heavy turns).
+    # Reading never resumes a thread or takes over its live tools/approvals.
+    sidebar.checked_thread(thread)
+    client = Bridge()
+    try:
+        return history_window(thread, p, lambda cursor: client.read(thread, cursor, subscribe=False))
+    finally:
+        client.process.terminate()
+
+
+def history_window(thread, p, read_page):
     held = p.get('before') or p.get('from')
     boundary = None
     if held:
@@ -419,17 +431,6 @@ def history(thread, p):
             binding, boundary, native = json.loads(base64.urlsafe_b64decode(held+'='*(-len(held)%4)))
             if binding != thread: return {'historyChanged':True}
         except (ValueError, TypeError): return {'historyChanged':True}
-    row, _ = sidebar.checked_thread(thread)
-    def read_page(next_cursor):
-        # The web UI may share an older graphical-chat service. Read managed
-        # assistant history passively here; never resume its dynamic tools in a TUI.
-        if assistant.owns(row):
-            client = Bridge()
-            try:
-                return client.read(thread, next_cursor)
-            finally:
-                client.process.terminate()
-        return request({'operation':'read', 'threadId':thread, 'cursor':next_cursor})
     data = read_page(native if p.get('before') else None)
     if p.get('from'):
         newest = data
