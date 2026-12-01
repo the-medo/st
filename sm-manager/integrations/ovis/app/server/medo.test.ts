@@ -69,6 +69,19 @@ test('saved Claude history keeps native tools and images after its terminal exit
 });
 
 describe('Steam Machine history adapter', () => {
+  test('generated images use inline file previews while pending and failed generations stay activities', () => {
+    const result = medoConversation({ thread: { id: 'fixture' }, turns: [{ id: 'turn', items: [
+      { id: 'done', kind: 'imageGeneration', title: 'Generated image', status: 'completed', text: 'A landscape.', imagePath: '/fixture/a #1 (blue).png' },
+      { id: 'pending', kind: 'imageGeneration', title: 'Generated image', status: 'inProgress' },
+      { id: 'failed', kind: 'imageGeneration', title: 'Generated image', status: 'failed', text: 'Generation failed' },
+    ] }] });
+    expect(result.turns[0]?.parts).toEqual([
+      { kind: 'tool', name: 'Generated image', summary: 'Generated image', input: '', output: 'A landscape.', call_id: 'done' },
+      { kind: 'text', text: '![Generated image](</fixture/a%20%231%20(blue).png>)' },
+      { kind: 'tool', name: 'Generated image', summary: 'Generated image', input: '', output: '', call_id: 'pending', state: 'pending' },
+      { kind: 'tool', name: 'Generated image', summary: 'Generated image', input: '', output: 'Generation failed', call_id: 'failed', state: 'error', error: true },
+    ]);
+  });
   test('formats native question replies with their questions and preserves malformed messages', () => {
     const text = '<send_user_message_question_reply>\n' + JSON.stringify([
       { question: 'Which `GET /Files` default?', answer: 'Active only', questionItemId: '["request_user_input_async","call",0]' },

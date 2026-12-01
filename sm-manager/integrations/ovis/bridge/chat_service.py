@@ -84,6 +84,14 @@ def normalize_item(item):
         result.update(role='assistant', text=short(item.get('text', ''), 100000), phase=item.get('phase'))
     elif kind == 'reasoning':
         result.update(role='activity', title='Thinking', text=short('\n'.join(item.get('summary') or []), 12000))
+    elif kind == 'imageGeneration':
+        # Codex persists the image separately. Never serialize its base64 result
+        # as tool text: it can be megabytes and is not useful in the activity view.
+        result.update(role='activity', title='Generated image',
+                      text=short(item.get('failure') or item.get('revisedPrompt') or ''))
+        path = item.get('savedPath')
+        if item.get('status') == 'completed' and isinstance(path, str) and Path(path).is_absolute():
+            result['imagePath'] = path
     else:
         titles = {'commandExecution': 'Command', 'fileChange': 'File changes', 'mcpToolCall': 'Tool',
                   'dynamicToolCall': 'Tool', 'webSearch': 'Web search', 'collabAgentToolCall': 'Agent activity',
@@ -113,14 +121,14 @@ def normalize_item(item):
     return result
 
 
-def normalize_turn(turn):
+def normalize_turn(turn, *, normalized=False):
     items = turn.get('items', [])
-    # Keep messages; bound historical tool payloads independently from Codex's
+    # Keep messages and generated images; bound historical tool payloads independently from Codex's
     # complete persisted history. They are never injected back into the model.
-    selected = [i for i in items[:-150] if i.get('type') in ('userMessage', 'agentMessage')] + items[-150:] if len(items) > 150 else items
+    selected = [i for i in items[:-150] if i.get('kind' if normalized else 'type') in ('userMessage', 'agentMessage', 'imageGeneration')] + items[-150:] if len(items) > 150 else items
     return {'id': turn['id'], 'status': turn.get('status'), 'error': turn.get('error'),
             'startedAt': turn.get('startedAt'), 'completedAt': turn.get('completedAt'), 'durationMs': turn.get('durationMs'),
-            'items': [normalize_item(i) for i in selected], 'omittedActivity': max(0, len(items) - len(selected))}
+            'items': selected if normalized else [normalize_item(i) for i in selected], 'omittedActivity': max(0, len(items) - len(selected))}
 
 
 def preview_path(target, cwd):
@@ -232,7 +240,7 @@ class Bridge:
                         self.pending[message['id']].put(message)
                     else:
                         self.event(message)
-        except (EOFError, OSError):
+        except (EOFError, OSError, ValueError):
             pass
         finally:
             with self.lock:
@@ -292,24 +300,47 @@ class Bridge:
             raise ValueError('Conversation not found.')
         return rows[0], server.display(rows[0], server.config())
 
-    def read(self, thread_id, cursor=None, version=None):
+    def history_items(self, thread_id, turn_id):
+        # A single turn can contain hundreds of MB of images and tool output.
+        # Page by item, reducing each payload before retaining the next one.
+        # The transport's per-message limit still applies to an individual item.
+        items = []
+        cursor = None
+        seen = set()
+        while True:
+            params = {'threadId': thread_id, 'turnId': turn_id, 'limit': 1, 'sortDirection': 'asc'}
+            if cursor:
+                params['cursor'] = cursor
+            page = self.rpc('thread/items/list', params)
+            items.extend(normalize_item(entry['item']) for entry in page['data'])
+            cursor = page.get('nextCursor')
+            if not cursor:
+                return items
+            if cursor in seen:
+                raise ValueError('Conversation history did not advance. Reload the chat.')
+            seen.add(cursor)
+
+    def read(self, thread_id, cursor=None, version=None, *, subscribe=True):
         row, display = self.metadata(thread_id)
         managed = assistant.owns(row)
         current = assistant.state(thread_id) if managed else None
         thread = self.rpc('thread/read', {'threadId': thread_id})['thread']
-        if not managed and getattr(self, 'shared_daemon', False) and thread_id not in self.loaded and thread.get('status', {}).get('type') in ('active','idle'):
+        if subscribe and not managed and getattr(self, 'shared_daemon', False) and thread_id not in self.loaded and thread.get('status', {}).get('type') in ('active','idle'):
             resumed = self.rpc('thread/resume', {'threadId': thread_id, 'excludeTurns': True})
             self.loaded.add(thread_id)
             self.settings[thread_id] = {k: resumed.get(k) for k in ('model','reasoningEffort','approvalPolicy','sandbox')}
         with self.lock:
-            current_version = f"{self.generation}:{row.get('updated_at_ms', row.get('updated_at'))}:{self.revisions.get(thread_id, 0)}:{display['unavailable']}:{row.get('archived')}:{thread.get('status',{}).get('type')}"
+            generation = self.generation if subscribe else 'history'
+            current_version = f"{generation}:{row.get('updated_at_ms', row.get('updated_at'))}:{self.revisions.get(thread_id, 0)}:{display['unavailable']}:{row.get('archived')}:{thread.get('status',{}).get('type')}"
         if not managed and not cursor and current_version == version:
             return {'unchanged': True, 'version': current_version}
-        params = {'threadId': thread_id, 'limit': 3, 'itemsView': 'full', 'sortDirection': 'desc'}
+        params = {'threadId': thread_id, 'limit': 3, 'itemsView': 'notLoaded', 'sortDirection': 'desc'}
         if cursor:
             params['cursor'] = cursor
         page = self.rpc('thread/turns/list', params)
         turns = list(reversed(page['data']))
+        for turn in turns:
+            turn['items'] = self.history_items(thread_id, turn['id'])
         with self.lock:
             live = copy.deepcopy(self.live.get(thread_id))
             requests = [copy.deepcopy({k: v for k, v in r.items() if k != 'wireId'}) for r in self.approvals.values() if r['threadId'] == thread_id]
@@ -319,7 +350,7 @@ class Bridge:
             if item:
                 pending['details'] = normalize_item(item).get('text', '')
         if live and not cursor:
-            live['items'] = list(live['items'].values())
+            live['items'] = [normalize_item(item) for item in live['items'].values()]
             existing = next((i for i, t in enumerate(turns) if t['id'] == live['id']), None)
             if existing is None:
                 turns.append(live)
@@ -333,7 +364,7 @@ class Bridge:
         active = active or thread.get('status', {}).get('type') == 'active'
         result = {'version': current_version, 'activity': self.activity(), 'thread': {**display, 'model': settings.get('model') or thread.get('model') or row.get('model'),
                           'effort': settings.get('reasoningEffort') or thread.get('reasoningEffort') or row.get('reasoning_effort')},
-                'turns': [normalize_turn(t) for t in turns], 'nextCursor': page.get('nextCursor'),
+                'turns': [normalize_turn(t, normalized=True) for t in turns], 'nextCursor': page.get('nextCursor'),
                 'active': active, 'turnId': live['id'] if live and active else next((t['id'] for t in turns if t.get('status')=='inProgress'), None), 'requests': requests,
                 'canSend': not display['unavailable'] and not row.get('archived'),
                 'readOnlyReason': display['unavailable'] or ('Unarchive this chat in Codex before continuing.' if row.get('archived') else None)}

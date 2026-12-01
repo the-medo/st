@@ -155,9 +155,76 @@ class BridgeTests(unittest.TestCase):
         self.bridge.receipts = {}
         self.bridge.revisions = {}
         self.bridge.model_cache = {}
+        self.bridge.generation = 'fixture'
         self.bridge._write = Mock()
         self.bridge.rpc = Mock(return_value={'turn': {'id': 'turn-1'}})
         self.bridge.metadata = Mock(return_value=({'archived': 0}, {'unavailable': None}))
+
+    def test_image_heavy_history_pages_items_and_never_resumes_when_read_passively(self):
+        b = self.bridge
+        b.shared_daemon = True
+        image = 'A' * (5 * 1024 * 1024)
+        items = [{'type': 'userMessage', 'id': 'user', 'content': [{'type': 'text', 'text': 'Draw these.'}]}]
+        items += [{'type': 'imageGeneration', 'id': f'image-{i}', 'status': 'completed',
+                   'result': image, 'savedPath': f'/fixture/image-{i}.png', 'revisedPrompt': 'A landscape.'} for i in range(8)]
+        items += [{'type': 'agentMessage', 'id': 'answer', 'text': 'Done.'}]
+        def rpc(method, params):
+            if method == 'thread/read':
+                return {'thread': {'status': {'type': 'active'}}}
+            if method == 'thread/turns/list':
+                self.assertEqual(params['itemsView'], 'notLoaded')
+                self.assertEqual(params.get('cursor'), 'older-turns')
+                return {'data': [{'id': 'turn', 'status': 'completed', 'items': [], 'startedAt': 100, 'completedAt': 102}],
+                        'nextCursor': 'oldest-turns'}
+            self.assertEqual(method, 'thread/items/list')
+            self.assertEqual((params['threadId'], params['turnId'], params['limit'], params['sortDirection']), ('thread', 'turn', 1, 'asc'))
+            index = int(params.get('cursor', '0'))
+            return {'data': [{'turnId': 'turn', 'item': items[index]}],
+                    'nextCursor': str(index + 1) if index + 1 < len(items) else None}
+        b.rpc.side_effect = rpc
+        with patch.object(chat_service.assistant, 'owns', return_value=False):
+            result = b.read('thread', 'older-turns', subscribe=False)
+        self.assertEqual(result['nextCursor'], 'oldest-turns')
+        self.assertTrue(result['active'])
+        turn = result['turns'][0]
+        self.assertEqual([i['id'] for i in turn['items']], [i['id'] for i in items])
+        self.assertEqual((turn['startedAt'], turn['completedAt']), (100, 102))
+        self.assertLess(len(json.dumps(result)), 5000)
+        self.assertEqual(turn['items'][1]['imagePath'], '/fixture/image-0.png')
+        self.assertEqual(turn['items'][1]['text'], 'A landscape.')
+        self.assertEqual(b.loaded, set())
+        b.generation = 'another-passive-connection'
+        with patch.object(chat_service.assistant, 'owns', return_value=False):
+            self.assertEqual(b.read('thread', 'older-turns', subscribe=False)['version'], result['version'])
+
+    def test_history_merges_normalized_live_items_without_losing_saved_images(self):
+        b = self.bridge
+        saved = chat_service.normalize_item({'type': 'imageGeneration', 'id': 'image', 'status': 'completed', 'savedPath': '/fixture/image.png'})
+        b.history_items = Mock(return_value=[saved, chat_service.normalize_item({'type': 'agentMessage', 'id': 'answer', 'text': 'First'})])
+        b.live['thread'] = {'id': 'turn', 'status': 'inProgress', 'items': {'answer': {'type': 'agentMessage', 'id': 'answer', 'text': 'First, second'}}}
+        b.rpc.side_effect = [{'thread': {'status': {'type': 'active'}}}, {'data': [{'id': 'turn', 'items': []}]}]
+        with patch.object(chat_service.assistant, 'owns', return_value=False):
+            result = b.read('thread', subscribe=False)
+        self.assertEqual([i['id'] for i in result['turns'][0]['items']], ['image', 'answer'])
+        self.assertEqual(result['turns'][0]['items'][1]['text'], 'First, second')
+        self.assertEqual(result['turns'][0]['items'][0]['imagePath'], '/fixture/image.png')
+
+    def test_history_rejects_repeated_item_cursor(self):
+        self.bridge.rpc.return_value = {'data': [], 'nextCursor': 'stuck'}
+        with self.assertRaisesRegex(ValueError, 'did not advance'):
+            self.bridge.history_items('thread', 'turn')
+
+    def test_generated_images_survive_activity_trimming_without_base64(self):
+        image = {'type': 'imageGeneration', 'id': 'image', 'status': 'completed', 'savedPath': '/fixture/image.png', 'result': 'BASE64'}
+        turn = chat_service.normalize_turn({'id': 'turn', 'items': [image] + [{'type': 'commandExecution', 'id': str(i)} for i in range(160)]})
+        self.assertEqual(turn['items'][0]['imagePath'], '/fixture/image.png')
+        self.assertEqual(turn['omittedActivity'], 10)
+        self.assertNotIn('BASE64', json.dumps(turn))
+        for status in ('inProgress', 'failed'):
+            item = chat_service.normalize_item({**image, 'status': status, 'failure': 'Image failed' if status == 'failed' else None})
+            self.assertNotIn('imagePath', item)
+            self.assertNotIn('BASE64', json.dumps(item))
+        self.assertEqual(item['text'], 'Image failed')
 
     def test_streamed_text_and_completion(self):
         b = self.bridge

@@ -71,6 +71,12 @@ export function medoConversation(data: any): RecognizedConversation {
         assistant.push({ kind: 'tool', name: item.title || item.kind, summary: item.title || item.kind, input: '', output: item.text || '', call_id: item.id,
         ...(item.mcp ? { mcp: item.mcp } : {}),
         ...(item.status === 'inProgress' ? { state: 'pending' as const } : item.status === 'failed' ? { state: 'error' as const, error: true } : {}) });
+        if (item.kind === 'imageGeneration' && item.status === 'completed' && typeof item.imagePath === 'string' && item.imagePath.startsWith('/')) {
+          // Use the existing authenticated file preview and image gallery. Keep
+          // image bytes out of the repeatedly refreshed conversation response.
+          const path = item.imagePath.split('/').map(encodeURIComponent).join('/');
+          assistant.push({ kind: 'text', text: `![Generated image](<${path}>)` });
+        }
       }
     }
     if (turn.error) assistant.push({ kind: 'text', text: `Error: ${typeof turn.error === 'string' ? turn.error : turn.error.message || JSON.stringify(turn.error)}`, failed: true });
