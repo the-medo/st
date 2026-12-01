@@ -98,6 +98,7 @@ pub struct Engine {
     speech: bool,
     quiet: usize,
     max_samples: usize,
+    awaiting_reply: bool,
 }
 fn file(root: &Path, name: &str) -> Result<String> {
     let p = root.join(name);
@@ -176,9 +177,11 @@ impl Engine {
             speech: false,
             quiet: 0,
             max_samples: max_seconds * RATE,
+            awaiting_reply: false,
         })
     }
     pub fn reset(&mut self) {
+        self.awaiting_reply = false;
         self.active = None;
         self.pre.clear();
         #[cfg(target_os = "linux")]
@@ -199,6 +202,14 @@ impl Engine {
             self.pre.clear();
         }
         self.start();
+    }
+    pub fn start_reply(&mut self) {
+        self.pre.clear();
+        self.start();
+        self.awaiting_reply = true;
+    }
+    pub fn heard_speech(&self) -> bool {
+        self.speech
     }
     fn start(&mut self) {
         self.active = Some(self.pre.iter().copied().collect());
@@ -233,7 +244,7 @@ impl Engine {
             }
             let limit = active.len() >= self.max_samples;
             let end = self.speech && self.quiet > RATE / 2;
-            let empty = !self.speech && active.len() > 5 * RATE;
+            let empty = !self.speech && !self.awaiting_reply && active.len() > 5 * RATE;
             if limit || end || empty {
                 let audio = self.active.take().unwrap();
                 self.reset();

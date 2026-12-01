@@ -2,6 +2,7 @@
 mod fluid;
 mod management;
 mod output;
+mod reply;
 mod ui;
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -95,7 +96,13 @@ where
         None,
     )?)
 }
-fn deliver(args: Args, state: PathBuf, suspended: Arc<AtomicU8>, stage: Arc<AtomicU8>) {
+fn deliver(
+    args: Args,
+    state: PathBuf,
+    suspended: Arc<AtomicU8>,
+    stage: Arc<AtomicU8>,
+    invitations: SyncSender<reply::Invitation>,
+) {
     let mut client = Client::new(args.ssh.as_deref(), &args.device);
     let cursor = state.join("cursor");
     let mut after = std::fs::read_to_string(&cursor)
@@ -147,11 +154,20 @@ fn deliver(args: Args, state: PathBuf, suspended: Arc<AtomicU8>, stage: Arc<Atom
                             && !state.join("muted").exists()
                             && (!cancelled || kind == "cancelled")
                         {
-                            while (matches!(stage.load(Ordering::Relaxed), 1 | 2)
+                            while (matches!(stage.load(Ordering::Relaxed), 1 | 2 | reply::OFFERED)
                                 || suspended.load(Ordering::Relaxed) & 4 != 0)
                                 && !state.join("quit").exists()
                             {
                                 thread::sleep(Duration::from_millis(100));
+                            }
+                            if state.join("muted").exists()
+                                || state.join("quit").exists()
+                                || (kind != "cancelled"
+                                    && event["id"].as_str().is_some_and(|id| {
+                                        state.join("cancelled").join(id).exists()
+                                    }))
+                            {
+                                continue;
                             }
                             let _ = std::fs::remove_file(state.join("stop-speech"));
                             suspended.fetch_or(1, Ordering::Relaxed);
@@ -178,12 +194,35 @@ fn deliver(args: Args, state: PathBuf, suspended: Arc<AtomicU8>, stage: Arc<Atom
                                         }
                                         value
                                     };
-                                output::play(
-                                    samples,
-                                    rate,
-                                    management::configured(&args, &state).speaker.as_deref(),
-                                    &state.join("stop-speech"),
-                                )
+                                let speaker = management::configured(&args, &state).speaker;
+                                let stop = state.join("stop-speech");
+                                output::play(samples, rate, speaker.as_deref(), &stop)?;
+                                if args.device == "room"
+                                    && !args.record_once
+                                    && !stop.exists()
+                                    && !state.join("muted").exists()
+                                {
+                                    if speech == text {
+                                        if let Some(invite) = reply::Invitation::from_event(event) {
+                                            if stage
+                                                .compare_exchange(
+                                                    0,
+                                                    reply::OFFERED,
+                                                    Ordering::SeqCst,
+                                                    Ordering::Relaxed,
+                                                )
+                                                .is_ok()
+                                            {
+                                                if invitations.try_send(invite).is_ok() {
+                                                    return Ok(());
+                                                }
+                                                stage.store(0, Ordering::Release);
+                                            }
+                                        }
+                                    }
+                                    output::conversation_cue(false, speaker.as_deref(), &stop)?;
+                                }
+                                Ok(())
                             })();
                             if let Err(e) = result {
                                 let _ =
@@ -251,8 +290,16 @@ fn submit_outbox(args: Args, state: PathBuf, wake: Receiver<()>) {
                             // durable outbox until the next pass confirms cancellation.
                             continue;
                         }
-                        let _ = atomic_write(&state.join("last-request.json"), &result.to_string());
-                        let _ = std::fs::remove_file(state.join("submission-error.txt"));
+                        if result["expired"] == true {
+                            let _ = atomic_write(
+                                &state.join("submission-error.txt"),
+                                "The invitation expired before delivery. Wake S.T. to try again.",
+                            );
+                        } else {
+                            let _ =
+                                atomic_write(&state.join("last-request.json"), &result.to_string());
+                            let _ = std::fs::remove_file(state.join("submission-error.txt"));
+                        }
                         let _ = std::fs::remove_file(path);
                     }
                     Err(e) => {
@@ -281,6 +328,7 @@ fn listen(
     engine: &mut Engine,
     asr: &mut Transcriber,
     wake_submit: &SyncSender<()>,
+    invitations: &Receiver<reply::Invitation>,
 ) -> Result<()> {
     let mut client = Client::new(args.ssh.as_deref(), &args.device);
     let host = cpal::default_host();
@@ -340,6 +388,19 @@ fn listen(
     let mut test_id: Option<String> = None;
     let mut dropped = 0;
     let mut was_suspended = false;
+    let mut invitation: Option<reply::Invitation> = None;
+    let mut reply_started = Instant::now();
+    let cue = |listening| -> Result<()> {
+        suspended.fetch_or(2, Ordering::SeqCst);
+        let result = output::conversation_cue(
+            listening,
+            args.speaker.as_deref(),
+            &state.join("stop-speech"),
+        );
+        while rx.try_recv().is_ok() {}
+        suspended.fetch_and(!2, Ordering::SeqCst);
+        result
+    };
     stream.play()?;
     let _ = std::fs::remove_file(state.join("capture-error.txt"));
     stage.store(0, Ordering::Relaxed);
@@ -366,6 +427,7 @@ fn listen(
         let paused = suspended.load(Ordering::Relaxed) != 0 || state.join("muted").exists();
         if paused || was_suspended {
             if !was_suspended || !paused {
+                invitation.take();
                 fluid.take();
                 engine.reset();
                 resampler = Resampler::new(config.sample_rate.0);
@@ -373,11 +435,21 @@ fn listen(
             release(&mut claim, &mut client);
             while rx.try_recv().is_ok() {}
             was_suspended = paused;
-            stage.store(0, Ordering::Relaxed);
+            if state.join("muted").exists() {
+                let _ = invitations.try_recv();
+                stage.store(0, Ordering::Release);
+            } else {
+                // The delivery thread may reserve the next reply while capture is suspended.
+                let _ = stage.try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                    (current != reply::OFFERED).then_some(0)
+                });
+            }
             thread::sleep(Duration::from_millis(50));
             continue;
         }
         if state.join("stop").exists() {
+            invitation.take();
+            let _ = invitations.try_recv();
             fluid.take();
             engine.reset();
             resampler = Resampler::new(config.sample_rate.0);
@@ -385,6 +457,54 @@ fn listen(
             release(&mut claim, &mut client);
             let _ = std::fs::remove_file(state.join("stop"));
             stage.store(0, Ordering::Relaxed);
+        }
+        if let Ok(offer) = invitations.try_recv() {
+            let stop = state.join("stop-speech");
+            if claim.is_none()
+                && stage.load(Ordering::Acquire) == reply::OFFERED
+                && !stop.exists()
+                && client.exchange(&offer.probe()).ok() == Some(json!(true))
+                && offer.offered.elapsed() < reply::WINDOW
+                && !state.join("muted").exists()
+                && !stop.exists()
+            {
+                cue(true)?;
+                if !stop.exists() && !state.join("muted").exists() {
+                    engine.reset();
+                    engine.start_reply();
+                    resampler = Resampler::new(config.sample_rate.0);
+                    reply_started = Instant::now();
+                    invitation = Some(offer);
+                    manual = true;
+                    test_id = None;
+                    let id = uuid::Uuid::new_v4().to_string();
+                    atomic_write(
+                        &state.join("active-capture.json"),
+                        &json!({"id":id}).to_string(),
+                    )?;
+                    claim = Some(id);
+                    stage.store(1, Ordering::Release);
+                } else {
+                    stage.store(0, Ordering::Release);
+                }
+            } else if stage
+                .compare_exchange(reply::OFFERED, 0, Ordering::SeqCst, Ordering::Relaxed)
+                .is_ok()
+                && !stop.exists()
+            {
+                cue(false)?;
+            }
+        }
+        if invitation.is_some()
+            && !engine.heard_speech()
+            && reply_started.elapsed() >= reply::WINDOW
+        {
+            invitation.take();
+            claim.take();
+            engine.reset();
+            cue(false)?;
+            stage.store(0, Ordering::Release);
+            continue;
         }
         if state.join("capture-command.json").exists() {
             let command: Value = serde_json::from_str(&std::fs::read_to_string(
@@ -423,7 +543,9 @@ fn listen(
         let count = lost.load(Ordering::Relaxed);
         if count != dropped {
             dropped = count;
+            invitation.take();
             fluid.take();
+            stage.store(0, Ordering::Relaxed);
             engine.reset();
             resampler = Resampler::new(config.sample_rate.0);
             release(&mut claim, &mut client);
@@ -466,19 +588,28 @@ fn listen(
             }
             Some(Event::Dictation(audio)) | Some(Event::Limit(audio)) => {
                 if let Some(id) = claim.take() {
-                    output::earcon(args.speaker.as_deref(), true, &state.join("stop-speech"));
+                    if invitation.is_none() {
+                        output::earcon(args.speaker.as_deref(), true, &state.join("stop-speech"));
+                    }
                     stage.store(2, Ordering::Relaxed);
                     suspended.fetch_or(2, Ordering::Relaxed);
                     let text = match fluid.take() {
                         Some(recording) => recording.finish(&audio),
+                        None if room && invitation.is_some() => {
+                            fluid::Recording::start(args.ssh.clone()).finish(&audio)
+                        }
                         None => asr.transcribe_raw(&audio),
                     };
                     suspended.fetch_and(!2, Ordering::Relaxed);
                     while rx.try_recv().is_ok() {}
+                    let invited = invitation.take();
                     let raw = match text {
                         Ok(raw) => raw,
                         Err(err) => {
                             let _ = client.exchange(&json!({"op":"release_wake","id":id}));
+                            if invited.is_some() && !state.join("muted").exists() {
+                                let _ = cue(false);
+                            }
                             if let Some(test) = test_id.take() {
                                 atomic_write(
                                     &state.join("test-recording.json"),
@@ -534,7 +665,25 @@ fn listen(
                                     rest.chars().next().is_none_or(|c| !c.is_alphanumeric())
                                 })
                             });
-                        if followup {
+                        if let Some(offer) = invited {
+                            let decision = client.exchange(&offer.decision(&text));
+                            if !matches!(decision.as_ref(), Ok(v) if *v=="continue") {
+                                if let Err(e) = decision {
+                                    atomic_write(&state.join("capture-error.txt"), &e.to_string())?;
+                                }
+                                cue(false)?;
+                                stage.store(0, Ordering::Release);
+                                continue;
+                            }
+                            if state.join("stop-speech").exists()
+                                || state.join("muted").exists()
+                                || state.join("quit").exists()
+                            {
+                                stage.store(0, Ordering::Release);
+                                continue;
+                            }
+                            offer.bind(&mut req);
+                        } else if followup {
                             if let Ok(previous) =
                                 std::fs::read_to_string(state.join("last-result.json"))
                             {
@@ -568,6 +717,9 @@ fn listen(
                         }
                         stage.store(3, Ordering::Relaxed);
                     } else {
+                        if invited.is_some() {
+                            cue(false)?;
+                        }
                         let _ = client.exchange(&json!({"op":"release_wake","id":id}));
                     }
                     if args.record_once {
@@ -577,6 +729,9 @@ fn listen(
                 stage.store(0, Ordering::Relaxed);
             }
             Some(Event::Empty) => {
+                if invitation.take().is_some() {
+                    cue(false)?;
+                }
                 fluid.take();
                 if let Some(test) = test_id.take() {
                     atomic_write(
@@ -588,6 +743,9 @@ fn listen(
                 stage.store(0, Ordering::Relaxed);
             }
             None => {}
+        }
+        if invitation.is_some() && fluid.is_none() && engine.heard_speech() && room {
+            fluid = Some(fluid::Recording::start(args.ssh.clone()));
         }
         if let (Some(recording), Some(audio)) = (&mut fluid, engine.captured()) {
             recording.feed(audio);
@@ -805,6 +963,7 @@ fn main() -> Result<()> {
     let ui_stage = stage.clone();
     thread::spawn(move || ui::run(ui_stage));
     let suspended = Arc::new(AtomicU8::new(0));
+    let (invite_tx, invite_rx) = sync_channel(1);
     let delivery_args = args.clone();
     let delivery_state = state.clone();
     let delivery_pause = suspended.clone();
@@ -815,6 +974,7 @@ fn main() -> Result<()> {
             delivery_state,
             delivery_pause,
             delivery_stage,
+            invite_tx,
         )
     });
     let (wake_submit, wake_retry) = sync_channel(1);
@@ -857,6 +1017,7 @@ fn main() -> Result<()> {
             &mut engine,
             &mut asr,
             &wake_submit,
+            &invite_rx,
         ) {
             Ok(()) if state.join("reload").exists() => {
                 let _ = std::fs::remove_file(state.join("reload"));

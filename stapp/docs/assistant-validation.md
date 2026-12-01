@@ -99,3 +99,28 @@ a temporary ST database and temporary Codex profile.
 ST's frontend/gateway typecheck and build pass. The broader vendored Ovis
 typecheck still reports errors in untouched Node type definitions, test fixtures
 and missing Electron source references; no new assistant-file errors remain.
+
+## Room conversation checks, 2026-12-01
+
+A private PipeWire sink connected the room client's speaker to its microphone
+against a temporary coordinator. Piper spoke the questions and synthetic replies.
+Fluid transcribed “No” as an answer to a clarification and “Yes” as a follow-up
+in the original thread. “No thanks” after “Anything else?” ended the exchange.
+Silence closed the six-second window and left the clarification pending. The
+speaker monitor also checked the closing sound after an ordinary completed
+answer. The recording contained four rising and three falling chirps.
+Reproduce with `python3 tests/room_conversation.py` after building the release
+binaries and installing the speech models. `python3 tests/room_reply_targets.py`
+covers stale invitations, simultaneous questions, device ownership and retries.
+
+On 24 synthetic English and Czech development cases, six exact replies took
+the local path. Clef Flash classified all 18 remaining replies correctly with
+zero fallbacks and zero accepted errors. The remote median was 308 ms and
+p95 was 657 ms. Overall accuracy was 12/12 for each
+language. Run `python3 experiments/laya/benchmark_room_replies.py` to print the
+individual cases, decisions and latency distribution. The separate 100-case
+capability routing regression scored 97/100 raw (English 73/76, Czech 24/24)
+and 96/100 after fallback, with four uncertain results and two accepted
+misroutes (032 and 096). Its median and p95 were 150 ms and 295 ms.
+Both classifier evaluations use synthetic text. Living-room recordings with
+the TV on are still needed to measure false replies.

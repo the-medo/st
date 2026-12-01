@@ -18,6 +18,9 @@ from routing import build_context
 from transport import rpc
 
 OUTPUT_SCHEMA = {'type':'object','properties':{'display_text':{'type':'string'},'speech_text':{'type':'string'},'status':{'type':'string','enum':['completed','failed']}},'required':['display_text','speech_text','status'],'additionalProperties':False}
+ROOM_OUTPUT_SCHEMA = {**OUTPUT_SCHEMA, 'properties': {**OUTPUT_SCHEMA['properties'],
+    'reply_mode': {'type': 'string', 'enum': ['closed', 'follow_up', 'anything_else']}},
+    'required': [*OUTPUT_SCHEMA['required'], 'reply_mode']}
 DISCOVER = tool('discover_capability','Get trusted manuals, availability and callable tool schemas for another capability.', ['route'], route=S)
 INVOKE = tool('call_capability_tool','Call a tool discovered with discover_capability. Same request permissions apply.', ['name','arguments'], name=S, arguments={'type':'object','additionalProperties':True})
 SCHEMAS = {t['name']:t for t in TOOLS + capabilities.TOOLS}
@@ -34,11 +37,14 @@ def selected_tools(decision, catalog):
 def output(text):
     try:
         value=json.loads(text)
-        if set(value)!=set(OUTPUT_SCHEMA['required']) or value['status'] not in ('completed','failed') or not all(isinstance(value[k],str) and value[k].strip() for k in ('speech_text','display_text')):
+        if 'reply_mode' in value and value['reply_mode'] not in ('closed','follow_up','anything_else'):
+            raise ValueError('Invalid reply mode')
+        if set(value)-{'reply_mode'}!=set(OUTPUT_SCHEMA['required']) or value['status'] not in ('completed','failed') or not all(isinstance(value[k],str) and value[k].strip() for k in ('speech_text','display_text')):
             raise ValueError('Invalid structured result')
         if len(value['display_text'])>64000: raise ValueError('Result too long')
         speech=value['speech_text']
         if len(speech.split())>45 or len(speech)>800 or '```' in speech:
+            value.pop('reply_mode', None)
             value['speech_text']='The request failed. See the full response.' if value['status']=='failed' else 'The result is ready in your conversation.'
         return value
     except (ValueError,TypeError):
@@ -126,8 +132,8 @@ def execute(job,decision,catalog,emit):
         nonlocal last_poll
         if time.monotonic()-last_poll>10:
             emit('poll');last_poll=time.monotonic()
-    def wait_answer(question):
-        emit('question',question)
+    def wait_answer(question, hands_free=True):
+        emit('question',question,{'reply_mode': 'answer' if hands_free else 'closed'})
         while True:
             value=emit('poll')
             if value is not None:return value
@@ -168,13 +174,21 @@ def execute(job,decision,catalog,emit):
             'Routing selects initial context only; correct it through capability discovery when necessary. '
             'Trusted request context: '+json.dumps(context,ensure_ascii=False)
         ))
+        room_voice = assistant and job.get('room_voice') is True
+        if room_voice:
+            opts['developerInstructions'] += (
+                ' For this spoken room turn, choose reply_mode closed for a finished exchange. '
+                'Choose follow_up when a specific reply would naturally help; invite it in speech_text. '
+                'Occasionally choose anything_else and actually ask “Anything else?” in the user language '
+                'after an open-ended task. Avoid asking every time or repeating a generic offer. '
+                'Use ask_user for information needed before completing the current request.')
         if thread:opts['threadId']=thread
         elif assistant:
             opts.update(dynamicTools=selected_tools(decision,catalog),projectId=conn.project(cwd,heartbeat))
         reply=conn.request('thread/resume' if thread else 'thread/start',opts,heartbeat)
         thread=reply['thread']['id'];emit('thread',thread)
         params={'threadId':thread,'input':[{'type':'text','text':job['text']}], 'effort':os.getenv('STAPP_AGENT_EFFORT','low')}
-        if assistant:params.update(model=model,outputSchema=OUTPUT_SCHEMA)
+        if assistant:params.update(model=model,outputSchema=ROOM_OUTPUT_SCHEMA if room_voice else OUTPUT_SCHEMA)
         conn.next_id+=1;start_id=conn.next_id
         conn.send({'id':start_id,'method':'turn/start','params':params})
         final=[];started=time.monotonic()
@@ -217,10 +231,10 @@ def execute(job,decision,catalog,emit):
                     conn.send({'id':ident,'result':{'answers':answers}})
                 elif method=='item/permissions/requestApproval':
                     description=p.get('reason') or 'Allow the requested access for this task?'
-                    answer=wait_answer(description+' '+json.dumps(p['permissions'],ensure_ascii=False)+' — reply approve or decline')
+                    answer=wait_answer(description+' '+json.dumps(p['permissions'],ensure_ascii=False)+' — reply approve or decline', hands_free=False)
                     conn.send({'id':ident,'result':{'permissions':p['permissions'] if answer.strip().lower().rstrip('.!').strip()=='approve' else {},'scope':'turn'}})
                 elif method in ('item/commandExecution/requestApproval','item/fileChange/requestApproval'):
-                    answer=wait_answer(str(p.get('command') or p.get('reason') or 'Allow this change?')+' — reply approve or decline')
+                    answer=wait_answer(str(p.get('command') or p.get('reason') or 'Allow this change?')+' — reply approve or decline', hands_free=False)
                     conn.send({'id':ident,'result':{'decision':'accept' if answer.strip().lower().rstrip('.!').strip()=='approve' else 'decline'}})
                 else:conn.send({'id':ident,'error':{'code':-32601,'message':'Unsupported request'}})
     except BaseException:

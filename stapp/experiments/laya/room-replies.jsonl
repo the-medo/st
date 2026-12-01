@@ -1,0 +1,24 @@
+{"language": "en", "mode": "answer", "invitation": "Which list?", "reply": "Groceries.", "expected": "continue"}
+{"language": "en", "mode": "answer", "invitation": "Should I include tomorrow?", "reply": "No.", "expected": "continue"}
+{"language": "en", "mode": "anything_else", "invitation": "Anything else?", "reply": "No thanks.", "expected": "close"}
+{"language": "en", "mode": "anything_else", "invitation": "Anything else?", "reply": "No, add eggs instead.", "expected": "continue"}
+{"language": "en", "mode": "follow_up", "invitation": "Shall I read the list?", "reply": "Actually, just tell me how many items.", "expected": "continue"}
+{"language": "en", "mode": "answer", "invitation": "Which list?", "reply": "Okay, that’s all.", "expected": "close"}
+{"language": "en", "mode": "anything_else", "invitation": "Can I help with something else?", "reply": "I am all set for now.", "expected": "close"}
+{"language": "en", "mode": "answer", "invitation": "Which list?", "reply": "This broadcast returns after these commercials.", "expected": "background"}
+{"language": "en", "mode": "follow_up", "invitation": "Want to hear the other dates?", "reply": "Tonight on Channel Five, detectives chase a thief.", "expected": "background"}
+{"language": "en", "mode": "anything_else", "invitation": "Anything else?", "reply": "Add bread to the same list.", "expected": "continue"}
+{"language": "en", "mode": "answer", "invitation": "What time?", "reply": "Quarter past five.", "expected": "continue"}
+{"language": "en", "mode": "anything_else", "invitation": "Anything else?", "reply": "That covers everything, thank you.", "expected": "close"}
+{"language": "cs", "mode": "answer", "invitation": "Do kterého seznamu?", "reply": "Do nákupního.", "expected": "continue"}
+{"language": "cs", "mode": "answer", "invitation": "Mám přidat i zítřek?", "reply": "Ne.", "expected": "continue"}
+{"language": "cs", "mode": "anything_else", "invitation": "Ještě něco?", "reply": "Ne, díky.", "expected": "close"}
+{"language": "cs", "mode": "anything_else", "invitation": "Ještě něco?", "reply": "Ne, přidej ještě vejce.", "expected": "continue"}
+{"language": "cs", "mode": "follow_up", "invitation": "Chceš slyšet i zítřejší rozvrh?", "reply": "Přečti mi jen první schůzku.", "expected": "continue"}
+{"language": "cs", "mode": "answer", "invitation": "Na kdy?", "reply": "To je všechno.", "expected": "close"}
+{"language": "cs", "mode": "anything_else", "invitation": "Ještě něco?", "reply": "Pro dnešek jsme hotovi, děkuju.", "expected": "close"}
+{"language": "cs", "mode": "answer", "invitation": "Do kterého seznamu?", "reply": "Po reklamě pokračujeme ve vysílání.", "expected": "background"}
+{"language": "cs", "mode": "follow_up", "invitation": "Chceš celý seznam?", "reply": "Na obrazovky dnes večer míří nová detektivka.", "expected": "background"}
+{"language": "cs", "mode": "anything_else", "invitation": "Ještě něco?", "reply": "Přidej na stejný seznam mléko.", "expected": "continue"}
+{"language": "cs", "mode": "answer", "invitation": "V kolik hodin?", "reply": "V pět odpoledne.", "expected": "continue"}
+{"language": "cs", "mode": "anything_else", "invitation": "Ještě něco?", "reply": "Stačí, děkuji.", "expected": "close"}

@@ -68,6 +68,9 @@ impl Store {
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 7 {
             tx.execute_batch(include_str!("../migrations/007.sql"))?;
         }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 8 {
+            tx.execute_batch(include_str!("../migrations/008.sql"))?;
+        }
         tx.commit()?;
         db.execute(
             "INSERT OR IGNORE INTO projects VALUES('assistant',?,'local')",
@@ -140,10 +143,10 @@ impl Store {
                 // Never replay a job whose worker disappeared during a tool call.
                 let stale=rows(&tx,"SELECT id FROM jobs WHERE status IN ('running','waiting') AND updated<unixepoch()-180",[],|r|r.get::<_,String>(0).map(Value::String))?;
                 for x in stale{let id=x.as_str().unwrap();tx.execute("UPDATE jobs SET status='interrupted',claim=NULL WHERE id=?",[id])?;event(&tx,id,"interrupted","Worker disconnected. Check any external action before continuing.")?}
-                let job:Option<(String,String,String,String,Option<String>,String)>=tx.query_row("SELECT j.id,j.prompt,j.project,p.path,j.thread,j.device FROM jobs j JOIN projects p ON p.name=j.project WHERE p.host=? AND j.status='queued' AND (j.thread IS NULL OR NOT EXISTS(SELECT 1 FROM jobs b WHERE b.thread=j.thread AND b.status IN ('running','waiting'))) ORDER BY j.rowid LIMIT 1",[host],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional()?;
-                let result=if let Some((id,prompt,project,path,thread,origin))=job{
+                let job:Option<(String,String,String,String,Option<String>,String,bool)>=tx.query_row("SELECT j.id,j.prompt,j.project,p.path,j.thread,j.device,j.room_voice FROM jobs j JOIN projects p ON p.name=j.project WHERE p.host=? AND j.status='queued' AND (j.thread IS NULL OR NOT EXISTS(SELECT 1 FROM jobs b WHERE b.thread=j.thread AND b.status IN ('running','waiting'))) ORDER BY j.rowid LIMIT 1",[host],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))).optional()?;
+                let result=if let Some((id,prompt,project,path,thread,origin,room_voice))=job{
                     let claim=Uuid::new_v4().to_string();tx.execute("UPDATE jobs SET status='running',claim=?,updated=unixepoch() WHERE id=?",params![claim,id])?;
-                    json!({"id":id,"text":prompt,"project":project,"cwd":path,"thread":thread,"device":origin,"claim":claim})
+                    json!({"id":id,"text":prompt,"project":project,"cwd":path,"thread":thread,"device":origin,"claim":claim,"room_voice":room_voice})
                 }else{Value::Null};tx.commit()?;Ok(result)
             }
             "worker_event"=>{
@@ -152,9 +155,16 @@ impl Store {
                 let tx=self.db.transaction()?;
                 ensure!(tx.execute("UPDATE jobs SET updated=unixepoch() WHERE id=? AND claim=? AND status IN ('running','waiting') AND project IN(SELECT name FROM projects WHERE host=?)",params![id,claim,worker_host(device)?])?==1,"Worker lease expired");
                 let mut reply=Value::Null;
+                let mut payload = v["payload"].clone();
+                let mode = payload["reply_mode"].as_str().unwrap_or("closed");
+                let invites = (kind=="question" && mode=="answer") || (kind=="completed" && matches!(mode,"follow_up"|"anything_else"));
+                if let Some(obj) = payload.as_object_mut() { obj.remove("invite_until"); }
+                if invites && tx.query_row("SELECT room_voice FROM jobs WHERE id=?", [id], |r|r.get::<_,bool>(0))? {
+                    payload["invite_until"] = json!(tx.query_row("SELECT unixepoch()+60", [], |r|r.get::<_,i64>(0))?);
+                }
                 match kind{
                     "thread"=>{tx.execute("UPDATE jobs SET thread=? WHERE id=?",params![body,id])?;}
-                    "question"=>{tx.execute("UPDATE jobs SET status='waiting' WHERE id=?",[id])?;event(&tx,id,kind,body)?;}
+                    "question"=>{tx.execute("UPDATE jobs SET status='waiting' WHERE id=?",[id])?;tx.execute("INSERT INTO events(job,kind,body,payload) VALUES(?,?,?,?)",params![id,kind,body,payload.to_string()])?;}
                     "poll"=>{reply=tx.query_row("SELECT answer FROM answers WHERE job=?",[id],|r|r.get::<_,String>(0)).optional()?.map(Value::String).unwrap_or(Value::Null);tx.execute("DELETE FROM answers WHERE job=?",[id])?;}
                     "routing"|"acknowledged"=>{
                         ensure!(body.len()<=32000,"Event too large");
@@ -163,7 +173,7 @@ impl Store {
                     "completed"|"failed"=>{
                         ensure!(body.len()<=64000,"Result too large");
                         tx.execute("UPDATE jobs SET status=?,claim=NULL WHERE id=?",params![kind,id])?;
-                        tx.execute("INSERT INTO events(job,kind,body,payload) VALUES(?,?,?,?)",params![id,kind,body,v.get("payload").map(Value::to_string)])?;
+                        tx.execute("INSERT INTO events(job,kind,body,payload) VALUES(?,?,?,?)",params![id,kind,body,payload.to_string()])?;
                     }
                     _=>bail!("Unknown worker event")
                 }tx.commit()?;Ok(reply)
@@ -223,11 +233,31 @@ impl Store {
             .optional()?
         {
             ensure!(
-                who == device && original == prompt,
+                who == device
+                    && original == prompt
+                    && v["reply_to"].as_str().is_none_or(|target| target == job),
                 "Request ID already used"
             );
             return Ok(json!({"id":job,"device":device}));
         }
+        let invited = v.get("reply_event").is_some();
+        let targeted_answer = if invited {
+            let Some(context) = crate::room_reply::invitation(&tx, device, v)? else {
+                return Ok(json!({"expired":true}));
+            };
+            let answer = context["mode"] == "answer";
+            ensure!(
+                if answer {
+                    v["parent"].is_null()
+                } else {
+                    v["parent"] == v["reply_to"]
+                },
+                "Invalid reply target"
+            );
+            answer
+        } else {
+            false
+        };
         let spoken = v.get("wake").is_some() || v["voice"] == true;
         let lower = prompt.to_lowercase();
         let explicit_answer = lower.starts_with("answer ");
@@ -239,11 +269,13 @@ impl Store {
             [device],
             |r| r.get(0),
         )?;
-        if spoken && !new_request && (explicit_answer || pending > 0) {
+        if targeted_answer
+            || (!invited && spoken && !new_request && (explicit_answer || pending > 0))
+        {
             let waiting = rows(
                 &tx,
-                "SELECT id FROM jobs WHERE device=? AND status='waiting' ORDER BY rowid",
-                [device],
+                "SELECT id FROM jobs WHERE device=?1 AND status='waiting' AND (?2 IS NULL OR id=?2) ORDER BY rowid",
+                params![device,v["reply_to"].as_str()],
                 |r| r.get::<_, String>(0).map(Value::String),
             )?;
             ensure!(
@@ -251,7 +283,7 @@ impl Store {
                 "A spoken answer needs one pending question. Use stctl answer with the request ID."
             );
             let job = waiting[0].as_str().unwrap();
-            let answer = if explicit_answer {
+            let answer = if explicit_answer && !targeted_answer {
                 prompt[7..].trim()
             } else {
                 prompt
@@ -286,7 +318,7 @@ impl Store {
             )?,
             "Unknown project"
         );
-        if tx.execute("INSERT INTO jobs(id,device,prompt,project,parent,status,thread) VALUES(?,?,?,?,?,'queued',?) ON CONFLICT(id) DO NOTHING",params![id,device,prompt,project,parent,thread])?==1{
+        if tx.execute("INSERT INTO jobs(id,device,prompt,project,parent,status,thread,room_voice,reply_event) VALUES(?,?,?,?,?,'queued',?,?,?) ON CONFLICT(id) DO NOTHING",params![id,device,prompt,project,parent,thread,device=="room" && spoken,v["reply_event"].as_i64()])?==1{
             let ack=if prompt.to_lowercase().contains("rohl"){ "I’ll check Rohlík." }else{"Got it."};
             event(&tx,id,"accepted",ack)?;
         }else{

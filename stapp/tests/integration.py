@@ -14,11 +14,25 @@ import unittest
 import urllib.error
 import urllib.request
 import uuid
+from unittest.mock import patch
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "runtime"))
 from transport import rpc
+
+
+def isolated_room(test):
+    """Start a temporary room coordinator with the network classifier disabled."""
+    config = patch.dict(os.environ, STAPP_ROOM_REPLY_SCRIPT=str(root / "runtime/room_reply.py"),
+                        STAPP_ROUTER="disabled")
+    config.start()
+    test.addCleanup(config.stop)
+    server = Daemon()
+    test.addCleanup(server.doCleanups)
+    server.setUp()
+    test.assertEqual(os.environ["STAPP_SOCKET"], str(server.data / "control.sock"))
+    return server
 
 
 class Daemon(unittest.TestCase):
@@ -30,6 +44,10 @@ class Daemon(unittest.TestCase):
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}"
+        transport = patch.dict(os.environ, STAPP_DATA=str(self.data), STAPP_SOCKET=str(self.data / "control.sock"))
+        transport.start()
+        self.addCleanup(transport.stop)
+        os.environ.pop("STAPP_SSH", None)
         self.env = dict(
             os.environ,
             STAPP_DATA=str(self.data),
@@ -40,8 +58,6 @@ class Daemon(unittest.TestCase):
             STAPP_OVERLAP="1",
             STAPP_PROJECTS_ROOT=str(self.data / "projects"),
         )
-        os.environ["STAPP_SOCKET"] = str(self.data / "control.sock")
-        self.addCleanup(os.environ.pop, "STAPP_SOCKET", None)
         self.start()
 
     def start(self):
@@ -62,13 +78,19 @@ class Daemon(unittest.TestCase):
             self.proc.terminate()
             self.proc.wait(timeout=5)
 
+    def rpc(self, msg, device):
+        expected = str(self.data / "control.sock")
+        self.assertEqual(os.environ.get("STAPP_SOCKET"), expected, "Refusing RPC outside fixture")
+        self.assertFalse(os.environ.get("STAPP_SSH"), "Refusing SSH from daemon fixture")
+        return rpc(msg, device)
+
     def ask(self, device, text, **extra):
         msg = {"op": "ask", "id": str(uuid.uuid4()), "text": text, **extra}
-        rpc(msg, device)
+        self.rpc(msg, device)
         return msg
 
     def event(self, job, kind, text=""):
-        return rpc(
+        return self.rpc(
             {
                 "op": "worker_event",
                 "id": job["id"],
@@ -80,7 +102,7 @@ class Daemon(unittest.TestCase):
         )
 
     def tool(self, tool_name, **args):
-        return rpc({"op": "tools", "name": tool_name, "args": args}, "owner")
+        return self.rpc({"op": "tools", "name": tool_name, "args": args}, "owner")
 
     def http(self, path, token=None, body=None):
         headers = {"Authorization": "Bearer " + token} if token else {}

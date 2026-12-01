@@ -118,9 +118,27 @@ fn output<T: cpal::SizedSample + cpal::FromSample<f32>>(
     let mut pos = 0f64;
     let step = rate as f64 / config.sample_rate.0 as f64;
     let channels = config.channels as usize;
+    let output_rate = config.sample_rate.0 as f64;
+    let mut ends_at = None;
     Ok(device.build_output_stream(
         config,
-        move |out: &mut [T], _| {
+        move |out: &mut [T], info| {
+            let now = Instant::now();
+            let stamp = info.timestamp();
+            let latency = stamp
+                .playback
+                .duration_since(&stamp.callback)
+                .unwrap_or_default();
+            if ends_at.is_some_and(|end| now >= end) {
+                done.store(true, Ordering::Relaxed);
+            }
+            if ends_at.is_none() {
+                let left = (samples.len() as f64 - pos).max(0.) / rate as f64;
+                let buffer_seconds = (out.len() / channels) as f64 / output_rate;
+                if left <= buffer_seconds {
+                    ends_at = Some(now + latency + Duration::from_secs_f64(left));
+                }
+            }
             for frame in out.chunks_exact_mut(channels) {
                 let i = pos.floor() as usize;
                 let f = (pos - i as f64) as f32;
@@ -131,9 +149,6 @@ fn output<T: cpal::SizedSample + cpal::FromSample<f32>>(
                     *x = T::from_sample(v);
                 }
                 pos += step;
-                if i >= samples.len() {
-                    done.store(true, Ordering::Relaxed);
-                }
             }
         },
         |e| eprintln!("Speaker: {e}"),
@@ -167,7 +182,35 @@ pub fn play(samples: Vec<f32>, rate: u32, speaker: Option<&str>, stop: &Path) ->
     {
         std::thread::sleep(Duration::from_millis(20));
     }
+    anyhow::ensure!(
+        done.load(Ordering::Relaxed) || stop.exists(),
+        "Speaker playback timed out"
+    );
     Ok(())
+}
+
+/// A short two-note synthetic chirp. The upward interval invites a reply.
+pub fn conversation_cue(listening: bool, speaker: Option<&str>, stop: &Path) -> Result<()> {
+    if std::env::var("STAPP_EARCONS").as_deref() == Ok("0") {
+        return Ok(());
+    }
+    let rate = 24000;
+    let notes = if listening {
+        [540., 860.]
+    } else {
+        [720., 390.]
+    };
+    let mut samples = Vec::new();
+    for hz in notes {
+        for i in 0..1920 {
+            let t = i as f32 / rate as f32;
+            let phase = std::f32::consts::TAU * hz * (t + 0.45 * t * t);
+            let envelope = (std::f32::consts::PI * i as f32 / 1920.).sin().powi(2);
+            samples.push(0.10 * envelope * (phase.sin() + 0.18 * (phase * 2.).sin()));
+        }
+        samples.extend([0.; 480]);
+    }
+    play(samples, rate, speaker, stop)
 }
 
 /// A short local recording cue; does not load a speech model.

@@ -64,12 +64,36 @@ seconds. `STAPP_MAX_RECORDING_SECONDS` allows 15–120 seconds for the room and
 hangover. Increase `STAPP_ENDPOINT_SILENCE_MS` (200–3000) for longer pauses.
 The Windows client uses local Whisper Base with overlapping 25-second windows.
 
-A pending question on that device consumes the next spoken response, including
-bare answers such as “blue” or “yes.” Say “New request: …” to start a separate
-request while a question is waiting. Multiple pending questions require an
-explicit `st --device room answer REQUEST_ID "answer"`. A new request otherwise
-creates a new conversation. Say **“Follow up …”** after a result to continue the
-last completed conversation, or use `st ask --parent REQUEST_ID "..."`.
+### Hands-free replies in the room
+
+After S.T. speaks, a rising two-note chirp means you have six seconds to begin
+an answer. The timer starts after the sound finishes. Speech can continue past
+the six seconds up to the normal recording limit. Your answer belongs to the
+specific question or conversation you just heard, even if another room request
+is also waiting. A falling two-note chirp returns the microphone to wake-word
+mode. Silence also ends the invitation with the falling chirp.
+
+A required clarification opens the window automatically. After a completed
+spoken turn the assistant can invite a specific follow-up or occasionally ask
+“Anything else?” Finished exchanges and progress acknowledgements use the
+falling sound. “No” answers “Should I include tomorrow?” and ends an “Anything
+else?” exchange. “Okay, that’s all” closes either window. Ending the listening
+window leaves any unanswered question available for a later deliberate answer.
+Only a room-originated spoken request can invite wake-free input. Permission
+and command approvals keep the ordinary deliberate-input path.
+
+During the window, Fluid receives audio once local VAD detects speech. The
+coordinator handles clear sign-offs locally and uses Clef Flash for ambiguous
+speech, sending the preceding spoken invitation and the new transcript.
+Low-confidence, unrelated, or unavailable decisions close the window. Real TV
+dialogue can still sound like an answer. The shared five-minute Fluid idle timer
+is independent of the microphone window.
+
+Outside a window, use “Hey S.T., groceries” to answer a single pending room
+question. Say “New request …” to start a separate request, or “Hey S.T., follow
+up …” to continue the latest completed conversation. A specific request can also
+be addressed with `st --device room answer REQUEST_ID "answer"` or
+`st ask --parent REQUEST_ID "..."`.
 
 Output is half-duplex: the microphone is suspended while S.T. speaks. This avoids
 self-triggering; natural spoken interruption is not implemented. Use the deliberate
@@ -224,8 +248,9 @@ shown separately from a successful connection. No credentials are sent to the UI
 The console/Herdr changes deploy through SM Manager's normal main-branch updater.
 For branch review, use `sm-manager/scripts/preview-v2.py` and `preview-ovis.py`;
 never replace the independent production runtime checkout. STapp's additive
-migration 006 stores management receipts, endpoint status and settings. Back up the
-database before installation, as for the earlier assistant migration.
+migration 006 stores management receipts, endpoint status and settings. Migration
+008 binds spoken room follow-ups to their invitation. Install the matching
+coordinator, worker and room client to enable the reply window. Back up the database before installation, as for the earlier assistant migration.
 
 ## Verification and remaining acceptance
 

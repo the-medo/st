@@ -73,6 +73,8 @@ class Router:
         result = {'provider': 'cloudflare', 'model': 'clef-flash', 'catalog_version': catalog['catalog_version'],
                   'effective_route': 'other', 'role': 'advisory'}
         def finish(reason, **extra):
+            if reason == 'classified':
+                result['effective_route'] = extra['raw_choice']
             result.update(reason=reason, elapsed_ms=round((time.monotonic()-start)*1000, 2), **extra)
             self.health = {'status': reason, 'checked_at': datetime.now(timezone.utc).isoformat()}
             return result
@@ -83,8 +85,13 @@ class Router:
         if os.getenv('STAPP_ROUTER', 'clef-flash') == 'disabled':
             return finish('disabled')
         criteria = {r['id']: r['description'] for r in catalog['routes']}
-        body = json.dumps({'model': 'clef-flash', 'state': job['text'], 'questions': {'route': {
-            'type': 'choice', 'instructions': catalog['instructions'], 'criteria': criteria}}}, ensure_ascii=False).encode()
+        return self.choose('route', job['text'], catalog['instructions'], criteria,
+                            catalog['provisional_policy'], finish)
+
+    def choose(self, key, state, instructions, criteria, policy, finish):
+        start = time.monotonic()
+        body = json.dumps({'model': 'clef-flash', 'state': state, 'questions': {key: {
+            'type': 'choice', 'instructions': instructions, 'criteria': criteria}}}, ensure_ascii=False).encode()
         # Conservative byte bound includes state and criteria, leaving 4,576 tokens
         # for framing. Never truncate a transcript to fit the 24,576-token window.
         if len(body) > 20_000:
@@ -103,7 +110,7 @@ class Router:
             self.pending = future = self.pool.submit(self._request, account, token, body)
         try:
             raw = future.result(timeout=max(.001, self.deadline-(time.monotonic()-start)))
-            answer = raw['answers']['route']
+            answer = raw['answers'][key]
             probabilities = answer['probabilities']
             if raw.get('truncated') or set(probabilities) != set(criteria):
                 raise ValueError('Invalid labels or truncation')
@@ -113,10 +120,9 @@ class Router:
             choice = answer['choice']
             if abs(sum(ranked)-1) > .02 or choice not in criteria or probabilities[choice] != ranked[0]:
                 raise ValueError('Invalid choice')
-            policy = catalog['provisional_policy']
             uncertain = ranked[0] < policy['minimum_probability'] or ranked[0]-ranked[1] < policy['minimum_margin']
             return finish('uncertain' if uncertain else 'classified', raw_choice=choice,
-                          effective_route='other' if uncertain else choice, probabilities=probabilities,
+                          probabilities=probabilities,
                           usage=raw.get('usage', {}))
         except urllib.error.HTTPError as error:
             if error.code in (401,403):

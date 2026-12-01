@@ -43,6 +43,18 @@ Future optional questions include `is_followup`, `has_multiple_requests`, and
 Prefer the server's pending-conversation state over guessing continuation from
 text. Never let a classifier decide whether a destructive action is authorized.
 
+## Room reply decisions
+
+The normal route classifier still chooses a capability. A separate Clef Flash
+choice handles utterances captured after an audible room invitation. Its input
+contains just the last spoken invitation and the transcribed reply. The allowed
+choices are `continue`, `close`, and `background`. A clear terminal phrase or
+a yes/no answer can be handled without a network call. The reply classifier
+shares the routing credential, response validation and input budget. A provider
+error, truncated input or uncertain decision returns the room to wake-word mode.
+The coordinator authenticates the device, checks the invitation event again at
+submission and routes an accepted reply to the exact waiting job or parent thread.
+
 ## Capability map
 
 All file paths below are relative to the repository root. Catalog `tools` entries

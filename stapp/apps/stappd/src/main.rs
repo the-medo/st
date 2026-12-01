@@ -5,6 +5,7 @@ mod notes_http;
 mod notes_store;
 mod photos;
 mod planner;
+mod room_reply;
 mod store;
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -338,6 +339,16 @@ async fn asset(
     Ok(([(header::CONTENT_TYPE, mime)], data).into_response())
 }
 async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
+    if v["op"] == "room_reply_intent" || v["op"] == "room_reply_available" {
+        let context = room_reply::invitation(&a.store.lock().unwrap().db, device, v)?;
+        if v["op"] == "room_reply_available" {
+            return Ok(json!(context.is_some()));
+        }
+        return match context {
+            Some(context) => room_reply::decide(context, field(v, "text")?).await,
+            None => Ok(json!("expired")),
+        };
+    }
     if v["op"] == "tools" {
         let name = v["name"].as_str().unwrap_or("");
         anyhow::ensure!(v["args"].is_object(), "Expected tool arguments");
