@@ -31,7 +31,8 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
       - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -PwidgetRevision="$(./revision)"
       - uses: actions/upload-artifact@v4
         with:
@@ -53,7 +54,8 @@ jobs:
           name: unsigned-widgets
           path: unsigned
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'build-tools;35.0.0'
+        with:
+          packages: 'build-tools;35.0.0'
       - name: Sign and verify APK
         env:
           KEYSTORE: ${{ secrets.ST_WIDGETS_KEYSTORE }}
