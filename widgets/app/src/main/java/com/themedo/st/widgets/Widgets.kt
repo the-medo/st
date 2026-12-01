@@ -99,14 +99,24 @@ object Widgets {
         val zone = ZoneId.systemDefault()
         val locale = Locale.getDefault()
         val agenda = if (kind == Kind.AGENDA) AgendaRows.events(items, now, zone, locale) else emptyList()
-        if (kind == Kind.AGENTS) {
-            views.setOnClickPendingIntent(R.id.agents_home, tap("page"))
-        } else {
-            val title = if (kind == Kind.AGENDA) now.atZone(zone).format(DateTimeFormatter.ofPattern("EEE d", locale)) else kind.title
-            views.setTextViewText(R.id.title, title)
-            views.setOnClickPendingIntent(R.id.title, tap("page"))
-            if (kind == Kind.AGENDA) views.setContentDescription(R.id.title, c.getString(R.string.open_calendar_date, title))
+        val title = if (kind == Kind.AGENDA) now.atZone(zone).format(DateTimeFormatter.ofPattern("EEE d", locale)) else kind.title
+        // A single row leaves too little room for the label at the minimum resize width.
+        val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val narrow = minWidth in 1 until 160
+        views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
+        views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
+        views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
+        views.setTextViewText(R.id.title, title)
+        views.setViewVisibility(R.id.header_logo, if (kind == Kind.AGENTS) View.VISIBLE else View.GONE)
+        val (pageLabel, refreshLabel, addLabel) = when (kind) {
+            Kind.AGENTS -> Triple(R.string.open_agents, R.string.refresh_agents, R.string.new_conversation)
+            Kind.AGENDA -> Triple(R.string.open_calendar_date, R.string.refresh_calendar, R.string.add_event)
+            else -> Triple(R.string.open_tasks, R.string.refresh_tasks, R.string.add_task)
         }
+        views.setContentDescription(R.id.open_page, c.getString(pageLabel, title))
+        views.setContentDescription(R.id.refresh, c.getString(refreshLabel))
+        views.setContentDescription(R.id.add, c.getString(addLabel))
+        views.setOnClickPendingIntent(R.id.open_page, tap("page"))
         views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
         views.setOnClickPendingIntent(R.id.add, tap("add"))
         val problem = prefs.getString("error-$kind", null)

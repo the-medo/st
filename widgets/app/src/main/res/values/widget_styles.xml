@@ -1,0 +1,12 @@
+<resources>
+    <dimen name="widget_actions_width">76dp</dimen>
+    <dimen name="widget_header_height">44dp</dimen>
+    <dimen name="widget_compact_title_height">36dp</dimen>
+
+    <style name="WidgetHeaderAction">
+        <item name="android:layout_width">38dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:background">@drawable/widget_action_circle</item>
+    </style>
+</resources>
