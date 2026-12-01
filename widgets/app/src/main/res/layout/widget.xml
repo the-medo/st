@@ -1,15 +1,13 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:orientation="vertical"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/surface" android:padding="10dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical">
-        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-            android:gravity="center_vertical" android:textColor="#FFD5BF" android:textSize="16sp" android:maxLines="1" android:ellipsize="end" />
-        <TextView android:id="@+id/add" android:layout_width="36dp" android:layout_height="match_parent" android:gravity="center"
-            android:text="+" android:textColor="#FFD5BF" android:textSize="25sp" />
-        <TextView android:id="@+id/refresh" android:layout_width="36dp" android:layout_height="match_parent" android:gravity="center"
-            android:text="↻" android:textSize="21sp" android:textColor="#FFD5BF" android:contentDescription="Refresh" />
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginTop="15dp" android:background="@drawable/surface" android:importantForAccessibility="no" />
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingBottom="10dp">
+        <include layout="@layout/widget_header" />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp" android:textSize="12sp" android:textColor="#DEBDAF" android:maxLines="2" />
+        <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:layout_marginHorizontal="10dp" android:divider="#443C3A" android:dividerHeight="1dp" />
     </LinearLayout>
-    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:textSize="12sp" android:textColor="#DEBDAF" android:maxLines="2" />
-    <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:divider="#443C3A" android:dividerHeight="1dp" />
-</LinearLayout>
+</FrameLayout>

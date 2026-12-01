@@ -24,6 +24,7 @@ from datetime import date, datetime, time as day_time, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from task_dates import parse_title, rule_weekdays
 from dateutil import rrule
 from dateutil.relativedelta import relativedelta
 from icalendar import Calendar, Event, Journal, Todo
@@ -32,8 +33,6 @@ UTC = timezone.utc
 NAMESPACE = uuid.UUID("1d5da7b3-45c9-4f97-8e2b-06983418e7a1")
 FREQUENCIES = {"daily": rrule.DAILY, "weekly": rrule.WEEKLY,
                "monthly": rrule.MONTHLY, "yearly": rrule.YEARLY}
-WEEKDAYS = dict(zip(["MO", "TU", "WE", "TH", "FR", "SA", "SU"],
-                    [rrule.MO, rrule.TU, rrule.WE, rrule.TH, rrule.FR, rrule.SA, rrule.SU]))
 MAX_BYTES = 4 * 1024 * 1024
 
 
@@ -111,7 +110,8 @@ def next_due(record, completed_at):
     else:
         options = {"dtstart": as_datetime(anchor, zone), "interval": rule["interval"]}
         if rule.get("weekdays"):
-            options["byweekday"] = [WEEKDAYS[x] for x in rule["weekdays"]]
+            options["byweekday"] = rule_weekdays(rule)
+        options.update(bymonth=rule.get("months"), bymonthday=rule.get("monthdays"))
         series = rrule.rrule(FREQUENCIES[rule["frequency"]], **options)
         next_value = series.after(as_datetime(current, zone))
         # RFC recurrence omits nonexistent local times rather than shifting them.
@@ -219,6 +219,8 @@ def encode(record):
         component.add("status", "COMPLETED" if record["done"] else "NEEDS-ACTION")
         component.add("percent-complete", 100 if record["done"] else 0)
         component.add("priority", record["priority"])
+        if record.get("location"):
+            component.add("location", record["location"])
         if record.get("labels"):
             component.add("categories", record["labels"])
         if record.get("parent_id"):
@@ -226,11 +228,16 @@ def encode(record):
         if record.get("due"):
             component.add("due", instant(record["due"], record["zone"]))
         rule = record.get("recurrence")
+        if record.get("deadline"):
+            component.add("X-ST-DEADLINE", record["deadline"])
         if rule and rule["mode"] == "due":
             component.add("dtstart", instant(record["recurrence_anchor"], record["zone"]))
             fields = {"freq": rule["frequency"].upper(), "interval": rule["interval"]}
             if rule.get("weekdays"):
                 fields["byday"] = rule["weekdays"]
+            for field, attr in (("months", "bymonth"), ("monthdays", "bymonthday")):
+                if rule.get(field):
+                    fields[attr] = rule[field]
             if rule.get("count"):
                 fields["count"] = rule["count"]
             if rule.get("until"):
@@ -300,12 +307,16 @@ class Planner:
                 start, end = instant(record["starts"], record["zone"]), instant(record["ends"], record["zone"])
                 require(type(start) is type(end) and end > start, "Event end must follow start and use the same date/time type")
         if record["kind"] == "task":
+            require(isinstance(record.get("location", ""), str) and len(record.get("location", "")) <= 2000, "Location must be text up to 2000 characters")
             require(type(record["priority"]) is int and 0 <= record["priority"] <= 9, "Priority must be 0–9 (1 is highest, 0 is unset)")
             require(isinstance(record["labels"], list) and len(record["labels"]) <= 50 and all(isinstance(x, str) and 0 < len(x) <= 100 for x in record["labels"]), "Invalid labels")
+            if record.get("deadline") is not None:
+                require(isinstance(record["deadline"], str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", record["deadline"]), "Deadline must be a calendar date")
+                instant(record["deadline"], record["zone"])
             rule = record.get("recurrence")
             if rule is not None:
                 require(isinstance(rule, dict), "Recurrence must be an object or null")
-                require(set(rule) <= {"frequency", "interval", "mode", "weekdays", "until", "count"}, "Unknown recurrence field")
+                require(set(rule) <= {"frequency", "interval", "mode", "weekdays", "months", "monthdays", "until", "count"}, "Unknown recurrence field")
                 require(rule.get("frequency") in FREQUENCIES, "Recurrence must be daily, weekly, monthly or yearly")
                 rule.setdefault("interval", 1)
                 rule.setdefault("mode", "due")
@@ -313,8 +324,14 @@ class Planner:
                 require(rule["mode"] in ("due", "completion"), "Recurrence mode must be due or completion")
                 require(record.get("due"), "A recurring task needs a due date")
                 if rule.get("weekdays") is not None:
-                    require(isinstance(rule["weekdays"], list) and 0 < len(rule["weekdays"]) <= 7 and all(x in WEEKDAYS for x in rule["weekdays"]), "Invalid recurrence weekdays")
-                    require(rule["frequency"] == "weekly" and rule["mode"] == "due", "Weekdays require weekly due-date recurrence")
+                    days = rule["weekdays"]
+                    pattern = r"-?[1-5](?:MO|TU|WE|TH|FR|SA|SU)" if rule["frequency"] == "monthly" else r"(?:MO|TU|WE|TH|FR|SA|SU)"
+                    require(isinstance(days, list) and 0 < len(days) <= 7 and all(isinstance(x, str) and re.fullmatch(pattern, x) for x in days), "Invalid recurrence weekdays")
+                    require(rule["frequency"] in ("weekly", "monthly") and rule["mode"] == "due", "Weekdays require weekly or monthly due-date recurrence")
+                for attr, maximum, freqs in (("months", 12, ("yearly",)), ("monthdays", 31, ("yearly", "monthly"))):
+                    if attr in rule:
+                        values = rule[attr]
+                        require(rule["frequency"] in freqs and rule["mode"] == "due" and isinstance(values, list) and 0 < len(values) <= maximum and all(type(x) is int and (1 <= x <= maximum or (attr == "monthdays" and x == -1)) for x in values), "Invalid recurrence " + attr)
                 if rule.get("count") is not None:
                     require(type(rule["count"]) is int and 1 <= rule["count"] <= 10000, "Recurrence count must be 1–10000")
                 require(not (rule.get("until") and rule.get("count")), "Choose an end date or occurrence count")
@@ -336,12 +353,37 @@ class Planner:
                             require(len(visited) <= 50, "Subtask nesting exceeds 50 levels")
                             related = self.dav.get(related["parent_id"]) if related.get("parent_id") else None
 
+    def preview_title(self, args):
+        title = args.get("title")
+        require(isinstance(title, str) and len(title) <= 4000, "Expected a task title up to 4000 characters")
+        zone = args.get("zone") or self.zone
+        try:
+            ZoneInfo(zone)
+        except (ValueError, KeyError, TypeError):
+            raise PlannerError("Invalid IANA time zone") from None
+        return {"schedule": parse_title(title, zone), "zone": zone}
+
+    def title_args(self, action, args, old, key):
+        if action != "save" or args.get("kind", (old or {}).get("kind")) != "task":
+            return args
+        args = dict(args)
+        # Historical migration receipts use the original payload and operation key.
+        # Imported titles must remain verbatim even on the first run after upgrading.
+        enabled = args.pop("parse_dates", not key.startswith("migration/"))
+        require(type(enabled) is bool, "Invalid date recognition option")
+        if enabled and "title" in args and args["title"] != (old or {}).get("title") and not ({"due", "recurrence"} & args.keys()):
+            parsed = self.preview_title({"title": args["title"], "zone": args.get("zone") or (old or {}).get("zone")})["schedule"]
+            if parsed:
+                args.update(title=parsed["title"], due=parsed["due"], recurrence=parsed["recurrence"])
+        return args
+
     def prepare(self, action, args, key):
         old = None
         if args.get("id"):
             old = self.dav.get(args["id"])
             require(not old.get("deleted"), "Record not found", 404)
             require(args.get("version") == old["version"], "Record changed; reload before editing", 409)
+        args = self.title_args(action, args, old, key)
         require(action == "save" or old is not None, "This operation needs a record ID")
         record = copy.deepcopy(old) if old else {
             "schema": 1, "id": str(uuid.uuid5(NAMESPACE, key)), "kind": args.get("kind"),
@@ -351,10 +393,12 @@ class Planner:
             "recurrence_completed": 0,
         }
         if action == "save":
-            allowed = {"id", "version", "kind", "title", "body", "zone", "due", "starts", "ends", "priority", "labels", "project_id", "parent_id", "recurrence", "done", "color", "visible_on_screen"}
+            allowed = {"id", "version", "kind", "title", "body", "zone", "due", "deadline", "location", "starts", "ends", "priority", "labels", "project_id", "parent_id", "recurrence", "done", "color", "visible_on_screen"}
             require(set(args) <= allowed, "Unknown record field")
             require(not old or args.get("kind", old["kind"]) == old["kind"], "Cannot change record kind")
             require(record["kind"] == "project" or not ({"color", "visible_on_screen"} & set(args)), "Color and screen visibility belong to projects")
+            require(record["kind"] == "task" or "deadline" not in args, "Deadlines belong to tasks")
+            require(record["kind"] == "task" or "location" not in args, "Task location belongs to tasks")
             for field in allowed - {"id", "version", "done"}:
                 if field in args:
                     record[field] = copy.deepcopy(args[field])
@@ -441,6 +485,8 @@ class Planner:
         return result
 
     def call(self, request):
+        if isinstance(request, dict) and request.get("action") == "parse_task" and isinstance(request.get("args"), dict):
+            return self.preview_title(request["args"])
         with self.lock:
             require(isinstance(request, dict), "Expected a request object")
             action = request.get("action")

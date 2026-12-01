@@ -118,7 +118,7 @@ export function createGateway(config: GatewayConfig) {
       const denial =
         !artifactPreview && auth?.check(request, localHosts.has(host));
       if (denial) return denial;
-      if (url.pathname.startsWith("/api/widgets/")) return widgetRequest(request, config);
+      if (url.pathname.startsWith("/api/widgets/") || url.pathname === "/api/task-date") return widgetRequest(request, config);
       if (/^\/ovis(?:\/|$)/.test(url.pathname))
         return new Response("Not found", { status: 404 });
       if (url.pathname === "/api/gateway-health")

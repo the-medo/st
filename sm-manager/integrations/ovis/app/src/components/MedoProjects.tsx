@@ -3,8 +3,8 @@ import { focusInOtherModal, useFocusTrap } from '../lib/useFocusTrap.ts';
 import { usePhoneSheetBack } from '../lib/sheetHistory.ts';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Copy, Ellipsis, Folder, GripVertical, Link, LoaderCircle, MessageCircle, Pencil, Plus, RefreshCw, Search, Settings, Trash2, X } from 'lucide-react';
-import type { MedoCatalog, MedoChat, MedoFolder, MedoNewRequest, MedoOpen, MedoProject, MedoStyle } from '../../shared/medo.ts';
+import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Copy, Ellipsis, Folder, GripVertical, Link, LoaderCircle, MessageCircle, Pencil, Plus, RefreshCw, Search, Settings, Smartphone, Trash2, X } from 'lucide-react';
+import type { MedoCatalog, MedoChat, MedoFolder, MedoNewRequest, MedoOpen, MedoProject, MedoStyle, MobileModeState } from '../../shared/medo.ts';
 import { apiFetch } from '../lib/api-request-id.ts';
 import { RowMenu } from './RowMenu.tsx';
 import './MedoProjects.css';
@@ -15,6 +15,7 @@ import { composerDrafts } from '../lib/composerDraft.ts';
 import { paneStorageId } from '../../shared/machines.ts';
 import { MEDO_READ_EVENT, medoActivityOf, useMedoReadState } from '../lib/medoReadState.ts';
 import { useMedoFolderState } from '../lib/medoFolderState.ts';
+import { pageAddress, pageSearch } from '../lib/pageQuery.ts';
 import { copyText } from '../lib/clipboard.ts';
 import { savedConversationLink } from '../lib/savedConversation.ts';
 
@@ -63,6 +64,22 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
   const [catalog, setCatalog] = useState<MedoCatalog | null>(null);
   const [error, setError] = useState('');
   const [catalogError, setCatalogError] = useState('');
+  const [mobile, setMobile] = useState<MobileModeState | null>(null);
+  const [mobileBusy, setMobileBusy] = useState(false);
+  const saveMobile = async () => {
+    if (!mobile || mobileBusy) return;
+    setMobileBusy(true);
+    try {
+      const response = await apiFetch('/api/medo/mobile', {method:'POST',
+        headers:{'content-type':'application/json'}, body:JSON.stringify({enabled:!mobile.enabled, revision:mobile.revision})});
+      if (!response.ok && response.status !== 409) throw new Error();
+      const next = await response.json() as MobileModeState;
+      setMobile(old => old && old.revision > next.revision ? old : next);
+      if (response.status === 409) setNotice('Mobile mode changed on another device.');
+      else if (next.enabled && !next.phoneRegistered) setNotice('On your phone, open S.T. Home and tap Enable phone notifications.');
+    } catch { setError('Could not update mobile mode. Check the connection and try again.'); }
+    finally { setMobileBusy(false); }
+  };
   const [query, setQuery] = useState('');
   const [archived, setArchived] = useState(false);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -104,7 +121,11 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
         seen = revision.current;
         try {
           const next = await call<MedoCatalog>('catalog');
-          if (mounted.current && seen === revision.current) { setCatalog(next); setCatalogError(''); }
+          if (mounted.current && seen === revision.current) {
+            setCatalog(next); setCatalogError('');
+            const mode = next.mobileMode;
+            if (mode) setMobile(old => old && old.revision > mode.revision ? old : mode);
+          }
         } catch (cause) {
           if (mounted.current && seen === revision.current) setCatalogError(cause instanceof Error ? cause.message : 'Could not load projects.');
         }
@@ -261,6 +282,16 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
     selectionTicket.current++; openingRef.current = null; setOpening(null); setError('');
     onNew({ projectId, folderId, start });
   };
+  // Home-screen links open the same empty composer as the sidebar + button.
+  useEffect(() => {
+    const query = new URLSearchParams(pageSearch());
+    if (!catalog || query.get('compose') !== '1' || document.hidden) return;
+    query.delete('compose');
+    const { pathname, hash } = window.location;
+    const search = query.toString();
+    window.history.replaceState(window.history.state, '', pageAddress(pathname, search ? '?' + search : '', hash));
+    openNew(null);
+  });
   const chats = catalog?.chats.filter((chat) => chat.archived === archived && (showDone || !chat.done) && (!query || chat.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))) ?? [];
   const drafts = archived ? [] : catalog?.drafts?.filter((draft) => !query || draft.title.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? [];
   const projects = catalog?.projects.filter((project) => !query || chats.some((chat) => chat.project === project.id) || drafts.some((draft) => draft.project === project.id)) ?? [];
@@ -338,7 +369,7 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
     <div className="medo-sidebar-head"><strong>Conversations</strong><div className="medo-sidebar-actions">{headerActions}<button disabled={creating} aria-label="New conversation" title="New conversation" onClick={() => openNew(null)}><Plus size={18} /></button></div></div>
     <label className="medo-search"><Search size={15} /><input aria-label="Search conversations" placeholder="Search conversations" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     {(error || catalogError) && <div className="medo-error" role="alert">{error || catalogError}<button onClick={() => { setError(''); void refresh(true); }}>Retry</button></div>}
-    {notice && <div className="medo-copy-notice" role="status">{notice}<button aria-label="Dismiss copy notification" onClick={() => setNotice('')}><X size={13} /></button></div>}
+    {notice && <div className="medo-copy-notice" role="status">{notice}<button aria-label="Dismiss notification" onClick={() => setNotice('')}><X size={13} /></button></div>}
     <div className="medo-project-scroll">{!catalog && !catalogError && <p className="medo-muted">Loading projects…</p>}
       {projects.map((project) => {
         const style = project.appearance ?? {};
@@ -358,7 +389,9 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
         </section>;
       })}
     </div>
-    <footer><button onClick={() => setArchived(!archived)} aria-pressed={archived}><MessageCircle size={15} />{archived ? 'Archived' : 'Active chats'}</button><button className="medo-show-done" onClick={() => setShowDone(!showDone)} aria-pressed={showDone}><Check size={14} />{showDone ? 'Hide done' : 'Show done'}</button><button aria-label="Refresh projects" onClick={() => void refresh()}><RefreshCw size={15} /></button><button aria-label="Settings" onClick={onSettings}><Settings size={16} /></button></footer>
+    <footer><button onClick={() => setArchived(!archived)} aria-pressed={archived}><MessageCircle size={15} />{archived ? 'Archived' : 'Active chats'}</button>{mobile && <button className="medo-mobile-mode" aria-label="Mobile mode" aria-pressed={mobile.enabled}
+      title={mobile.enabled ? 'Turn mobile mode off' : 'Turn mobile mode on'} disabled={mobileBusy}
+      onClick={() => void saveMobile()}><Smartphone size={16} /></button>}<button className="medo-show-done" onClick={() => setShowDone(!showDone)} aria-pressed={showDone}><Check size={14} />{showDone ? 'Hide done' : 'Show done'}</button><button aria-label="Refresh projects" onClick={() => void refresh()}><RefreshCw size={15} /></button><button aria-label="Settings" onClick={onSettings}><Settings size={16} /></button></footer>
     {folderMenu && menuFolder && <RowMenu anchor={folderMenu.anchor} title="Folder actions" subtitle={menuFolder.name} onClose={() => setFolderMenu(null)} items={[
       { id: 'start', label: 'Place before conversations', icon: ArrowUpToLine, disabled: organizing, checked: menuFolder.position === 'start', run: () => moveFolder({ position: 'start' }) },
       { id: 'end', label: 'Place after conversations', icon: ArrowDownToLine, disabled: organizing, checked: menuFolder.position !== 'start', run: () => moveFolder({ position: 'end' }) },

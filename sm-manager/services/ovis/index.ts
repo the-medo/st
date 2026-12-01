@@ -15,7 +15,17 @@ if (!stateDir || !Number.isInteger(port) || port < 1024 || port > 65535)
   throw new Error("Supply a private OVIS_STATE_DIR and unprivileged PORT");
 const adapter = await startRuntime(stateDir);
 const runtimeDir = process.env["XDG_RUNTIME_DIR"];
+const { MobileMode } = await import("./mobile-mode");
+const { medoCall } = await import("../../integrations/ovis/app/server/medo");
+let mobile: InstanceType<typeof MobileMode> | undefined;
+try {
+  mobile = new MobileMode(stateDir, async () => (await medoCall({ operation: "index" })).chats);
+  mobile.start();
+} catch (error) {
+  console.error("Could not start mobile notifications", error);
+}
 const instance = createServer({
+  ...(mobile && { stMobile: mobile }),
   voice: new VoiceService({
     stateDir, env: process.env, fetch,
     ...(runtimeDir ? { localSocket: join(runtimeDir, "st-agents-dictation.sock") } : {}),
@@ -31,6 +41,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, () => {
     if (closing) return;
     closing = true;
+    mobile?.stop();
     instance.stop();
     adapter?.stop();
     process.exit(0);

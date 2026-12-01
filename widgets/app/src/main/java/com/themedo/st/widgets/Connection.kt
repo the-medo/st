@@ -23,15 +23,20 @@ data class Connection(val api: String, val web: String) {
         }
     }
 
-    fun request(path: String, body: JSONObject? = null, token: String? = null): JSONObject {
+    internal fun open(path: String, accept: String): HttpsURLConnection {
         require(path.startsWith("/") && !path.startsWith("//"))
-        val http = URI(api + path).toURL().openConnection() as HttpsURLConnection
+        return (URI(api + path).toURL().openConnection() as HttpsURLConnection).apply {
+            instanceFollowRedirects = false
+            connectTimeout = 8000
+            readTimeout = 22000
+            setRequestProperty("Accept", accept)
+            setRequestProperty("X-ST-Widget", "1")
+        }
+    }
+
+    fun request(path: String, body: JSONObject? = null, token: String? = null): JSONObject {
+        val http = open(path, "application/json")
         try {
-            http.instanceFollowRedirects = false
-            http.connectTimeout = 8000
-            http.readTimeout = 22000
-            http.setRequestProperty("Accept", "application/json")
-            http.setRequestProperty("X-ST-Widget", "1")
             if (token != null) http.setRequestProperty("X-SM-Token", token)
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)

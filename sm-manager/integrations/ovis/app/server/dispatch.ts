@@ -987,6 +987,7 @@ export async function handleRequest(request: Request, ctx: ServerContext): Promi
   }
 
   const medoResponse = await handleMedoRequest(request, url, readOnly, {
+    mobile: options.stMobile,
     firstMessages: { ask: askFirstMessage, queue: queueFirstMessage },
     changed: () => broadcastAll({ type: 'session-changed' }), timeout: () => ctx.timeout(request, 75),
   });

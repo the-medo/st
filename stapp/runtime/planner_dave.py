@@ -13,6 +13,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from http.cookies import SimpleCookie
+from task_dates import rule_string
 from urllib.parse import quote, urlencode, urlsplit
 
 NAMESPACE = uuid.UUID("6993f297-b10a-448d-aef2-ffae19bc2bb0")
@@ -117,10 +118,13 @@ class DavePlanner:
         data = task["data"]
         record_id = identity(task["uid"])
         record = self.base_record("task", record_id, data["summary"], task["etag"])
-        record.update(web_uid=task["uid"], body=data.get("description", ""), due=data.get("due"),
+        record.update(web_uid=task["uid"], zone=data.get("stTimeZone") or record["zone"], body=data.get("description", ""), due=data.get("due"), deadline=data.get("stDeadline"),
                       done=data.get("status") in ("COMPLETED", "CANCELLED"),
-                      priority=data.get("priority") or 0, labels=data.get("categories", []),
-                      completed_at=data.get("completed"), recurrence_rule=data.get("rrule"))
+                      location=data.get("location") or "", priority=data.get("priority") or 0, labels=data.get("categories", []),
+                      completed_at=data.get("completed"), recurrence_rule=data.get("rrule"),
+                      history=data.get("stHistory", []), completion_count=data.get("stCompletionCount", 0))
+        if record["history"]:
+            record["last_completed_at"] = record["history"][-1]["completed_at"]
         calendar = next((c for c in self.calendars if c["url"] == task["collectionUrl"]), None)
         if calendar and calendar["id"] != self.default_id:
             record["project_id"] = self.project_id(calendar)
@@ -133,7 +137,10 @@ class DavePlanner:
         data = event["data"]
         record_id = identity(event["id"] + (":" + data["recurrenceId"] if data.get("recurrenceId") else ""))
         record = self.base_record("event", record_id, data["summary"], event["etag"])
-        record.update(web_uid=data.get("uid", event["id"]), web_calendar=event.get("calendarId"),
+        calendar_id = event.get("calendarId") or data.get("calendarId")
+        calendar = next((c for c in self.calendars if c["id"] == calendar_id), {})
+        record.update(web_uid=data.get("uid", event["id"]), web_calendar=calendar_id,
+                      calendar_color=calendar.get("color"),
                       all_day=bool(data.get("allDay")),
                       body=data.get("description", ""), starts=data["start"], ends=data.get("end") if data.get("end") != data["start"] else None,
                       zone=data.get("tzid") or self.zone)
@@ -151,6 +158,8 @@ class DavePlanner:
         projects = [self.project(c) for c in self.calendars if "VTODO" in c["components"] and c["id"] != self.default_id]
         tasks = self.request("GET", "/api/tasks")["tasks"]
         records = [self.task(t) for t in tasks if not t["data"].get("recurringInstance")]
+        for task in records:
+            del task["history"]
         now = datetime.now(timezone.utc)
         # DAVe expands recurring events. Keep the faceplate/MCP projection bounded;
         # the full calendar and archived task search remain available in DAVe.
@@ -183,9 +192,7 @@ class DavePlanner:
         if not rule:
             return ""
         self.require(rule.get("mode", "due") == "due", "The shared DAVe planner uses scheduled recurrence; completion-relative recurrence is unsupported")
-        fields = ["FREQ=" + rule["frequency"].upper(), "INTERVAL=" + str(rule.get("interval", 1))]
-        if rule.get("weekdays"):
-            fields.append("BYDAY=" + ",".join(rule["weekdays"]))
+        fields = [rule_string(rule)]
         if rule.get("count"):
             fields.append("COUNT=" + str(rule["count"]))
         if rule.get("until"):
@@ -213,7 +220,10 @@ class DavePlanner:
         source = self.sources.get(args.get("id"))
         # Reuse the faceplate's field, relation, ETag and project validation.
         # Completion itself is delegated to DAVe below, including RRULE handling.
-        record, _ = self.legacy.prepare(action, args, key)
+        args = self.legacy.title_args(action, args, old, key)
+        # This input has already had its literal-title choice applied.
+        prepared_args = {**args, "parse_dates": False} if action == "save" and args.get("kind", (old or {}).get("kind")) == "task" else args
+        record, _ = self.legacy.prepare(action, prepared_args, key)
         kind = record["kind"]
         completing = action == "complete" or (action == "save" and args.get("done") is True)
         raw = source[1] if source else None
@@ -246,13 +256,14 @@ class DavePlanner:
         elif kind == "task":
             calendar = self.collection(record.get("project_id"))
             data = copy.deepcopy(raw["data"]) if raw else {"uid": record["id"], "dtstart": None, "completed": None, "alarms": [], "rrule": None}
-            data.update(summary=record["title"], description=record["body"], priority=record["priority"],
-                        categories=record["labels"], collectionUrl=calendar["url"], due=record.get("due"),
+            data.update(summary=record["title"], description=record["body"], location=record.get("location", ""), priority=record["priority"],
+                        categories=record["labels"], collectionUrl=calendar["url"], due=record.get("due"), stDeadline=record.get("deadline"),
                         relations=[r for r in data.get("relations", []) if r["reltype"] != "PARENT"])
             if record.get("parent_id"):
                 data["relations"].append({"reltype": "PARENT", "relatedUid": self.sources[record["parent_id"]][1]["uid"]})
             if "recurrence" in args:
                 data["rrule"] = self.recurrence(record["recurrence"], record["zone"])
+                data["stTimeZone"] = record["zone"] if data["rrule"] and "T" in record["due"] else None
                 if data["rrule"]:
                     data["dtstart"] = record["due"]
             if completing or not raw or "done" in args:
@@ -296,6 +307,8 @@ class DavePlanner:
         return result
 
     def call(self, request):
+        if isinstance(request, dict) and request.get("action") == "parse_task" and isinstance(request.get("args"), dict):
+            return self.legacy.preview_title(request["args"])
         with self.lock:
             self.require(isinstance(request, dict) and isinstance(request.get("args", {}), dict), "Expected a request object")
             action, args = request.get("action"), request.get("args", {})

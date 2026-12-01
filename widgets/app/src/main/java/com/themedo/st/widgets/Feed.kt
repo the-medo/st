@@ -10,7 +10,7 @@ import java.util.Locale
 
 enum class Kind(val title: String, val page: String) {
     AGENDA("Agenda", "/planner/calendar"), TASKS("Upcoming tasks", "/planner/tasks"),
-    AGENTS("Agents", "/agents"), MIC("Talk to S.T.", "/assistant")
+    AGENTS("Agents", "/agents"), MIC("Talk to S.T.", "/assistant"), MOBILE("Mobile mode", "/agents")
 }
 
 internal fun JSONObject.value(key: String) = if (isNull(key)) "" else optString(key)
@@ -41,13 +41,19 @@ object Feed {
             val allDay = date.length == 10 || r.optBoolean("all_day")
             val sourceZone = runCatching { ZoneId.of(r.value("zone")) }.getOrDefault(zone)
             val start = if (allDay) widgetInstant(date.take(10), zone) else widgetInstant(date, sourceZone)
-            if (!task && start == null) continue
             val day = start?.atZone(zone)?.toLocalDate()
-            if (!task && start != null && day != null) {
+            val row = JSONObject()
+            if (!task) {
+                if (start == null || day == null) continue
                 val rawEnd = r.value("ends")
-                val end = if (allDay) widgetInstant(rawEnd.take(10), zone) ?: day.plusDays(1).atStartOfDay(zone).toInstant()
-                    else widgetInstant(rawEnd, sourceZone) ?: start
+                val end = if (allDay) {
+                    widgetInstant(rawEnd.take(10), zone) ?: day.plusDays(1).atStartOfDay(zone).toInstant()
+                } else widgetInstant(rawEnd, sourceZone) ?: start
                 if (!end.isAfter(now)) continue
+                // Floating all-day dates must stay on the same calendar day when traveling.
+                row.put("starts", if (allDay) day.toString() else start.toString())
+                row.put("ends", if (allDay) end.atZone(zone).toLocalDate().toString() else end.toString())
+                row.put("calendarColor", r.value("calendar_color"))
             }
             val label = when (day) {
                 null -> "No due date"
@@ -60,8 +66,9 @@ object Feed {
             val subtitle = (if (task && day != null && day < today) "Overdue · " else "") + label + time
             val link = linked(kind.page, "item" to r.value("web_uid"), "start" to if (task) "" else date,
                 "calendar" to r.value("web_calendar"))
-            val row = JSONObject().put("title", r.value("title")).put("detail", subtitle).put("path", link)
+            row.put("title", r.value("title")).put("detail", subtitle).put("path", link)
             if (task) row.put("id", r.getString("id")).put("version", r.getString("version"))
+                .put("priority", r.optInt("priority", 0))
             rows.add((start ?: Instant.MAX) to row)
         }
         val ordered = rows.sortedBy { it.first }.take(50).map { it.second }
@@ -70,27 +77,26 @@ object Feed {
 
     fun agents(catalog: JSONObject): JSONObject {
         val chats = catalog.getJSONArray("chats").objects().filterNot { it.optBoolean("archived") || it.optBoolean("done") }
-        val counts = IntArray(3)
+        val projects = (catalog.optJSONArray("projects") ?: JSONArray()).objects().associateBy { it.value("id") }
         val rows = chats.map { chat ->
             val activity = chat.optJSONObject("activity")
             val status = activity?.value("status")?.ifEmpty { null } ?: chat.value("status")
-            val group = when {
-                status == "blocked" -> 0
-                status in setOf("", "idle", "done") && activity?.optBoolean("unread") == true -> 1
-                status == "working" -> 2
-                else -> 3
+            val label = when {
+                status == "blocked" -> "Needs input"
+                status == "working" -> "Working"
+                status in setOf("", "idle", "done") && activity?.optBoolean("unread") == true -> "Unread"
+                else -> "Recent"
             }
-            if (group < 3) counts[group]++
             val pane = chat.value("paneId")
-            val path = if (pane.isNotEmpty() && group in setOf(0, 2))
+            val path = if (pane.isNotEmpty() && status in setOf("blocked", "working"))
                 linked("/agents", "pane" to pane, "view" to "chat")
             else linked("/agents", "saved" to chat.getString("id"))
+            val project = projects[chat.value("project")]
             val row = JSONObject().put("title", chat.value("title").ifBlank { "Untitled conversation" })
-                .put("detail", listOf("Needs input", "Unread", "Working", "Recent")[group])
-                .put("path", path)
-            Triple(group == 0, chat.optLong("updated"), row)
+                .put("detail", label).put("path", path)
+                .put("projectName", project?.value("name")).put("appearance", project?.optJSONObject("appearance"))
+            Triple(status == "blocked", chat.optLong("updated"), row)
         }.sortedWith(compareByDescending<Triple<Boolean, Long, JSONObject>> { it.first }.thenByDescending { it.second })
-        return JSONObject().put("summary", "${counts[0]} need input · ${counts[1]} unread · ${counts[2]} working")
-            .put("rows", JSONArray(rows.take(40).map { it.third }))
+        return JSONObject().put("rows", JSONArray(rows.take(40).map { it.third }))
     }
 }

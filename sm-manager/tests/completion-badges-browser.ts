@@ -46,6 +46,15 @@ try {
     await page.goto(base);
     return page;
   };
+  const widgetDevice = await makeDevice();
+  await widgetDevice.setViewportSize({ width: 393, height: 852 });
+  let creates = 0;
+  await widgetDevice.route('**/agents/api/medo/new', route => { creates++; return route.abort(); });
+  await widgetDevice.goto(base + '/agents?compose=1');
+  await widgetDevice.getByRole('region', { name: 'New conversation', exact: true }).waitFor();
+  assert.equal(new URL(widgetDevice.url()).searchParams.has('compose'), false);
+  assert.equal(creates, 0, 'Tapping + only opens the composer');
+  await widgetDevice.context().close();
   const one = await makeDevice(), two = await makeDevice();
   const change = async (data: unknown) => {
     const response = await one.request.post(base + '/fixture', { data });

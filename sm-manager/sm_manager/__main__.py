@@ -28,7 +28,7 @@ def main():
     console_cli.add_commands(sub)
     args = parser.parse_args()
     config = load_config(args.config)
-    if args.command in {"agents", "worktrees", "containers"}:
+    if args.command in {"agents", "worktrees", "containers", "mobile-mode"}:
         return console_cli.run(args, config, parser)
     if args.command == "faceplate-service":
         os.umask(0o077)

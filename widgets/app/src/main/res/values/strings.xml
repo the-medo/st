@@ -4,4 +4,14 @@
     <string name="tasks">Upcoming tasks</string>
     <string name="agents">Agents</string>
     <string name="mic">Talk to S.T.</string>
+    <string name="open_agents">Open Agents</string>
+    <string name="refresh_agents">Refresh conversations</string>
+    <string name="new_conversation">New conversation</string>
+    <string name="mobile_mode">Mobile mode</string>
+    <string name="open_calendar_date">Open calendar, %1$s</string>
+    <string name="open_tasks">Open upcoming tasks</string>
+    <string name="refresh_tasks">Refresh tasks</string>
+    <string name="refresh_calendar">Refresh calendar</string>
+    <string name="add_event">Add event</string>
+    <string name="add_task">Add task</string>
 </resources>

@@ -1,0 +1,6 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/mobile_mode" android:targetCellWidth="1" android:targetCellHeight="1"
+    android:minWidth="55dp" android:minHeight="55dp" android:minResizeWidth="55dp"
+    android:minResizeHeight="55dp" android:resizeMode="none"
+    android:updatePeriodMillis="1800000" android:widgetCategory="home_screen"
+    android:configure="com.themedo.st.widgets.SetupActivity" android:widgetFeatures="reconfigurable|configuration_optional" />

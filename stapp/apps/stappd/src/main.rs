@@ -175,6 +175,14 @@ async fn planner_write(
         "Planner is not configured".into(),
     ))?;
     let action = field(&v, "action").map_err(err)?;
+    if action == "parse_task" {
+        return Ok(Json(
+            client
+                .request(action, v["args"].clone(), None)
+                .await
+                .map_err(planner_error)?,
+        ));
+    }
     if !matches!(action, "save" | "complete" | "delete") {
         return Err(err("Unknown planner action"));
     }

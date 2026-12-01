@@ -1,3 +1,4 @@
+import { PhoneNotifications } from './PhoneNotifications';
 import { useEffect, useState } from "react";
 import { isWorkmode, withWorkmode } from "../lib/workmode";
 import { Link, useLocation } from "react-router";
@@ -153,7 +154,7 @@ export function Home({
           >
             View system monitor
           </Link>
-          {widgetsLink && <a className="home-monitor-link" href={widgetsLink}>Connect Android widgets</a>}
+          {widgetsLink && <><a className="home-monitor-link" href={widgetsLink}>Connect Android widgets</a><PhoneNotifications /></>}
         </aside>
         <section
           className="home-services"

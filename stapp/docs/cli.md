@@ -20,7 +20,7 @@ st tasks list --project PROJECT_ID --label home --search printer
 st tasks list --done
 st tasks list --all
 st tasks add "Replace printer filter" --due 2026-12-01 --zone Europe/Paris \
-  --priority 2 --label home --body "Check both filters"
+  --priority 2 --label home --location "Workshop" --body "Check both filters"
 st tasks add "Clean printer" --due 2026-12-01 --repeat weekly \
   --interval 2 --weekdays TU,FR --count 8 --project PROJECT_ID
 st tasks add "Remove cover" --parent TASK_ID --project PROJECT_ID
@@ -45,9 +45,13 @@ the default. The legacy backend also accepts `--repeat-mode completion`, which
 counts the interval from completion. The shared DAVe backend rejects completion
 mode. The backend validates dates, IANA zones, subtasks and recurrence combinations.
 
-`complete` records **one occurrence** and advances a recurring task. `reopen`
-reopens the current record; it does not roll back recurrence history. `history`
-reads the full task including the history available from the selected backend.
+`complete` records one occurrence and advances the same task to its next due
+date. After the last occurrence, the task stays completed. `reopen` preserves
+its history. `st tasks history TASK_ID` returns the full task, including
+`completion_count` and the most recent 256 completions in chronological order.
+Each entry has the scheduled due date and the time it was completed. Older
+standalone DAVe occurrence copies have no series ID and cannot be attributed
+to a task. History already saved on the original S.T. task carries over.
 
 ## Calendar
 
@@ -200,6 +204,22 @@ Agents commands run on the host through SM Manager, not through a paired
 `--ssh` assistant bridge. Use `ssh HOST st agents ...` for remote owner access.
 `st monitor --config /private/config.json agents ...` selects another local
 console configuration for development.
+
+## Mobile mode
+
+```sh
+st mobile-mode             # Defaults to status
+st mobile-mode status --json
+st mobile-mode on
+st mobile-mode off
+```
+
+These commands read and set the same Steam Machine setting as the Agents footer
+and Android widget. Turning it on enables agent alerts for enrolled phones.
+Status includes phone registration. Add `--json` to any action to read
+`enabled`, `revision` and `phoneRegistered`. Repeating `on` or `off` when the
+setting already matches keeps the same revision. From another machine, use
+`ssh HOST st mobile-mode status` with an owner account.
 
 ## Assistant requests and resources
 

@@ -12,7 +12,8 @@
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" /><data android:scheme="stwidgets" android:host="connect" /></intent-filter>
         </activity>
-        <activity android:name=".TapActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
+        <activity android:name=".TaskActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" />
+        <activity android:name=".TapActivity" android:taskAffinity="" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
         <activity android:name=".VoiceActivity" android:launchMode="singleTask" android:exported="false" android:excludeFromRecents="true" />
         <receiver android:name=".AgendaWidget" android:label="@string/agenda" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
@@ -25,6 +26,10 @@
         <receiver android:name=".AgentsWidget" android:label="@string/agents" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/agents" />
+        </receiver>
+        <receiver android:name=".MobileWidget" android:label="@string/mobile_mode" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/mobile_mode" />
         </receiver>
         <receiver android:name=".MicWidget" android:label="@string/mic" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

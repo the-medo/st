@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "runtime"))
 spec = importlib.util.spec_from_file_location("st_planner", ROOT / "runtime/planner.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -31,6 +32,39 @@ def port():
     with socket.socket() as check:
         check.bind(("127.0.0.1", 0))
         return check.getsockname()[1]
+
+
+class SmartDates(unittest.TestCase):
+    now = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
+
+    def test_calendar_syntax_and_highlight_offsets(self):
+        for phrase, due, rule in [
+            ("every 1st", "2027-01-01", "FREQ=MONTHLY;BYMONTHDAY=1"),
+            ("every tuesday", "2026-12-08", "FREQ=WEEKLY;BYDAY=TU"),
+            ("Ev Tue", "2026-12-08", "FREQ=WEEKLY;BYDAY=TU"),
+            ("every 23rd Nov", "2027-11-23", "FREQ=YEARLY;BYMONTH=11;BYMONTHDAY=23"),
+            ("every Feb 29", "2028-02-29", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"),
+            ("every last day", "2026-12-31", "FREQ=MONTHLY;BYMONTHDAY=-1"),
+            ("every last fri", "2026-12-25", "FREQ=MONTHLY;BYDAY=-1FR"),
+            ("every 1st, 15th", "2026-12-15", "FREQ=MONTHLY;BYMONTHDAY=1,15"),
+            ("every other Tue 9am", "2026-12-15T09:00:00+01:00", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU"),
+            ("tomorrow at 4pm", "2026-12-03T16:00:00+01:00", None),
+            ("Nov 23, 2028", "2028-11-23", None),
+            ("in 2 weeks", "2026-12-16", None),
+        ]:
+            with self.subTest(phrase=phrase):
+                match = module.parse_title("📅 " + phrase + " Faktura", "Europe/Paris", self.now)
+                self.assertEqual((match["title"], match["due"], match["rrule"]), ("📅 Faktura", due, rule))
+                self.assertEqual((match["start"], match["end"]), (3, 3+len(phrase)))
+
+    def test_local_day_and_literal_titles(self):
+        now = datetime(2026, 12, 2, 0, 30, tzinfo=timezone.utc)
+        self.assertEqual(module.parse_title("call today", "America/New_York", now)["due"], "2026-12-01")
+        for draft in ["invoice", "file monday.md", "every 31st Feb pay", "every! tue pay",
+                      "every 11st fee", "today or tomorrow", "pay every tue until March",
+                      "every 1st of every quarter pay", "report 2026-02-30", "tomorrow at 25:00 pay"]:
+            with self.subTest(draft=draft):
+                self.assertIsNone(module.parse_title(draft, "UTC", now))
 
 
 class Backend(unittest.TestCase):
@@ -91,6 +125,24 @@ level = error
 
     def complete(self, record, key=None):
         return self.call("complete", {"id": record["id"], "version": record["version"]}, key)
+
+    def test_smart_title_preview_save_and_literal_edits(self):
+        args = {"kind":"task", "title":"every 1st Faktura", "zone":"Europe/Paris"}
+        preview = self.call("parse_task", args)["schedule"]
+        task = self.save(**args, deadline="2030-01-01")
+        self.assertEqual(task["title"], "Faktura")
+        self.assertEqual(task["due"], preview["due"])
+        self.assertEqual(task["recurrence"]["monthdays"], [1])
+        following = self.complete(task)
+        self.assertTrue(following["due"].endswith("-01"))
+        self.assertGreater(following["due"], task["due"])
+        self.assertEqual(following["deadline"], "2030-01-01")
+        literal = self.save(kind="task", title="Tomorrow never knows", parse_dates=False)
+        self.assertEqual(literal["title"], "Tomorrow never knows")
+        same = self.save(id=literal["id"], version=literal["version"], title=literal["title"], body="Song")
+        self.assertFalse(same.get("due"))
+        explicit = self.save(kind="task", title="today show", due="2030-01-01")
+        self.assertEqual(explicit["title"], "today show")
 
     def test_projects_subtasks_and_conflicts(self):
         project = self.save(kind="project", title="House")
@@ -271,6 +323,8 @@ level = error
         self.assertEqual(json.loads(reply["content"][0]["text"])["completion_count"], 2)
         project = rpc({"device":"owner", "op":"tools", "name":"save_task_project", "args":{
             "title":"Work", "color":"#f18bb6", "visible_on_screen":False}})["result"]
+        preview = http("/api/planner", {"action":"parse_task", "args":{"title":"every tue call", "zone":"Europe/Paris"}})
+        self.assertEqual(preview["schedule"]["rrule"], "FREQ=WEEKLY;BYDAY=TU")
         hidden = http("/api/planner", {"action":"save", "idempotency_key":"hidden-task", "args":{
             "kind":"task", "title":"Work item", "project_id":project["id"]}})
         event = http("/api/planner", {"action":"save", "idempotency_key":"event", "args":{
@@ -330,6 +384,13 @@ level = error
                 return json.loads(result.stdout)
             self.assertNotEqual(result.returncode, 0)
             return result.stderr
+        invoice = cli("tasks", "add", "every 1st Faktura", "--deadline", "2030-01-15")
+        self.assertEqual((invoice["title"], invoice["recurrence"]["monthdays"]), ("Faktura", [1]))
+        self.assertEqual(invoice["deadline"], "2030-01-15")
+        cli("tasks", "delete", invoice["id"])
+        literal = cli("tasks", "add", "Tomorrow Never Knows", "--literal-title")
+        self.assertEqual(literal["title"], "Tomorrow Never Knows")
+        cli("tasks", "delete", literal["id"])
         cli_project = cli("planner", "projects", "add", "CLI project", "--color", "#123456", "--visible", "false")
         renamed = cli("planner", "projects", "edit", cli_project["id"], "--title", "Renamed project")
         self.assertEqual(renamed["color"], "#123456")
@@ -373,14 +434,17 @@ level = error
             time.sleep(.03)
         with sqlite3.connect(self.data / "stapp.sqlite") as db:
             db.executescript((ROOT / "apps/stappd/migrations/001.sql").read_text())
-            db.execute("INSERT INTO records(kind,title,done) VALUES('task','Finished',1)")
+            db.execute("INSERT INTO records(kind,title,done) VALUES('task','Tomorrow Never Knows',1)")
             db.execute("INSERT INTO records(kind,title,starts,zone) VALUES('event','Meeting','2026-11-19T12:00','Europe/Prague')")
         command = [sys.executable, str(ROOT / "scripts/migrate-planner"), "--data", str(self.data)]
         subprocess.check_output(command)
         subprocess.check_output(command)
         records = self.planner.listing(True)["records"]
         self.assertEqual(len(records), 2)
-        self.assertTrue(next(r for r in records if r["kind"] == "task")["done"])
+        migrated = next(r for r in records if r["kind"] == "task")
+        self.assertTrue(migrated["done"])
+        self.assertEqual(migrated["title"], "Tomorrow Never Knows")
+        self.assertFalse(migrated.get("due"))
         with sqlite3.connect(self.data / "stapp.sqlite") as db:
             self.assertEqual(db.execute("SELECT count(*) FROM records").fetchone()[0], 2)
         self.assertTrue((self.data / "pre-planner.sqlite").exists())

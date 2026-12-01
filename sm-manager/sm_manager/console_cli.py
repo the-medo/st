@@ -41,6 +41,10 @@ def conversation_thread(value):
 
 
 def add_commands(sub):
+    mobile = sub.add_parser("mobile-mode", help="Read or set mobile mode for phone notifications")
+    mobile.add_argument("action", nargs="?", choices=("status", "on", "off"), default="status")
+    mobile.add_argument("--json", action="store_true", help="Include the state revision and phone registration")
+
     agents = sub.add_parser("agents", help="Browse and control Agents through the local ST gateway")
     agents.add_argument("--machine", default="local", help="Machine ID from agents machines (default: local)")
     agents.add_argument("--json", action="store_true", help="Print the complete JSON result")
@@ -105,6 +109,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class ConsoleHttpError(RuntimeError):
+    def __init__(self, status, payload):
+        detail = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(detail, dict):
+            detail = detail.get("message") or detail.get("code")
+        super().__init__(f"ST request failed (HTTP {status}): {detail or 'endpoint unavailable'}")
+        self.status = status
+        self.payload = payload
+
+
 class Console:
     def __init__(self, config):
         self.origin = f"http://127.0.0.1:{int(config['port'])}"
@@ -122,12 +136,10 @@ class Console:
                 result = json.load(response)
         except urllib.error.HTTPError as error:
             try:
-                detail = json.load(error).get("error", {})
-                if isinstance(detail, dict):
-                    detail = detail.get("message") or detail.get("code")
-            except (ValueError, AttributeError):
-                detail = None
-            raise RuntimeError(f"ST request failed (HTTP {error.code}): {detail or 'endpoint unavailable'}") from None
+                payload = json.load(error)
+            except ValueError:
+                payload = None
+            raise ConsoleHttpError(error.code, payload) from None
         except (OSError, ValueError) as error:
             suffix = " The write may have reached the server; inspect its state before sending it again." if body is not None else ""
             raise RuntimeError(f"ST console unavailable: {error}.{suffix}") from None
@@ -135,6 +147,21 @@ class Console:
             # Workspace creation can partially succeed; retain its IDs in the error.
             raise RuntimeError("ST operation was not completed: " + json.dumps(result, ensure_ascii=False))
         return result
+
+    def mobile_mode(self, args):
+        path = "/agents/api/medo/mobile"
+        state = self.request(path)
+        enabled = args.action == "on"
+        if args.action == "status" or state["enabled"] is enabled:
+            return state
+        try:
+            return self.request(path, body={"enabled": enabled, "revision": state["revision"]})
+        except ConsoleHttpError as error:
+            if error.status != 409 or not isinstance(error.payload, dict) or "enabled" not in error.payload:
+                raise
+            if error.payload["enabled"] is enabled:
+                return error.payload
+            raise RuntimeError("Another device changed mobile mode. Check st mobile-mode status and retry.") from None
 
     def agents(self, args):
         action = args.action or "list"
@@ -239,6 +266,10 @@ def clean(value):
 def display(data, args):
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
+    elif args.command == "mobile-mode":
+        mode = "on" if data["enabled"] else "off"
+        phone = "phone registered" if data["phoneRegistered"] else "no phone registered"
+        print(f"Mobile mode {mode} ({phone})")
     elif args.command == "agents" and args.action == "read":
         print(clean(data["read"]["text"]))
     elif isinstance(data, list):
@@ -268,7 +299,12 @@ def display(data, args):
 def run(args, config, parser):
     try:
         console = Console(config)
-        data = console.agents(args) if args.command == "agents" else console.resources(args)
+        if args.command == "mobile-mode":
+            data = console.mobile_mode(args)
+        elif args.command == "agents":
+            data = console.agents(args)
+        else:
+            data = console.resources(args)
         display(data, args)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         parser.exit(1, clean(str(error)) + "\n")

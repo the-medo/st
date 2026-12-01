@@ -1,0 +1,13 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_marginTop="15dp" android:background="@drawable/calendar_surface" android:importantForAccessibility="no" />
+    <LinearLayout android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingBottom="6dp">
+        <include layout="@layout/widget_header" />
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp" android:textSize="12sp" android:textColor="#DEBDAF" android:maxLines="2" />
+        <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:layout_marginHorizontal="10dp" android:divider="@null" android:dividerHeight="0dp" />
+    </LinearLayout>
+</FrameLayout>

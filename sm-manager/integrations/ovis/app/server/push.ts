@@ -167,6 +167,8 @@ export function classifyFailure(status: number | null): PushDeliveryFailure {
 }
 
 export interface PushService {
+  hasSubscribers(): boolean;
+  broadcast(message: PushPayload, urgency: "normal" | "high"): Promise<void>;
   publicKey(): string;
   parse(value: unknown): PushSubscriptionRecord | null;
   subscribe(subscription: PushSubscriptionRecord, alerts?: AlertPrefs, deviceId?: string | null, browserKeys?: readonly string[]): void;
@@ -230,6 +232,7 @@ export interface PushServiceOptions {
   muted?: (machineId: string, paneId: string) => boolean;
   /** accept plain-http loopback endpoints: only for the tests' fake push service (push.fake.ts) */
   loopbackHttp?: boolean;
+  ttlSeconds?: number;
   onAlertDelivered?: () => void;
   webhook?: Pick<AlertWebhook, "prefs" | "wants" | "generation" | "send">;
 }
@@ -647,7 +650,7 @@ export function createPushService(options: PushServiceOptions): PushService {
     const { publicKey, privateKey } = keysFor(subscription.endpoint);
     const request = (payload: PushPayload) => webpush.generateRequestDetails(subscription, JSON.stringify(payload), {
       vapidDetails: { subject, publicKey, privateKey },
-      TTL: PUSH_TTL_SECONDS,
+      TTL: options.ttlSeconds ?? PUSH_TTL_SECONDS,
       urgency,
       contentEncoding: "aes128gcm",
     });
@@ -919,6 +922,8 @@ export function createPushService(options: PushServiceOptions): PushService {
   }
 
   return {
+    hasSubscribers: () => store().size > 0,
+    broadcast,
     publicKey: () => keys().publicKey,
     parse: (value) => parseSubscription(value, options),
 

@@ -16,6 +16,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import java.util.UUID
 
 abstract class WidgetProvider(private val kind: Kind) : AppWidgetProvider() {
@@ -33,11 +34,12 @@ abstract class WidgetProvider(private val kind: Kind) : AppWidgetProvider() {
 class AgendaWidget : WidgetProvider(Kind.AGENDA)
 class TasksWidget : WidgetProvider(Kind.TASKS)
 class AgentsWidget : WidgetProvider(Kind.AGENTS)
+class MobileWidget : WidgetProvider(Kind.MOBILE)
 class MicWidget : WidgetProvider(Kind.MIC)
 
 object Widgets {
     private val providers = mapOf(Kind.AGENDA to AgendaWidget::class.java, Kind.TASKS to TasksWidget::class.java,
-        Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java)
+        Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java, Kind.MOBILE to MobileWidget::class.java)
     fun ids(context: Context, kind: Kind) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, providers.getValue(kind)))
 
@@ -48,10 +50,17 @@ object Widgets {
         val connected = Connection.current(c)
         val data = prefs.getString("feed-$kind", null)?.let { JSONObject(it) }
         val manager = AppWidgetManager.getInstance(c)
-        val views = RemoteViews(c.packageName, if (kind == Kind.MIC) R.layout.mic else R.layout.widget)
+        val views = RemoteViews(c.packageName, when (kind) {
+            Kind.MOBILE -> R.layout.mobile_mode
+            Kind.MIC -> R.layout.mic
+            Kind.AGENDA -> R.layout.agenda
+            Kind.AGENTS -> R.layout.agents
+            else -> R.layout.widget
+        })
         fun tap(action: String, template: Boolean = false): PendingIntent {
             val activity = when {
                 connected == null -> SetupActivity::class.java
+                kind == Kind.TASKS && action == "add" -> TaskActivity::class.java
                 action == "voice" -> VoiceActivity::class.java
                 else -> TapActivity::class.java
             }
@@ -64,19 +73,52 @@ object Widgets {
             return PendingIntent.getActivity(c, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or
                 if (template) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
         }
+        if (kind == Kind.MOBILE) {
+            val known = prefs.contains("mobile-revision")
+            val enabled = prefs.getBoolean("mobile-enabled", false)
+            val label = when {
+                connected == null -> "Connect S.T. mobile mode"
+                !known -> "Mobile mode, tap to synchronize"
+                enabled -> "Mobile mode on, tap to turn off"
+                else -> "Mobile mode off, tap to turn on"
+            }
+            views.setContentDescription(R.id.mode_tile, label)
+            views.setInt(R.id.mode_phone, "setColorFilter", if (enabled) 0xff70ec9c.toInt() else 0xffd0cdca.toInt())
+            views.setInt(R.id.mode_tile, "setBackgroundResource", if (enabled) R.drawable.mode_on else R.drawable.surface)
+            views.setOnClickPendingIntent(R.id.mode_tile, tap("mobile"))
+            manager.updateAppWidget(id, views)
+            return
+        }
         if (kind == Kind.MIC) {
             views.setOnClickPendingIntent(R.id.mic, tap("voice"))
             manager.updateAppWidget(id, views)
             return
         }
-        views.setTextViewText(R.id.title, kind.title)
-        views.setOnClickPendingIntent(R.id.title, tap("page"))
-        views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
-        val canAdd = kind == Kind.AGENDA || kind == Kind.TASKS
-        views.setViewVisibility(R.id.add, if (canAdd) View.VISIBLE else View.GONE)
-        views.setContentDescription(R.id.add, if (kind == Kind.AGENDA) "Add event" else "Add task")
-        views.setOnClickPendingIntent(R.id.add, tap("add"))
         val items = data?.optJSONArray("rows")
+        val now = Instant.now()
+        val zone = ZoneId.systemDefault()
+        val locale = Locale.getDefault()
+        val agenda = if (kind == Kind.AGENDA) AgendaRows.events(items, now, zone, locale) else emptyList()
+        val title = if (kind == Kind.AGENDA) now.atZone(zone).format(DateTimeFormatter.ofPattern("EEE d", locale)) else kind.title
+        // A single row leaves too little room for the label at the minimum resize width.
+        val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val narrow = minWidth in 1 until 160
+        views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
+        views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
+        views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
+        views.setTextViewText(R.id.title, title)
+        views.setViewVisibility(R.id.header_logo, if (kind == Kind.AGENTS) View.VISIBLE else View.GONE)
+        val (pageLabel, refreshLabel, addLabel) = when (kind) {
+            Kind.AGENTS -> Triple(R.string.open_agents, R.string.refresh_agents, R.string.new_conversation)
+            Kind.AGENDA -> Triple(R.string.open_calendar_date, R.string.refresh_calendar, R.string.add_event)
+            else -> Triple(R.string.open_tasks, R.string.refresh_tasks, R.string.add_task)
+        }
+        views.setContentDescription(R.id.open_page, c.getString(pageLabel, title))
+        views.setContentDescription(R.id.refresh, c.getString(refreshLabel))
+        views.setContentDescription(R.id.add, c.getString(addLabel))
+        views.setOnClickPendingIntent(R.id.open_page, tap("page"))
+        views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
+        views.setOnClickPendingIntent(R.id.add, tap("add"))
         val problem = prefs.getString("error-$kind", null)
         val message = when {
             connected == null -> "Tap to connect to S.T."
@@ -87,27 +129,38 @@ object Widgets {
                 listOf(problem, date).filter { it.isNotEmpty() }.joinToString(" · ")
             }
             data == null -> "Updating…"
-            kind == Kind.AGENTS -> data.value("summary")
-            items == null || items.length() == 0 -> if (kind == Kind.AGENDA) "No upcoming events" else "No upcoming tasks"
+            kind == Kind.AGENTS -> if (items == null || items.length() == 0) "No conversations" else ""
+            kind == Kind.AGENDA -> if (agenda.isEmpty()) "No upcoming events" else ""
+            items == null || items.length() == 0 -> "No upcoming tasks"
             else -> ""
         }
         views.setTextViewText(R.id.status, message)
         views.setViewVisibility(R.id.status, if (message.isBlank()) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.status, tap("refresh"))
         val collection = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(1)
-        for (i in 0 until (items?.length() ?: 0)) {
-            val item = items!!.getJSONObject(i)
-            val row = RemoteViews(c.packageName, R.layout.row)
-            row.setTextViewText(R.id.item_title, item.value("title"))
-            row.setTextViewText(R.id.detail, item.value("detail"))
-            row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", item.getString("path")))
-            row.setViewVisibility(R.id.check, if (kind == Kind.TASKS) View.VISIBLE else View.GONE)
-            if (kind == Kind.TASKS) {
-                row.setContentDescription(R.id.check, "Complete " + item.value("title"))
-                row.setOnClickFillInIntent(R.id.check, Intent().putExtra("task", item.getString("id"))
-                    .putExtra("version", item.getString("version")))
+        val icons = if (kind == Kind.AGENTS) AgentRows.bitmaps(data?.optJSONObject("icons")) else emptyMap()
+        fun addRow(index: Int, row: RemoteViews, path: String) {
+            row.setOnClickFillInIntent(R.id.open, Intent().putExtra("path", path))
+            collection.addItem(index.toLong(), row)
+        }
+        if (kind == Kind.AGENDA) {
+            agenda.forEachIndexed { index, event -> addRow(index, AgendaRows.render(c, event), event.path) }
+        } else if (items != null) {
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                val row = if (kind == Kind.AGENTS) AgentRows.render(c, item, icons) else {
+                    RemoteViews(c.packageName, R.layout.row).apply {
+                        setTextViewText(R.id.item_title, item.value("title"))
+                        setTextViewText(R.id.detail, item.value("detail"))
+                        val priority = TaskPriority.fromPlanner(item.optInt("priority"))
+                        setTextColor(R.id.check, priority.color)
+                        setContentDescription(R.id.check, "Complete ${item.value("title")}, ${priority.caption} priority")
+                        setOnClickFillInIntent(R.id.check, Intent().putExtra("task", item.getString("id"))
+                            .putExtra("version", item.getString("version")))
+                    }
+                }
+                addRow(i, row, item.getString("path"))
             }
-            collection.addItem(i.toLong(), row)
         }
         views.setPendingIntentTemplate(R.id.list, tap("item", true))
         views.setRemoteAdapter(R.id.list, collection.build())
@@ -118,6 +171,10 @@ object Widgets {
 object Updates {
     fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false) {
         if (kind == Kind.MIC || Connection.current(c) == null) return
+        if (kind == Kind.MOBILE) {
+            MobileModeWorker.enqueue(c)
+            return
+        }
         val group = if (kind == Kind.AGENTS) "agents" else "planner"
         val job = OneTimeWorkRequest.Builder(RefreshWorker::class.java)
             .setInputData(Data.Builder().putString("group", group).build()).build()
@@ -148,9 +205,16 @@ class RefreshWorker(context: Context, params: WorkerParameters) : Worker(context
             val edit = preferences(c).edit()
             for (kind in kinds) {
                 val feed = if (agents) Feed.agents(reply) else Feed.planner(reply.getJSONArray("records"), kind)
+                if (agents) {
+                    val previous = preferences(c).getString("feed-$kind", null)?.let { JSONObject(it).optJSONObject("icons") }
+                    AgentRows.loadIcons(connection, feed, previous)
+                }
                 edit.putString("feed-$kind", feed.put("at", System.currentTimeMillis()).toString()).remove("error-$kind")
             }
-            if (Connection.current(c) == connection) edit.commit()
+            if (Connection.current(c) == connection) {
+                edit.commit()
+                if (agents) reply.optJSONObject("mobileMode")?.let { MobileModeWorker.remember(c, connection, it) }
+            }
         } catch (e: Exception) {
             if (Connection.current(c) == connection) for (kind in kinds) preferences(c).edit()
                 .putString("error-$kind", if (e is HttpFailure && e.status in 401..403) "Owner sign-in required" else "Offline · tap to retry").apply()
