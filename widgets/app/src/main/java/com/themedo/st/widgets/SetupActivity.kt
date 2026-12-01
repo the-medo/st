@@ -37,14 +37,13 @@ class SetupActivity : Activity() {
                 val result = runCatching {
                     val response = Connection(api, api).request("/api/widgets/connection")
                     require(origin(response.getString("api")) == api)
-                    Connection(api, origin(response.getString("web")))
+                    Connection(api, origin(response.getString("web"))).also { next ->
+                        PushNotifications.changeConnection(this, next)
+                    }
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    result.onSuccess { next ->
-                        val prefs = preferences(this).edit()
-                        if (next != current) prefs.clear()
-                        prefs.putString("api", next.api).putString("web", next.web).commit()
+                    result.onSuccess {
                         Kind.values().forEach { kind ->
                             Widgets.redraw(this, kind)
                             if (Widgets.ids(this, kind).isNotEmpty()) Updates.refresh(this, kind, afterWrite = true)
@@ -52,6 +51,7 @@ class SetupActivity : Activity() {
                         val key = AppWidgetManager.EXTRA_APPWIDGET_ID
                         val id = intent.getIntExtra(key, AppWidgetManager.INVALID_APPWIDGET_ID)
                         setResult(RESULT_OK, Intent().putExtra(key, id))
+                        if (!PushNotifications.ready(this)) startActivity(Intent(this, NotificationsActivity::class.java))
                         finish()
                     }.onFailure {
                         connect.isEnabled = true

@@ -17,11 +17,15 @@ android {
         targetSdk = 36
         versionCode = widgetRevision
         versionName = "1.0.$widgetRevision"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 }
 
 dependencies {
     implementation("androidx.work:work-runtime:2.10.3")
+    implementation("com.google.firebase:firebase-messaging:26.0.2")
     testImplementation("org.json:json:20250517")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

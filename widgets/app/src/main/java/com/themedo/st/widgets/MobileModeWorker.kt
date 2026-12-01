@@ -50,7 +50,7 @@ class MobileModeWorker(context: Context, params: WorkerParameters) : Worker(cont
             remember(c, connection, value)
             if (tap) message(when {
                 !value.getBoolean("enabled") -> "Mobile mode off"
-                !value.optBoolean("phoneRegistered", true) -> "Mobile mode on. Tap Enable phone notifications in S.T. Home."
+                !PushNotifications.ready(c) -> "Mobile mode on. Open S.T. Widgets to enable phone notifications."
                 else -> "Mobile mode on"
             })
         } catch (e: Exception) {

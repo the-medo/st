@@ -74,7 +74,7 @@ test("a watch-only Agents session cannot set mobile mode or enroll a phone", asy
   const old = process.env.MEDO_PROJECTS;
   process.env.MEDO_PROJECTS = "1";
   try {
-    for (const path of ["", "/push/subscribe"]) {
+    for (const path of ["", "/push/subscribe", "/native/config", "/native/subscribe", "/native/test"]) {
       const request = req(path, {});
       expect((await handleMedoRequest(request, new URL(request.url), true))?.status).toBe(403);
     }
