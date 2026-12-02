@@ -148,7 +148,9 @@ class DavePlanner:
         return record
 
     def listing(self, fresh=False):
-        if self.result is not None and not fresh and time.monotonic() - self.cached_at < 3:
+        # The faceplate renders every second, but unchanged calendars need no
+        # network read until a minute passes. Writes and explicit refreshes bypass it.
+        if self.result is not None and not fresh and time.monotonic() - self.cached_at < 60:
             return copy.deepcopy(self.result)
         self.calendars = self.request("GET", "/api/calendars")
         if not self.synced or fresh:
@@ -287,7 +289,7 @@ class DavePlanner:
         with self.db:
             self.db.execute("INSERT INTO dave_operations VALUES(?,?,NULL)", (key, signature))
         response = self.request(method, path, payload)
-        self.cached_at = 0
+        self.result = None
         if action == "delete":
             result = {**record, "deleted": True}
         elif kind == "task":

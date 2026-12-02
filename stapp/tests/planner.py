@@ -123,6 +123,22 @@ level = error
     def save(self, **args):
         return self.call("save", args)
 
+    def test_listing_polls_once_a_minute_but_refresh_and_writes_are_immediate(self):
+        with mock.patch.object(module.time, "monotonic", return_value=100) as clock, \
+             mock.patch.object(self.planner.dav, "all", wraps=self.planner.dav.all) as read:
+            self.call("list")
+            clock.return_value = 159
+            self.call("list")
+            self.assertEqual(read.call_count, 1)
+            clock.return_value = 160
+            self.call("list")
+            self.assertEqual(read.call_count, 2)
+            self.call("list", {"fresh": True})
+            self.assertEqual(read.call_count, 3)
+            task = self.save(kind="task", title="Immediate local edit")
+            self.assertIn(task["id"], [r["id"] for r in self.call("list")["records"]])
+            self.assertEqual(read.call_count, 4)
+
     def complete(self, record, key=None):
         return self.call("complete", {"id": record["id"], "version": record["version"]}, key)
 
