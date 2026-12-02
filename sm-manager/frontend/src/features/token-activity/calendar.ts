@@ -33,24 +33,29 @@ const add = (a: Counts, b: Counts): Counts => ({
   antigravity: a.antigravity + b.antigravity,
 });
 
-// Do civil-date arithmetic in UTC. The server has already assigned each event to its Paris day.
-export function calendar(report: Activity, year: number) {
-  const offset = (asDate(`${year}-01-01`).getUTCDay() + 6) % 7;
+// The server supplies civil dates. Step in UTC so daylight-saving changes cannot skip a day.
+export function daysBetween(report: Activity, first: string, last: string) {
   const dates: Day[] = [];
-  const months: { label: string; week: number }[] = [];
-  for (
-    let time = Date.UTC(year, 0, 1);
-    time < Date.UTC(year + 1, 0, 1);
-    time += 86400000
-  ) {
+  const end = asDate(last).getTime();
+  for (let time = asDate(first).getTime(); time <= end; time += 86400000) {
     const date = new Date(time).toISOString().slice(0, 10);
+    dates.push({ ...empty(), ...report.days[date], date });
+  }
+  return dates;
+}
+
+export function calendar(report: Activity, year: number) {
+  const start = `${year}-01-01`;
+  const offset = (asDate(start).getUTCDay() + 6) % 7;
+  const dates = daysBetween(report, start, `${year}-12-31`);
+  const months: { label: string; week: number }[] = [];
+  dates.forEach(({ date }, index) => {
     if (date.endsWith("-01"))
       months.push({
         label: dateLabel(date, { month: "short" }),
-        week: Math.floor((offset + dates.length) / 7),
+        week: Math.floor((offset + index) / 7),
       });
-    dates.push({ ...empty(), ...report.days[date], date });
-  }
+  });
   return {
     dates,
     offset,

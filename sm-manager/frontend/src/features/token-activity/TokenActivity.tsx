@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { usePoll } from "../../lib/api";
 import { Notice } from "../../components/Ui";
 import { ActivityMap } from "./ActivityMap";
 import { DailyChart } from "./DailyChart";
+import { DailyOverview } from "./DailyOverview";
 import {
   agents,
   calendar,
@@ -27,18 +28,9 @@ function History({ report }: { report: Activity }) {
     ]),
   ].sort((a, b) => b - a);
   const [range, setRange] = useState(30);
-  const [page, setPage] = useState(0);
   const grid = calendar(report, year);
   const days = grid.dates.filter((day) => day.date <= report.today);
   const period = days.slice(-range);
-  const latestFirst = [...period].reverse();
-  const pageSize = 10;
-  const last = Math.max(0, Math.ceil(period.length / pageSize) - 1);
-  const currentPage = Math.min(page, last);
-  const table = latestFirst.slice(
-    currentPage * pageSize,
-    (currentPage + 1) * pageSize,
-  );
   const yearTotal = days.reduce((total, day) => total + sum(day), 0);
   const yearByAgent = (id: (typeof agents)[number]["id"]) =>
     days.reduce((total, day) => total + day[id], 0);
@@ -54,10 +46,7 @@ function History({ report }: { report: Activity }) {
         <select
           aria-label="Activity year"
           value={year}
-          onChange={(e) => {
-            setYear(Number(e.target.value));
-            setPage(0);
-          }}
+          onChange={(e) => setYear(Number(e.target.value))}
         >
           {years.map((value) => (
             <option key={value}>{value}</option>
@@ -119,10 +108,7 @@ function History({ report }: { report: Activity }) {
               <button
                 key={value}
                 aria-pressed={range === value}
-                onClick={() => {
-                  setRange(Number(value));
-                  setPage(0);
-                }}
+                onClick={() => setRange(Number(value))}
               >
                 {label}
               </button>
@@ -139,66 +125,7 @@ function History({ report }: { report: Activity }) {
           ))}
         </div>
       </section>
-      <section className="token-card token-table" aria-label="Daily overview">
-        <header>
-          <h2>Daily overview</h2>
-          <span className="token-table-period">{period.length} days</span>
-        </header>
-        <div className="token-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Day</th>
-                {agents.map((a) => (
-                  <th scope="col" key={a.id}>
-                    {a.name}
-                  </th>
-                ))}
-                <th scope="col">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {table.map((day) => (
-                <tr key={day.date}>
-                  <th scope="row">
-                    <time dateTime={day.date}>{dateLabel(day.date)}</time>
-                    {day.date === report.today && <small>Today so far</small>}
-                  </th>
-                  {agents.map((a) => (
-                    <td key={a.id}>{exact.format(day[a.id])}</td>
-                  ))}
-                  <td>{exact.format(sum(day))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {last > 0 && (
-          <footer>
-            <span>
-              {currentPage * pageSize + 1}–
-              {Math.min((currentPage + 1) * pageSize, period.length)} of{" "}
-              {period.length} days
-            </span>
-            <div>
-              <button
-                aria-label="Newer days"
-                disabled={currentPage === 0}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                aria-label="Older days"
-                disabled={currentPage >= last}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </footer>
-        )}
-      </section>
+      <DailyOverview report={report} />
       <p className="token-footnote">
         Local totals include cached input and output tokens. Days without a local Codex reading use the date and token total from your Codex account.
         {report.updated_at &&

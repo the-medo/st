@@ -14,7 +14,20 @@ export async function verifyTokenActivity(page: Page) {
   const section = page.getByRole("region", { name: "Activity calendar" });
   await section.waitFor();
   assert.equal(new URL(page.url()).pathname, "/agents/token-activity");
-  assert.equal(await page.locator(".token-plot polyline").count(), 3);
+  const trend = page.getByRole("region", { name: "Daily trend" });
+  const palette = { codex: "rgb(88, 166, 255)", claude: "rgb(250, 151, 93)", antigravity: "rgb(115, 207, 180)" };
+  for (const [agent, color] of Object.entries(palette)) {
+    assert.equal(await trend.locator(`.${agent} polyline`).evaluate(el => getComputedStyle(el).stroke), color);
+    assert.equal(await trend.locator(`.token-dot.${agent}`).evaluate(el => getComputedStyle(el).backgroundColor), color);
+  }
+  const overview = page.getByRole("region", { name: "Daily overview" });
+  const rows = overview.locator("tbody tr");
+  assert.equal(await rows.count(), 701);
+  assert.equal(await rows.first().locator("time").getAttribute("datetime"), "2026-12-02");
+  assert.equal(await rows.last().locator("time").innerText(), "Jan 1, 2025");
+  assert.equal(await rows.last().locator("td").last().innerText(), "15");
+  const quietDay = rows.filter({ has: page.locator('time[datetime="2025-12-31"]') });
+  assert.deepEqual(await quietDay.locator("td").allTextContents(), ["0", "0", "0", "0"]);
   const day = section.getByRole("button", {
     name: "2026-12-01, 610,000 tokens",
     exact: true,
@@ -38,20 +51,21 @@ export async function verifyTokenActivity(page: Page) {
   assert.match(await tooltip.innerText(), /Jan 1 – Dec 2/);
   await section.getByRole("button", { name: "Daily", exact: true }).click();
   await page.getByRole("button", { name: "7D", exact: true }).click();
-  assert.equal(await page.locator(".token-table tbody tr").count(), 7);
+  assert.equal(await trend.locator(".codex circle").count(), 7);
+  assert.equal(await rows.count(), 701);
   const row = page
     .getByRole("row")
     .filter({ has: page.locator('time[datetime="2026-12-01"]') });
   assert.match(await row.innerText(), /610,000/);
   await page.getByRole("button", { name: "30D", exact: true }).click();
-  await page.getByRole("button", { name: "Older days" }).click();
-  assert.match(await page.locator(".token-table footer").innerText(), /11–20/);
   await page
     .getByRole("combobox", { name: "Activity year" })
     .selectOption("2025");
   await section
     .getByRole("button", { name: "2025-01-01, 15 tokens", exact: true })
     .waitFor();
+  assert.equal(await rows.count(), 701);
+  assert.equal(await rows.first().locator("time").getAttribute("datetime"), "2026-12-02");
   await page
     .getByRole("combobox", { name: "Activity year" })
     .selectOption("2026");
