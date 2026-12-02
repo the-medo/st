@@ -1,13 +1,22 @@
-import { memo } from "react";
+import { memo, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { agents, asDate, daysBetween, exact, sum, type Activity } from "./calendar";
 
+const PAGE_SIZE = 10;
 const fullDate = new Intl.DateTimeFormat("en", {
   year: "numeric", month: "short", day: "numeric", timeZone: "UTC",
 });
 
 export const DailyOverview = memo(function DailyOverview({ report }: { report: Activity }) {
-  const first = Object.keys(report.days).sort()[0];
-  const days = first ? daysBetween(report, first, report.today).reverse() : [];
+  const [page, setPage] = useState(0);
+  const days = useMemo(() => {
+    const first = Object.keys(report.days).sort()[0];
+    return first ? daysBetween(report, first, report.today).reverse() : [];
+  }, [report]);
+  const lastPage = Math.max(0, Math.ceil(days.length / PAGE_SIZE) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const start = currentPage * PAGE_SIZE;
+  const visibleDays = days.slice(start, start + PAGE_SIZE);
   return (
     <section className="token-card token-table" aria-labelledby="token-overview-title">
       <header>
@@ -24,7 +33,7 @@ export const DailyOverview = memo(function DailyOverview({ report }: { report: A
             </tr>
           </thead>
           <tbody>
-            {days.map((day) => (
+            {visibleDays.map((day) => (
               <tr key={day.date}>
                 <th scope="row">
                   <time dateTime={day.date}>{fullDate.format(asDate(day.date))}</time>
@@ -37,6 +46,19 @@ export const DailyOverview = memo(function DailyOverview({ report }: { report: A
           </tbody>
         </table>
       </div>
+      {lastPage > 0 && (
+        <footer>
+          <span aria-live="polite">{start + 1}–{start + visibleDays.length} of {days.length} days</span>
+          <div>
+            <button type="button" aria-label="Newer days" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
+              <ChevronLeft size={16} />
+            </button>
+            <button type="button" aria-label="Older days" disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </footer>
+      )}
     </section>
   );
 });

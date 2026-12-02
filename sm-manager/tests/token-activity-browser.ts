@@ -50,11 +50,17 @@ export async function verifyTokenActivity(page: Page) {
   }
   const overview = page.getByRole("region", { name: "Daily overview" });
   const rows = overview.locator("tbody tr");
-  assert.equal(await rows.count(), 701);
+  assert.equal(await rows.count(), 10);
   assert.equal(await rows.first().locator("time").getAttribute("datetime"), "2026-12-02");
-  assert.equal(await rows.last().locator("time").innerText(), "Jan 1, 2025");
-  assert.equal(await rows.last().locator("td").last().innerText(), "15");
-  const quietDay = rows.filter({ has: page.locator('time[datetime="2025-12-31"]') });
+  const newer = overview.getByRole("button", { name: "Newer days" });
+  const older = overview.getByRole("button", { name: "Older days" });
+  assert.ok(await newer.isDisabled());
+  assert.equal(await overview.locator("footer span").innerText(), "1–10 of 701 days");
+  assert.equal(await rows.last().locator("time").getAttribute("datetime"), "2026-11-23");
+  await older.click();
+  assert.equal(await rows.first().locator("time").getAttribute("datetime"), "2026-11-22");
+  await newer.click();
+  const quietDay = rows.filter({ has: page.locator('time[datetime="2026-11-30"]') });
   assert.deepEqual(await quietDay.locator("td").allTextContents(), ["0", "0", "0", "0"]);
   const day = section.getByRole("button", {
     name: "2026-12-01, 610,000 tokens",
@@ -80,11 +86,12 @@ export async function verifyTokenActivity(page: Page) {
   await section.getByRole("button", { name: "Daily", exact: true }).click();
   await page.getByRole("button", { name: "7D", exact: true }).click();
   assert.equal(await trend.locator(".codex circle").count(), 7);
-  assert.equal(await rows.count(), 701);
+  assert.equal(await rows.count(), 10);
   const row = page
     .getByRole("row")
     .filter({ has: page.locator('time[datetime="2026-12-01"]') });
   assert.match(await row.innerText(), /610,000/);
+  await older.click();
   await page.getByRole("button", { name: "30D", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Activity year" })
@@ -93,8 +100,8 @@ export async function verifyTokenActivity(page: Page) {
   await section
     .getByRole("button", { name: "2025-01-01, 15 tokens", exact: true })
     .waitFor();
-  assert.equal(await rows.count(), 701);
-  assert.equal(await rows.first().locator("time").getAttribute("datetime"), "2026-12-02");
+  assert.equal(await rows.count(), 10);
+  assert.equal(await rows.first().locator("time").getAttribute("datetime"), "2026-11-22");
   await page
     .getByRole("combobox", { name: "Activity year" })
     .selectOption("2026");
@@ -104,6 +111,16 @@ export async function verifyTokenActivity(page: Page) {
       path: process.env.ST_V2_EVIDENCE.replace(/\.png$/, "-token-activity.png"),
     });
   }
+  // All 701 days were loaded up front, including the oldest partial page.
+  const activityRequests = () => page.evaluate(() => performance.getEntriesByType("resource")
+    .filter(entry => new URL(entry.name).pathname === "/api/agent-token-activity").length);
+  const loaded = await activityRequests();
+  for (let nextPage = 2; nextPage <= 70; nextPage++) await older.click();
+  assert.equal(await activityRequests(), loaded);
+  assert.ok(await older.isDisabled());
+  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.first().locator("time").innerText(), "Jan 1, 2025");
+  assert.equal(await rows.first().locator("td").last().innerText(), "15");
   await page.getByRole("link", { name: "Conversations", exact: true }).click();
   assert.equal(page.url(), full);
   await link.click();
