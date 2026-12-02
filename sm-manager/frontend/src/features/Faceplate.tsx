@@ -12,7 +12,7 @@ type Night = {
 export function Faceplate() {
   const frame = usePoll<{ timestamp: number; image: string } | null>(
     "/api/faceplate",
-    2000,
+    5000,
   );
   const night = usePoll<Night>("/api/night-mode", 5000);
   const nightOn =

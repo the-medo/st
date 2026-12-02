@@ -10,6 +10,7 @@ import { verifyAirQuality } from "./air-browser";
 import { verifyOverviewCharts } from "./overview-browser";
 import { verifyNavigation } from "./navigation-browser";
 import { verifyShortcuts } from "./shortcuts-browser";
+import { verifyFaceplatePolling } from "./faceplate-browser";
 const root = resolve("sm_manager/web");
 const planner = `<!doctype html><html><head><link rel="stylesheet" href="/st-theme.css"><link rel="stylesheet" href="/st-planner.css"><script src="/st-planner.js"></script></head><body><h1>Fixture planner</h1><nav aria-label="Planner navigation"></nav><input aria-label="Task title"><main></main><button id="home">ST home</button><script>
 const names={contacts:'New',tasks:'New task',journals:'New journal'};
@@ -333,6 +334,7 @@ try {
   await page.getByRole("switch", { name: "Night mode off" }).waitFor();
   assert.deepEqual(nightActions, ["off"]);
   await page.unroute("**/api/night-mode");
+  await verifyFaceplatePolling(browser, base);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base);
   await page.getByRole("button", { name: "More", exact: true }).click();

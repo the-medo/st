@@ -245,7 +245,12 @@ def serve(config):
             self.request.settimeout(2)
             try:
                 action = self.rfile.readline(32).decode().strip()
-                result = controller.status() if action == 'status' else controller.apply(action)
+                if action == 'capture':
+                    from .frame_capture import capture_requested
+                    capture_requested(config)
+                    result = {'available': True}
+                else:
+                    result = controller.status() if action == 'status' else controller.apply(action)
             except (ControlError, OSError, ValueError, KeyError) as error:
                 result = {**controller.status(), 'error': str(error), 'available': False}
             self.wfile.write(json.dumps(result).encode() + b'\n')

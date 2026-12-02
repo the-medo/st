@@ -399,7 +399,7 @@ saved request, even if the screen is temporarily unavailable; waking the screen
 still requires an available session. There is no automatic bedtime schedule.
 
 The web service retains `NoNewPrivileges=true`. A separate user service,
-`sm-manager-faceplate.service`, accepts only status/on/off/toggle through a private
+`sm-manager-faceplate.service`, accepts only status/on/off/toggle/capture through a private
 mode-0600 Unix socket. It needs existing noninteractive permission to run the
 fixed display commands as the graphical session user when that user differs
 from the monitor's account (`sudo -n -u`). Installation does not grant sudo
@@ -407,6 +407,19 @@ permissions. API writes require the same Host/Origin checks as reads, JSON, and
 a process-specific request token. No username, command, or connector comes from
 the browser. The helper restarts with SM Manager and its independent runtime
 updates; `manage.py uninstall` removes the helper and the owned CLI launcher.
+
+In Plasma Desktop Mode, set `faceplate_capture: true` in the private monitor
+configuration to capture the paired screen on demand through the existing
+faceplate helper. The Faceplate page requests a frame every five seconds while
+visible; other pages and hidden tabs do not request captures. Concurrent viewers
+share one capture per five seconds. Only the latest frame is kept, and temporary
+capture files are excluded from KDE's recent-document history. Pairing, session
+and single-display checks prevent capturing a different screen.
+
+The former `sm-manager-capture.service` polling loop must be disabled when this
+mode is enabled. Restart the monitor and `sm-manager-faceplate.service` after
+changing the configuration. Existing STapp-published frames remain readable
+when this optional mode is disabled or the display is asleep.
 
 ### Air quality
 
@@ -708,7 +721,7 @@ Same-origin, read-only HTTP endpoints:
 
 | Endpoint | Result |
 | --- | --- |
-| `GET /api/faceplate` | Latest read-only STapp panel capture and timestamp, or null while awaiting the panel |
+| `GET /api/faceplate` | Latest panel image; requests a capture when enabled, shared across viewers for five seconds |
 | `GET /api/health` | Collector readiness and sample freshness |
 | `GET /api/snapshot` | Projects, worktrees, processes, containers, Codex, host |
 | `GET /api/zed` | Published checkout groups with revisions and Zed URLs, plus links for monitor-only directories |

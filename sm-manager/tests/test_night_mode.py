@@ -275,6 +275,24 @@ class ApiTests(unittest.TestCase):
             self.assertTrue(json.load(response)['night_mode'])
         self.control.assert_called_once_with('on')
 
+    def test_only_authorized_frame_reads_request_a_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.config.update(faceplate_capture=True, faceplate_frame_path=directory + '/frame.json')
+            with urlopen(self.base + '/api/faceplate') as response:
+                self.assertIsNone(json.load(response))
+            self.control.assert_called_once_with('capture')
+            self.control.reset_mock()
+            for headers in [{'Origin': 'https://evil.invalid'}, {'Host': 'evil.invalid'},
+                            {'Sec-Fetch-Site': 'cross-site'}]:
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(Request(self.base + '/api/faceplate', headers=headers))
+                error.exception.close()
+            self.control.assert_not_called()
+            self.config['faceplate_capture'] = False
+            with urlopen(self.base + '/api/faceplate') as response:
+                self.assertIsNone(json.load(response))
+            self.control.assert_not_called()
+
     def test_cross_origin_rebinding_missing_token_and_invalid_body_never_act(self):
         for headers in [{'Origin': 'https://evil.invalid'}, {'Host': 'evil.invalid'},
                         {'Sec-Fetch-Site': 'cross-site'}, {'X-SM-Token': ''},

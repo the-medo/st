@@ -523,7 +523,7 @@ async function refreshFaceplate() {
     faceplateLoading = false;
   }
 }
-setInterval(refreshFaceplate, 2000);
+setInterval(refreshFaceplate, 5000);
 
 function setView() {
   if (document.body.dataset.stView === "planner") return;
