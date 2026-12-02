@@ -45,3 +45,11 @@ records after source log rotation. Local events use Europe/Paris time. For a day
 without a local Codex reading, S.T. uses the signed-in Codex app's daily bucket
 from `account/usage/read`, preserving its published date. S.T. saves these
 buckets independently so the history survives a temporary account outage.
+
+To include another Codex account, save its `dailyUsageBuckets` export as
+`~/.config/sm-manager/codex-usage/<account>.json` (or set `codex_usage_import_dir`).
+Use one stable filename per additional account. The hourly collector saves changed
+files to SQLite by account and date. Later exports can correct an existing day
+or add missing days. On dates with positive imported usage, the view sums the
+imported and signed-in accounts' published buckets. Local rollouts can include
+both accounts, so those events are excluded from the Codex total for that date.

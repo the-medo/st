@@ -14,6 +14,7 @@ def load_config(path=None):
         "port": 8790,
         "roots": [str(Path.home() / "dev"), str(Path.home() / ".codex/worktrees")],
         "codex_home": os.environ.get("CODEX_HOME", str(Path.home() / ".codex")),
+        "codex_usage_import_dir": str(config_path().parent / "codex-usage"),
         "data_dir": str(Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "sm-manager"),
         "interval": 10,
         "discovery_interval": 60,

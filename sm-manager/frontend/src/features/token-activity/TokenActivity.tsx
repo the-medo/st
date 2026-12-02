@@ -127,7 +127,7 @@ function History({ report }: { report: Activity }) {
       </section>
       <DailyOverview report={report} />
       <p className="token-footnote">
-        Local totals include cached input and output tokens. Days without a local Codex reading use the date and token total from your Codex account.
+        Local totals include cached input and output tokens. On days with imported Codex usage, the total combines the accounts’ published figures. Other days use local Codex usage when available.
         {report.updated_at &&
           " Updated " +
             new Date(report.updated_at * 1000).toLocaleTimeString("en-GB", {

@@ -12,6 +12,20 @@ from integrations.ovis.bridge.daemon_transport import DaemonConnection
 ZONE = ZoneInfo("Europe/Paris")
 
 
+def parse_codex_days(payload):
+    buckets = payload.get("dailyUsageBuckets") if isinstance(payload, dict) else None
+    if not isinstance(buckets, list):
+        raise ValueError("Missing daily Codex usage buckets")
+    days = {}
+    for bucket in buckets:
+        day, tokens = bucket["startDate"], bucket["tokens"]
+        if (date.fromisoformat(day).isoformat() != day or type(tokens) is not int
+                or not 0 <= tokens < 2**63 or day in days):
+            raise ValueError("Invalid or duplicate Codex usage bucket")
+        days[day] = tokens
+    return days
+
+
 def codex_account_days(socket_path):
     """Fetch the same daily buckets as the Codex app using its signed-in local daemon."""
     connection = DaemonConnection(socket_path)
@@ -40,16 +54,7 @@ def codex_account_days(socket_path):
 
         request(1, "initialize", {"clientInfo": {"name": "st_token_activity", "version": "1.0"}})
         connection.write(json.dumps({"method": "initialized", "params": {}}))
-        buckets = request(2, "account/usage/read").get("dailyUsageBuckets")
-        if not isinstance(buckets, list):
-            raise ValueError("Codex did not return daily usage")
-        days = {}
-        for bucket in buckets:
-            day, tokens = bucket["startDate"], bucket["tokens"]
-            if date.fromisoformat(day).isoformat() != day or type(tokens) is not int or not 0 <= tokens < 2**63:
-                raise ValueError("Invalid Codex usage bucket")
-            days[day] = tokens
-        return days
+        return parse_codex_days(request(2, "account/usage/read"))
     finally:
         connection.terminate()
 
@@ -204,7 +209,9 @@ def database_steps(path):
     return rows
 
 
-def sources(codex, claude, antigravity):
+def sources(codex, claude, antigravity, codex_imports):
+    for path in codex_imports.glob("*.json"):
+        yield "Codex export", path
     for directory in ("sessions", "archived_sessions"):
         for path in (codex / directory).rglob("*.jsonl*"):
             if path.name.endswith((".jsonl", ".jsonl.zst")):

@@ -17,7 +17,8 @@ class TokenHistoryTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
-        self.config = {key: root / key for key in ("data_dir", "codex_home", "claude_home", "antigravity_home")}
+        self.config = {key: root / key for key in ("data_dir", "codex_home", "claude_home", "antigravity_home",
+                                                   "codex_usage_import_dir")}
         account = patch("sm_manager.token_activity.codex_account_days", return_value={})
         self.account_days = account.start()
         self.addCleanup(account.stop)
@@ -74,6 +75,33 @@ class TokenHistoryTest(unittest.TestCase):
         self.file("codex_home", "sessions/february.jsonl").write_text(self.codex(15, 15, day + "T12:15:00Z"))
         self.account_days.side_effect = None
         self.assertEqual(self.snapshot()[day], {"codex": 15})
+
+    def test_imported_accounts_reconcile_overlapping_rollouts_and_survive_refresh(self):
+        overlapping, imported_only, local_only = "2026-03-30", "2026-04-04", "2026-04-05"
+        def export(*entries):
+            return json.dumps({"dailyUsageBuckets": [{"startDate": d, "tokens": n} for d, n in entries]})
+        self.account_days.return_value = {overlapping: 40, local_only: 20}
+        self.file("codex_home", "sessions/a.jsonl").write_text(
+            self.codex(100, 100) + self.codex(115, 15, local_only + "T12:00:00Z"))
+        path = self.file("codex_usage_import_dir", "secondary.json")
+        path.write_text(export((overlapping, 55), (imported_only, 12), (local_only, 0)))
+        self.file("codex_usage_import_dir", "third.json").write_text(export((overlapping, 3)))
+        self.assertEqual(self.snapshot(), {overlapping: {"codex": 98}, imported_only: {"codex": 12},
+                                          local_only: {"codex": 15}})
+        self.history = TokenActivity(self.config)
+        with patch("sm_manager.token_activity.parse_codex_days", side_effect=AssertionError("re-read unchanged export")):
+            self.assertEqual(self.snapshot()[overlapping]["codex"], 98)
+        path.write_text(export((overlapping, 57)))
+        self.account_days.return_value = {overlapping: 41}
+        expected = {overlapping: {"codex": 101}, imported_only: {"codex": 12}, local_only: {"codex": 15}}
+        self.assertEqual(self.snapshot(), expected)
+        path.write_text(export((overlapping, 999), ("bad date", 25)))
+        with self.assertLogs(level="WARNING"):
+            self.history.sync()
+        self.assertEqual(self.history.errors, ["Codex export"])
+        self.assertEqual(self.history.report()["days"], expected)
+        path.unlink()
+        self.assertEqual(self.snapshot(), expected)
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd unavailable")
     def test_compressed_rollout_and_replaced_source(self):
