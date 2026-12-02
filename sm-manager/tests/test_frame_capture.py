@@ -25,10 +25,30 @@ class CaptureTests(unittest.TestCase):
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
                 list(pool.map(frame_capture.capture_requested, [dict(self.config) for _ in range(8)]))
             capture.assert_called_once()
-            clock.return_value = 14.999
+            clock.return_value = 14
             frame_capture.capture_requested(self.config)
             capture.assert_called_once()
             clock.return_value = 15
+            frame_capture.capture_requested(self.config)
+            self.assertEqual(capture.call_count, 2)
+
+    def test_slightly_early_poll_waits_for_next_frame(self):
+        with patch.object(frame_capture, 'capture_once') as capture, \
+             patch.object(frame_capture.time, 'monotonic', return_value=10) as clock, \
+             patch.object(frame_capture.time, 'sleep') as sleep:
+            frame_capture.capture_requested(self.config)
+            clock.return_value = 14.99
+
+            def advance(delay):
+                self.assertAlmostEqual(delay, .01)
+                self.assertEqual(capture.call_count, 1)
+                clock.return_value += delay
+
+            sleep.side_effect = advance
+            frame_capture.capture_requested(self.config)
+            sleep.assert_called_once()
+            self.assertEqual(capture.call_count, 2)
+            self.assertEqual(float(self.frame.with_suffix('.capture.lock').read_text()), 15)
             frame_capture.capture_requested(self.config)
             self.assertEqual(capture.call_count, 2)
 

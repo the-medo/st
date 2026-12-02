@@ -130,8 +130,14 @@ def capture_requested(config):
             last = float(lock.read(64))
         except ValueError:
             last = float('-inf')
-        if 0 <= now - last < 5:
-            return
+        elapsed = now - last
+        if 0 <= elapsed < 5:
+            if elapsed < 4.5:
+                return
+            # A five-second browser timer can arrive slightly early because of
+            # network jitter. Wait briefly so it receives the next frame.
+            time.sleep(5 - elapsed)
+            now = time.monotonic()
         lock.seek(0)
         lock.truncate()
         lock.write(str(now))
