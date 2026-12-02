@@ -289,7 +289,7 @@ class DavePlanner:
         with self.db:
             self.db.execute("INSERT INTO dave_operations VALUES(?,?,NULL)", (key, signature))
         response = self.request(method, path, payload)
-        self.cached_at = 0
+        self.result = None
         if action == "delete":
             result = {**record, "deleted": True}
         elif kind == "task":

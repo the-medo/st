@@ -85,6 +85,12 @@ class SharedPlanner(unittest.TestCase):
     def web_task(self, task_id):
         return self.shared.request("GET", "/api/tasks/" + task_id)
 
+    def test_write_invalidates_the_listing_during_the_first_minute_of_uptime(self):
+        with patch.object(adapter.time, "monotonic", return_value=10):
+            self.call("list")
+            task = self.save(kind="task", title="Immediate edit after startup")
+            self.assertIn(task["id"], [r["id"] for r in self.call("list")["records"]])
+
     def test_smart_task_and_independent_deadline_survive_web_edits_and_completion(self):
         for phrase, rule in [("every 1st", "FREQ=MONTHLY;BYMONTHDAY=1"),
                              ("every tue", "FREQ=WEEKLY;BYDAY=TU"),
