@@ -33,6 +33,7 @@ export async function verifyTokenActivity(page: Page) {
   const balance = wren.locator(".wren-balance strong");
   const beforePurchase = parseFloat(await balance.innerText());
   assert.ok(beforePurchase > 1.5 && beforePurchase < 1.6);
+  await wren.getByRole("heading", { name: "Behind goal", exact: true }).waitFor();
   await buy.click();
   await wren.getByRole("button", { name: "Cancel" }).click();
   assert.equal(charges, 0);
@@ -40,6 +41,7 @@ export async function verifyTokenActivity(page: Page) {
   await wren.getByRole("button", { name: "Confirm €23.00" }).click();
   await wren.getByText("€42.95", { exact: true }).waitFor();
   assert.equal(charges, 1);
+  await wren.getByRole("heading", { name: "A little behind", exact: true }).waitFor();
   const afterPurchase = await balance.innerText();
   assert.ok(Math.abs(parseFloat(afterPurchase) - beforePurchase + 1) < 0.0001);
   const trend = page.getByRole("region", { name: "Daily trend" });

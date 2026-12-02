@@ -3,6 +3,7 @@ import { Sprout } from "lucide-react";
 import wrenLogo from "../../assets/wren.svg";
 import { api, usePoll } from "../../lib/api";
 import { compact, dateLabel } from "./calendar";
+import { WrenBalance } from "./WrenBalance";
 
 type Price = { amount: number; currency: string };
 type Receipt = Price & { day: string; invoiceEurCents: number | null };
@@ -38,11 +39,9 @@ export function WrenPanel({ total }: { total: number | null }) {
   const [message, setMessage] = useState("");
   const active = useRef(false);
   const paid = data?.history.length ?? 0;
-  const target = total === null || !data ? null : total / data.tokensPerTonne;
   const euroAmounts = (data?.history ?? []).map(paidEuros).filter((amount) => amount !== null);
   const missingEuros = paid - euroAmounts.length;
   const euroTotal = euroAmounts.reduce((total, cents) => total + cents, 0);
-  const balance = target === null ? null : Math.max(0, target - paid);
   useEffect(() => {
     if (!data?.pending) return;
     const timer = setInterval(refresh, 60_000);
@@ -84,11 +83,7 @@ export function WrenPanel({ total }: { total: number | null }) {
       <img className="wren-logo" src={wrenLogo} alt="Wren" width="104" height="23" />
       {error && <p role="alert">{error} <button className="wren-link" onClick={refresh}>Refresh</button></p>}
       {data ? <>
-        <div className="wren-balance">
-          <h2>Still to offset</h2>
-          <strong>{balance === null ? "—" : quantity.format(balance)} <small>t CO₂e</small></strong>
-          <p>Goal of 1 tonne per {compact.format(data.tokensPerTonne)} tokens, across all time.</p>
-        </div>
+        <WrenBalance total={total} paid={paid} tokensPerTonne={data.tokensPerTonne} />
         {data.pending ? <div className="wren-action">
           <p>Payment awaiting a receipt. Check its status before placing another order.</p>
           <button onClick={refresh} className="wren-buy">Check receipt</button>
@@ -124,6 +119,7 @@ export function WrenPanel({ total }: { total: number | null }) {
             </li>;
           })}</ul> : <p>No offsets recorded yet.</p>}
         </section>
+        <p className="wren-policy">All-time goal · 1 tonne per {compact.format(data.tokensPerTonne)} tokens</p>
       </> : !error && <p>Loading offsets…</p>}
     </aside>
   );

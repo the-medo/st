@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 135" fill="none">
+      <defs>
+        <path id="daisy-petal" d="M-1.6-4.7C-6.1-9.3-7.9-20.2-4.4-22.1C-.9-24 2.2-16.5 2.1-11.2C2-7.9.4-5.3-1.6-4.7Z"/>
+      </defs>
+      <g stroke="#416d46" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M43 138C49 110 61 85 65 64C67 54 68 42 70 31" stroke-width="2.6"/>
+        <path d="M48 124C46 109 40 95 30 88M54 102C66 90 76 81 86 67M59 85C54 70 45 64 34 58" stroke-width="2"/>
+        <path d="M48 121C28 115 18 98 18 83C35 86 47 101 48 121Z" fill="#6c985e" stroke-width="1.1"/>
+        <path d="M48 121C41 109 35 102 26 94" stroke-width="1"/>
+        <path d="M58 93C62 77 76 65 91 61C87 78 73 91 58 93Z" fill="#81a96c" stroke-width="1.1"/>
+        <path d="M60 91Q72 81 83 70" stroke-width="1"/>
+        <path d="M60 82C62 69 57 56 50 51C45 65 51 77 60 82Z" fill="#9bb67d" stroke-width="1"/>
+        <path d="M34 59Q29 54 25 52" stroke-width="1.6"/>
+        <path d="M31 57C26 57 19 54 18 48C19 46 21 47 22 47C22 44 24 44 26 46C27 44 30 46 31 49C33 51 33 55 31 57Z" fill="#f3d87c" stroke-width="1"/>
+        <path d="M23 54Q26 57 31 57Q31 54 31 53" fill="#719964" stroke-width="1.3"/>
+      </g>
+      <g transform="translate(70 30) rotate(13)">
+        <g fill="#fffdf0" stroke="#9a9d77" stroke-width=".75" stroke-linejoin="round">
+          <use href="#daisy-petal" transform="rotate(0) scale(1 1.03)"/>
+          <use href="#daisy-petal" transform="rotate(30) scale(1 0.95)"/>
+          <use href="#daisy-petal" transform="rotate(60) scale(1 1.0)"/>
+          <use href="#daisy-petal" transform="rotate(90) scale(1 1.04)"/>
+          <use href="#daisy-petal" transform="rotate(120) scale(1 0.96)"/>
+          <use href="#daisy-petal" transform="rotate(151) scale(1 1.03)"/>
+          <use href="#daisy-petal" transform="rotate(182) scale(1 1)"/>
+          <use href="#daisy-petal" transform="rotate(213) scale(1 0.98)"/>
+          <use href="#daisy-petal" transform="rotate(242) scale(1 0.93)"/>
+          <use href="#daisy-petal" transform="rotate(270) scale(1 1.02)"/>
+          <use href="#daisy-petal" transform="rotate(300) scale(1 0.95)"/>
+          <use href="#daisy-petal" transform="rotate(330) scale(1 1)"/>
+        </g>
+        <circle r="6.8" fill="#eabd51" stroke="#9c7d39" stroke-width=".9"/>
+        <g fill="#b88b38"><circle cx="-2.5" cy="-.6" r=".8"/><circle cx=".1" cy="-2.9" r=".65"/><circle cx="2.9" cy="-.6" r=".75"/><circle cx="0" cy="2.1" r=".7"/></g>
+      </g>
+    </svg>
