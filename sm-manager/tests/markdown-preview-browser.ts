@@ -28,8 +28,10 @@ export async function verifyMarkdownPreview(browser: Browser, origin: string) {
       const preview = page.locator('.file-viewer-markdown[data-drawn="complete"]');
       await preview.locator(".markdown-h2", { hasText: "Last heading" }).waitFor();
       const notice = page.locator(".file-viewer-notice");
-      if (size > limit) assert.equal(await notice.getAttribute("title"), "Showing the first 1 MB.");
-      else assert.equal(await notice.count(), 0);
+      if (size > limit) {
+        assert.equal(await notice.getAttribute("title"), "Showing the first 1 MB.");
+        assert.equal(await notice.locator("span").first().innerText(), "1 MB");
+      } else assert.equal(await notice.count(), 0);
     }
     console.log("Markdown preview passed at 12 KB, exactly 1 MB and one byte over.");
   } finally {
