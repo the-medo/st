@@ -4,12 +4,16 @@ from contextlib import closing
 from getpass import getpass
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
+import math
 from pathlib import Path
 import re
 import sys
 from tempfile import NamedTemporaryFile
 
 from .config import config_path, load_config
+
+
+CLASSIC_PORTFOLIO_ID = 12
 
 
 def wren_request(token, path, payload=None):
@@ -53,20 +57,32 @@ def recorded_tokens(config):
     return sum(sum(day.values()) for day in report["days"].values())
 
 
+def classic_price_usd(token):
+    result = wren_request(token, "/api/portfolios")
+    portfolios = result.get("portfolios") if isinstance(result, dict) else None
+    if isinstance(portfolios, list):
+        for portfolio in portfolios:
+            if isinstance(portfolio, dict) and portfolio.get("id") == CLASSIC_PORTFOLIO_ID:
+                price = portfolio.get("cost_per_ton")
+                if type(price) in (int, float) and math.isfinite(price) and price > 0:
+                    return price
+                break
+    raise ValueError("Wren did not return a valid USD price per tonne for Wren Classic.")
+
+
 def preview(token, total):
     tonnes = total / 5_000_000_000
-    if total > 0:
-        result = wren_request(token, "/api/offset-orders", {
-            "tons": tonnes, "portfolioId": 12, "paymentMethod": "credits", "dryRun": True,
-        })
-        if not isinstance(result, dict):
-            raise ValueError("Wren returned an unexpected preview response.")
-        if token.startswith("wren_test_"):
-            if result.get("test") is not True:
-                raise ValueError("Wren did not confirm sandbox mode.")
-        elif "id" not in result or result["id"] is not None:
-            raise ValueError("Wren did not confirm a dry-run preview.")
-    return tonnes
+    if total == 0:
+        return tonnes, 0
+    if not token.startswith("wren_test_"):
+        # Wren checks payment eligibility even for dry-run orders on a live account.
+        return tonnes, tonnes * classic_price_usd(token)
+    result = wren_request(token, "/api/offset-orders", {
+        "tons": tonnes, "portfolioId": CLASSIC_PORTFOLIO_ID, "paymentMethod": "credits", "dryRun": True,
+    })
+    if not isinstance(result, dict) or result.get("test") is not True:
+        raise ValueError("Wren did not confirm sandbox mode.")
+    return tonnes, None
 
 
 def main():
@@ -89,9 +105,10 @@ def main():
                 parser.exit(1, "Run the connect command first.\n")
             total = recorded_tokens(load_config(args.config))
             token = path.read_text(encoding="utf-8").strip()
-            tonnes = preview(token, total)
+            tonnes, usd = preview(token, total)
             label = "Wren sandbox preview" if token.startswith("wren_test_") else "Wren preview"
-            print(f"{label} · {total:,} recorded tokens · {tonnes:,.4f} tonnes · Wren Classic")
+            estimate = f" · estimated USD {usd:,.2f}" if usd is not None else ""
+            print(f"{label} · {total:,} recorded tokens · {tonnes:,.4f} tonnes · Wren Classic{estimate}")
     except (OSError, EOFError, HTTPException, ValueError, KeyError) as error:
         parser.exit(1, f"{error}\n")
 

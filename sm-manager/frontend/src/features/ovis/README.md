@@ -59,4 +59,6 @@ Wren API token or a sandbox token at the hidden prompt. The command checks the w
 with a read-only request and saves the verified token in `~/.config/sm-manager/wren-token`
 with owner-only permissions (honoring `XDG_CONFIG_HOME`). Run `python3 -m sm_manager.wren preview` to preview
 the monitor's recorded usage at one tonne per five billion tokens in the Wren
-Classic portfolio. Pass `--config PATH` to select a private preview monitor.
+Classic portfolio. Personal-account previews use Wren's read-only portfolio price
+to estimate the cost in USD, including when the credit balance is zero. Pass
+`--config PATH` to select a private preview monitor.

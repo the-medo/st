@@ -40,7 +40,7 @@ class WrenTest(unittest.TestCase):
             preview("bad\nheader", 2500000000)
         self.conn.request.assert_not_called()
         self.response(200, {"test": True})
-        self.assertEqual(preview("wren_test_example", 2500000000), 0.5)
+        self.assertEqual(preview("wren_test_example", 2500000000), (0.5, None))
         request = self.conn.request.call_args
         self.assertEqual(request.args, ("POST", "/api/offset-orders"))
         self.assertEqual(json.loads(request.kwargs["body"]), {
@@ -49,6 +49,16 @@ class WrenTest(unittest.TestCase):
         self.response(200, {"test": False})
         with self.assertRaises(ValueError):
             preview("wren_test_example", 2500000000)
+
+    def test_personal_estimate_requires_valid_classic_pricing(self):
+        self.assertEqual(preview(PERSONAL, 0), (0, 0))
+        self.conn.request.assert_not_called()
+        for portfolios in ([], [{"id": 12, "cost_per_ton": None}], [{"id": 21, "cost_per_ton": 400}]):
+            with self.subTest(portfolios=portfolios):
+                self.response(200, {"portfolios": portfolios})
+                with self.assertRaisesRegex(ValueError, "price per tonne"):
+                    preview(PERSONAL, 1000000000)
+                self.assertEqual(self.conn.request.call_args.args, ("GET", "/api/portfolios"))
 
     def test_personal_connect_and_preview_with_an_existing_sandbox_token(self):
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"XDG_CONFIG_HOME": root}):
@@ -66,10 +76,11 @@ class WrenTest(unittest.TestCase):
             self.assertEqual(self.conn.request.call_args.args, ("GET", "/api/credits/balance"))
             self.assertEqual(self.conn.request.call_args.kwargs["headers"]["Authorization"], f"Bearer {PERSONAL}")
             self.assertEqual((folder / "wren-token").stat().st_mode & 0o777, 0o600)
-            with patch("sys.argv", ["wren", "preview"]), patch("sm_manager.wren.recorded_tokens", return_value=5000000000):
-                self.response(200, {"id": None, "amountCharged": 2500})
+            self.conn.request.reset_mock()
+            with patch("sys.argv", ["wren", "preview"]), patch("sm_manager.wren.recorded_tokens", return_value=12500000000), \
+                    patch("sys.stdout", new_callable=io.StringIO) as output:
+                self.response(200, {"portfolios": [{"id": 21, "cost_per_ton": 400}, {"id": 12, "cost_per_ton": 25}]})
                 main()
-            request = self.conn.request.call_args
-            self.assertEqual(request.args, ("POST", "/api/offset-orders"))
-            self.assertEqual(request.kwargs["headers"]["Authorization"], f"Bearer {PERSONAL}")
-            self.assertIs(json.loads(request.kwargs["body"])["dryRun"], True)
+                self.assertIn("2.5000 tonnes · Wren Classic · estimated USD 62.50", output.getvalue())
+            self.conn.request.assert_called_once_with("GET", "/api/portfolios",
+                headers={"Authorization": f"Bearer {PERSONAL}", "Accept": "application/json"})
