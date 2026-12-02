@@ -39,6 +39,7 @@ class ProductionTests(unittest.TestCase):
             self.assertIn('After=sm-manager-prepare.service', units[child])
         self.assertNotIn('ExecStartPre=', units[manage.SERVICE])
         self.assertIn('updater.py" "prepare"', units[production.PREPARE])
+        self.assertIn('Environment="SM_MANAGER_BUN=/bin/true"', units[production.PREPARE])
         base, monitor, gateway, environment = production.paths(self.config)
         self.assertEqual(json.loads(monitor.read_text())['port'], 8791)
         self.assertEqual(json.loads(monitor.read_text())['data_dir'], self.config['data_dir'])

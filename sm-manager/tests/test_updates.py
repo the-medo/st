@@ -2,6 +2,7 @@ import contextlib
 import fcntl
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -171,6 +172,47 @@ class UpdateTests(unittest.TestCase):
             updater.provision(other, str(self.remote), self.config)
         self.assertEqual(list(other.iterdir()), [])
 
+    def test_react_validation_prefers_configured_v2_bun_over_path_and_respects_env_override(self):
+        def make_fake_bun(directory, version):
+            directory.mkdir(parents=True, exist_ok=True)
+            script = directory / "bun"
+            script.write_text(
+                f"#!{sys.executable}\n"
+                "import sys\nfrom pathlib import Path\n"
+                f"if sys.argv[1:] == ['--version']: print({version!r}); sys.exit(0)\n"
+                "if sys.argv[1:] == ['run', 'build']:\n"
+                "    web = Path('sm_manager/web')\n"
+                "    (web / '.vite').mkdir(parents=True, exist_ok=True)\n"
+                "    (web / 'index.html').write_text('ok')\n"
+                "    (web / '.vite/manifest.json').write_text('{}')\n"
+            )
+            script.chmod(0o755)
+            return script
+
+        wrong_bun = make_fake_bun(self.root / "mise-bun", "1.4.2")
+        pinned_bun = make_fake_bun(self.root / "pinned-bun", "1.4.4")
+        self.config.write_text(json.dumps({"port": 8790, "v2": {"bun": str(pinned_bun)}}))
+        (self.remote / ".gitignore").write_text("__pycache__/\nsm-manager/sm_manager/web/\n")
+        (self.app / "package.json").write_text(json.dumps({"packageManager": "bun@1.4.4"}))
+        (self.app / "frontend").mkdir()
+        (self.app / "frontend/package.json").write_text("{}")
+        target = self.commit("add react app")
+
+        base_env = {k: v for k, v in os.environ.items() if k != "SM_MANAGER_BUN"}
+        base_env["PATH"] = str(wrong_bun.parent) + os.pathsep + base_env.get("PATH", "")
+
+        with patch.dict(os.environ, {**base_env, "SM_MANAGER_BUN": str(wrong_bun)}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "requires Bun 1.4.4, found 1.4.2"):
+                self.deployment.refresh()
+        self.assertEqual(self.deployment.check_checkout(), self.previous)
+
+        with patch.dict(os.environ, base_env, clear=True):
+            self.assertTrue(self.deployment.refresh())
+        self.assertEqual(self.deployment.check_checkout(), target)
+        release = json.loads((self.deployment.checkout / "sm-manager/sm_manager/web/release.json").read_text())
+        self.assertEqual(release["revision"], target)
+        self.assertEqual(release["bun"], "1.4.4")
+
 
 class ManageTests(unittest.TestCase):
     def setUp(self):
@@ -252,6 +294,64 @@ class ManageTests(unittest.TestCase):
         self.assertFalse(self.unit.with_name(manage.FACEPLATE_SERVICE).exists())
         self.assertNotIn("deployment_dir", json.loads((self.root / "config.json").read_text()))
         commands.assert_any_call(["systemctl", "--user", "disable", "--now", manage.UPDATE_TIMER])
+
+    def test_install_v2_pins_configured_bun_in_units_and_update_command(self):
+        pinned_bun = "/opt/pinned-bun/bun"
+        deployment = self.root / "deployment"
+        self.config["deployment_dir"] = str(deployment)
+        self.config["allowed_hosts"] = ["localhost"]
+        self.config["v2"] = {
+            "bun": pinned_bun,
+            "env_file": str(self.root / "ovis.env"),
+            "monitor_port": 8791,
+            "ovis_port": 8792,
+            "owner_login": "owner@example.invalid",
+            "state_dir": str(self.root / "state"),
+            "identity_origin": "https://private.example.invalid",
+        }
+        def fake_which(name):
+            return {
+                "git": "/usr/bin/git",
+                "ss": "/usr/bin/ss",
+                "tailscale": "/opt/tailscale/tailscale",
+                "bun": "/opt/stale-mise-bun/bun",
+                "node": "/opt/node/bin/node",
+            }.get(name)
+        def command(args, **kwargs):
+            return subprocess.CompletedProcess(args, 0, "git@example.invalid:app.git\n", "")
+        with patch.object(manage.shutil, "which", side_effect=fake_which), \
+                patch.object(manage, "run", side_effect=command), \
+                patch.object(updater, "provision", return_value=self.root / "runtime"):
+            manage.install(False, auto_update=True)
+
+        update_unit = self.unit.with_name(manage.UPDATE_SERVICE).read_text()
+        prepare_unit = self.unit.with_name("sm-manager-prepare.service").read_text()
+        for unit_text in (update_unit, prepare_unit):
+            self.assertIn(f'Environment="SM_MANAGER_BUN={pinned_bun}"', unit_text)
+            self.assertIn('Environment="PATH=/opt/pinned-bun:', unit_text)
+            self.assertNotIn("/opt/stale-mise-bun", unit_text)
+        if shutil.which("systemd-analyze"):
+            result = subprocess.run(
+                ["systemd-analyze", "--user", "verify",
+                 str(self.unit.with_name(manage.UPDATE_SERVICE)),
+                 str(self.unit.with_name("sm-manager-prepare.service"))],
+                capture_output=True, text=True, timeout=10,
+                env={**os.environ, "XDG_RUNTIME_DIR": str(self.root)},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        clean_env = {k: v for k, v in os.environ.items() if k != "SM_MANAGER_BUN"}
+        with patch.dict(os.environ, clean_env, clear=True), \
+                patch.object(sys, "argv", ["manage.py", "update"]), \
+                patch.object(manage, "run") as run_cmd:
+            manage.main()
+        self.assertEqual(run_cmd.call_args.kwargs["env"]["SM_MANAGER_BUN"], pinned_bun)
+
+        with patch.dict(os.environ, {**clean_env, "SM_MANAGER_BUN": "/custom/bun"}, clear=True), \
+                patch.object(sys, "argv", ["manage.py", "update"]), \
+                patch.object(manage, "run") as run_cmd:
+            manage.main()
+        self.assertIsNone(run_cmd.call_args.kwargs["env"])
 
 
 class ArtifactTests(unittest.TestCase):

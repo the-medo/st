@@ -27,8 +27,14 @@ CLI = Path.home() / ".local/bin/sm"
 MARKER = "# Managed by sm-manager/scripts/manage.py"
 
 
-def run(args, check=True, capture=False, timeout=30):
-    return subprocess.run(args, check=check, text=True, capture_output=capture, timeout=timeout)
+def run(args, check=True, capture=False, timeout=30, env=None):
+    return subprocess.run(args, check=check, text=True, capture_output=capture, timeout=timeout, env=env)
+
+
+def configured_bun(config):
+    v2 = config.get("v2")
+    bun = v2.get("bun") if isinstance(v2, dict) else None
+    return bun if isinstance(bun, str) and bun else None
 
 
 def tailscale():
@@ -131,8 +137,12 @@ def install(private, auto_update=False):
         config["serve_mapping"] = {"host": host, "target": target, "port": port}
     UNIT.parent.mkdir(parents=True, exist_ok=True)
     save(config)
+    v2_bun = configured_bun(config)
     service_path = ":".join(dict.fromkeys([
-        *(str(Path(executable).parent) for name in ("git", "ss", "tailscale", "bun", "node") if (executable := shutil.which(name))),
+        *([str(Path(v2_bun).parent)] if v2_bun else []),
+        *(str(Path(executable).parent)
+          for name in ("git", "ss", "tailscale", *(() if v2_bun else ("bun",)), "node")
+          if (executable := shutil.which(name))),
         "/usr/local/bin", "/usr/bin", "/bin",
     ]))
     prepare = (f"ExecStartPre={unit_quote(sys.executable)} {unit_quote(deployment / 'updater.py')} prepare\n"
@@ -190,6 +200,7 @@ TimeoutStopSec=5
 ''')
     install_cli(runtime)
     if deployment:
+        bun_env = f"Environment={unit_quote('SM_MANAGER_BUN=' + v2_bun)}\n" if v2_bun else ""
         UNIT.with_name(UPDATE_SERVICE).write_text(f'''{MARKER}
 [Unit]
 Description=Check main for SM Manager updates
@@ -198,7 +209,7 @@ Description=Check main for SM Manager updates
 Type=oneshot
 ExecStart={unit_quote(sys.executable)} {unit_quote(deployment / 'updater.py')} update
 Environment={unit_quote('PATH=' + service_path)}
-UMask=0077
+{bun_env}UMask=0077
 NoNewPrivileges=true
 TimeoutStartSec=15min
 ''')
@@ -306,10 +317,13 @@ def main():
                 units += ["sm-manager-monitor.service", "sm-manager-ovis.service", "sm-manager-prepare.service"]
             os.execvp("journalctl", ["journalctl", "--user", *[arg for unit in units for arg in ("-u", unit)], "-n", "70", "--no-pager"])
         elif args.command == "update":
-            deployment = load_config().get("deployment_dir")
+            config = load_config()
+            deployment = config.get("deployment_dir")
             if not deployment:
                 raise RuntimeError("Automatic updates are not installed. Run install --auto-update first.")
-            run([sys.executable, str(Path(deployment) / "updater.py"), "update"], timeout=900)
+            v2_bun = configured_bun(config)
+            env = {**os.environ, "SM_MANAGER_BUN": v2_bun} if v2_bun and not os.environ.get("SM_MANAGER_BUN") else None
+            run([sys.executable, str(Path(deployment) / "updater.py"), "update"], timeout=900, env=env)
         elif args.command == "status":
             config = load_config()
             print(config.get("public_url", f"http://127.0.0.1:{config['port']}"), flush=True)

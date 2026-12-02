@@ -37,7 +37,23 @@ def git(directory, *args, check=True):
                check=check, env=env)
 
 
-def validate(checkout):
+def configured_bun(config_path):
+    if not config_path:
+        return None
+    path = Path(config_path)
+    if not path.is_file():
+        return None
+    try:
+        v2 = json.loads(path.read_text()).get("v2")
+    except (OSError, ValueError):
+        return None
+    bun = v2.get("bun") if isinstance(v2, dict) else None
+    if isinstance(bun, str) and bun and Path(bun).is_file():
+        return bun
+    return None
+
+
+def validate(checkout, config_path=None):
     checkout = checkout / "sm-manager"
     # A candidate's tests never use the real user's config, history, or Codex DB.
     with tempfile.TemporaryDirectory(prefix="sm-manager-test-") as directory:
@@ -49,7 +65,7 @@ def validate(checkout):
         run([sys.executable, "-m", "unittest", "discover", "-s", "tests"],
             cwd=checkout, env=env, timeout=120)
         if (checkout / "frontend/package.json").is_file():
-            bun = os.environ.get("SM_MANAGER_BUN") or shutil.which("bun")
+            bun = os.environ.get("SM_MANAGER_BUN") or configured_bun(config_path) or shutil.which("bun")
             if not bun:
                 raise RuntimeError("React updates require Bun; set SM_MANAGER_BUN to its executable")
             env["PATH"] = str(Path(bun).parent) + os.pathsep + env.get("PATH", "")
@@ -62,7 +78,7 @@ def validate(checkout):
                 run([bun, "run", command], cwd=checkout, env=env, timeout=600)
             legacy_checks = sorted((checkout / "tests").glob("*_ui.js"))
             if legacy_checks:
-                node = shutil.which("node")
+                node = shutil.which("node", path=env["PATH"])
                 if not node:
                     raise RuntimeError("React updates require Node for legacy compatibility checks")
                 run([node, "--test", *map(str, legacy_checks)], cwd=checkout, env=env, timeout=120)
@@ -123,7 +139,7 @@ def provision(directory, remote, config_path):
             candidate = Path(temporary) / "checkout"
             git(directory, "clone", "--no-local", "--single-branch", "--branch", "main",
                 "--", remote, str(candidate))
-            validate(candidate)
+            validate(candidate, config_path)
             candidate.rename(checkout)
     deployment = Deployment(directory)
     deployment.check_checkout()
@@ -213,7 +229,7 @@ class Deployment:
             candidate = Path(temporary) / "checkout"
             git(self.directory, "clone", "--shared", "--no-checkout", "--", str(self.checkout), str(candidate))
             git(candidate, "checkout", "--detach", target)
-            validate(candidate)
+            validate(candidate, self.settings.get("config_path"))
             if self.check_checkout() != previous:
                 raise RuntimeError("Runtime checkout changed during validation; update cancelled")
             active = not prepare and self.service("is-active", check=False).returncode == 0

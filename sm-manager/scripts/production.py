@@ -108,7 +108,8 @@ TimeoutStopSec=10
     ovis_unit = unit('ST Agents web bridge', [bun, runtime / 'services/ovis/index.ts'], child_relation,
         f'EnvironmentFile={unit_path(settings["env_file"])}\nEnvironmentFile={unit_path(environment)}\nRestart=on-failure\nRestartSec=3\n')
     prepare = unit('Prepare the installed ST release', [sys.executable, Path(config['deployment_dir']) / 'updater.py', 'prepare'],
-                   f'Before={MONITOR} {OVIS} {manage.SERVICE}', kind='oneshot')
+                   f'Before={MONITOR} {OVIS} {manage.SERVICE}',
+                   f'Environment={manage.unit_quote("SM_MANAGER_BUN=" + bun)}\n', kind='oneshot')
     return {manage.SERVICE: main, MONITOR: monitor_unit, OVIS: ovis_unit, PREPARE: prepare}
 
 
