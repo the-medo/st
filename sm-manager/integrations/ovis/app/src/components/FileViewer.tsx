@@ -57,7 +57,7 @@ function useMarkdownPreview(text: string | null): Preview {
     if (text === null) return NO_PREVIEW;
     const blocks = knownPreview(text);
     if (blocks === undefined) return null;
-    return blocks === null ? FAILED_PREVIEW : { status: "ready", blocks };
+    return { status: "ready", blocks };
   }, [text]);
   const [answer, setAnswer] = useState<{ text: string; blocks: MarkdownBlock[] | null } | null>(null);
   useEffect(() => {
@@ -370,7 +370,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
   const { folder } = pathParts(shownPath);
   const cutShort = textFile && (!htmlPage || source) && loaded !== null && loaded.truncated;
   const budget = textFile ? readBudget(language, info.size) : null;
-  const cutBytes = cutShort && budget !== null && loaded.truncatedBy !== "lines" && loaded.truncatedBy !== "time" && (loaded.total ?? info.size) > budget.bytes ? { shown: budget.bytes, total: loaded.total ?? info.size } : null;
+  const cutBytes = cutShort && budget !== null && loaded.truncatedBy !== "lines" && loaded.truncatedBy !== "time" && (loaded.total ?? info.size) > budget.bytes ? { shown: formatBytes(budget.bytes), total: formatBytes(loaded.total ?? info.size) } : null;
   const request = useMemo(() => codeShown ? lineRequest(target.line, sourceText, loaded.truncated, loaded.lines) : null, [codeShown, target.line, sourceText, loaded]);
   const requestNotice = (() => {
     if (request === null) return null;
@@ -380,14 +380,17 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       case "past-end": return t("This file has {count} lines; there is no line {line}.", { count: request.lines, line: request.line });
     }
   })();
+  const sizeNotice = () => {
+    if (cutBytes === null) return t("Only part of this file is shown. Download it to read the rest.");
+    const { shown, total } = cutBytes;
+    return shown === total ? t("Showing the first {shown}.", { shown }) : t("Showing the first {shown} of {total}.", { shown, total });
+  };
   const notes = [
     requestNotice,
     cutShort && (loaded.truncatedBy === "lines"
       ? t("Showing the first {count} lines of this file. Download it to read the rest.", { count: SOURCE_PREVIEW_LINES.toLocaleString(locale) })
-      : cutBytes !== null
-        ? t("Showing the first {shown} of {total}.", { shown: formatBytes(cutBytes.shown), total: formatBytes(cutBytes.total) })
-        : t("Only part of this file is shown. Download it to read the rest.")),
-    textFile && loaded !== null && previewRefused && t("Too long to preview"),
+      : sizeNotice()),
+    textFile && loaded !== null && previewRefused && t("Showing source because the formatted preview is unavailable."),
     codeShown && (code.tooLong || (virtual !== null && colorable && !virtual.colored)) && t("Too long to highlight"),
   ].filter((note): note is string => typeof note === "string");
   const noticed = notes.length > 0;
@@ -483,7 +486,7 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
     {info && (noticed
       ? <span className="file-viewer-notice" title={notes.join("\n")}>
         <TriangleAlert aria-hidden="true" />
-        <span>{cutBytes !== null ? t("{done} of {total}", { done: formatBytes(cutBytes.shown), total: formatBytes(cutBytes.total) }) : formatBytes(info.size)}</span>
+        <span>{cutBytes !== null && cutBytes.shown !== cutBytes.total ? t("{done} of {total}", { done: cutBytes.shown, total: cutBytes.total }) : formatBytes(loaded?.total ?? info.size)}</span>
         <span className="visually-hidden">{notes.join(". ")}</span>
       </span>
       : <span className="file-viewer-size">{formatBytes(info.size)}</span>)}

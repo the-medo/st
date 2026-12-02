@@ -925,17 +925,18 @@ floor of `--fs-meta` holds at scale 1 and only grows with it.
   effort the reader picked in the dialog stays when the next agent has none set. Codex and the
   Claude Code app keep a default model and effort per agent the same way; Ovis never writes the
   agent's own config file for it.
-  The viewer loads a Markdown file's first 256 KB through one bounded streaming reader, with abort
-  on close or navigation and a 5 s deadline; any other text that fits 256 KB reads whole under the
-  same budget, and a larger one reads up to 8 MB and 200 000 lines with a 30 s deadline
+  The viewer reads the first 1 MB of a Markdown file with a 30 s deadline. It cancels the read
+  on close or navigation. Other text up to 256 KB reads whole with a 5 s deadline. Larger source
+  files read up to 8 MB and 200 000 lines with a 30 s deadline
   (`readBudget`, src/lib/sourcePreview.ts). Partial text ends at the last whole line when one
   exists; the response's Content-Range supplies the total, and an empty 416 opens empty. A cut is
   told in the header: by size (`8 MB of 9 MB`) when the bytes ended it, by lines when the cap did.
   A cut prefix is shown to its last complete line (the reader's line count): the row after its
   final newline is not drawn, and a reference to the line just past the cap is explained as unseen,
   never marked. A complete file keeps the empty row after its final newline, its last line.
-  A Markdown file its Preview cannot be parsed for within 2 s, or whose Preview would draw over
-  60 000 elements, opens as its source with a notice. A source of up to 2 000 lines is an element
+  The Markdown worker has up to 30 s to start and 5 s to parse. The viewer shows source with a
+  formatting notice if parsing fails or rendering would exceed 60 000 elements in one block or
+  240 000 in the document. A source of up to 2 000 lines is an element
   per line, colored on the page or in the app's worker (code a worker cannot highlight within 2 s
   stays plain with a notice). A longer source is a window of rows from `@pierre/diffs`
   (`VirtualSource`): the DOM holds a few hundred rows whatever the length, every row is numbered,

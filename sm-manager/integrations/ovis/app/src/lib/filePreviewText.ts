@@ -1,4 +1,5 @@
 /** Text shows its first part: this also bounds parsing and highlighting in the viewer. */
+export const MARKDOWN_PREVIEW_BYTES = 1024 * 1024;
 export const TEXT_PREVIEW_BYTES = 256 * 1024;
 
 export const SOURCE_PREVIEW_BYTES = 8 * 1024 * 1024;
@@ -36,7 +37,7 @@ export async function readFilePreviewText(response: Response, limit: number, opt
   // a 206 names the file's whole size, so a cut there can say how much is shown
   const total = range ? { total: Number(range[2]) } : {};
   const budgeted = (result: FilePreviewText, by: "bytes" | "lines" | "time"): FilePreviewText =>
-    maxLines === undefined ? result : { ...result, ...(result.truncated ? { truncatedBy: by } : {}), lines: countLines(result.text) };
+    maxLines === undefined && !options.partialOnTimeout ? result : { ...result, ...(result.truncated ? { truncatedBy: by } : {}), lines: countLines(result.text) };
   if (!reader) return budgeted({ text: "", truncated: range !== null, ...total }, "bytes");
   const decoder = new TextDecoder();
   let text = "";

@@ -1,13 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { loadKatex, ParsedMarkdown } from "../components/Markdown.tsx";
 import { OpenFileContext } from "./filePaths.ts";
 import { SettingsProvider } from "./settings.ts";
 import { parseMarkdown } from "../../shared/markdown.ts";
-import { TEXT_PREVIEW_BYTES } from "./filePreviewText.ts";
-import { hasPreview, PREVIEW_CHUNK_ELEMENTS, PREVIEW_ELEMENT_LIMIT, previewChunks, previewElements } from "./textPreview.ts";
+import { MARKDOWN_PREVIEW_BYTES } from "./filePreviewText.ts";
+import { fitsPreview, hasPreview, PREVIEW_CHUNK_ELEMENTS, PREVIEW_ELEMENT_LIMIT, previewChunks, previewElements } from "./textPreview.ts";
 
 describe("hasPreview", () => {
   it("gives only Markdown a Preview", () => {
@@ -70,8 +69,13 @@ describe("previewElements", () => {
   });
 
   it("puts a file of the load limit's short list items past what a Preview draws", () => {
-    expect(previewElements(parseMarkdown("- a\n".repeat(TEXT_PREVIEW_BYTES / 4)))).toBeGreaterThan(PREVIEW_ELEMENT_LIMIT);
-    const changelog = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8").slice(0, TEXT_PREVIEW_BYTES);
-    expect(previewElements(parseMarkdown(changelog, 0, true))).toBeLessThan(PREVIEW_ELEMENT_LIMIT * 0.75);
+    expect(previewElements(parseMarkdown("- a\n".repeat(MARKDOWN_PREVIEW_BYTES / 4)))).toBeGreaterThan(PREVIEW_ELEMENT_LIMIT);
+    expect(fitsPreview(parseMarkdown("- a\n".repeat(32_000)))).toBe(false);
+  });
+
+  it("fits a full 1 MB of ordinary formatted release notes", () => {
+    const entry = "## Changes\n\n- Fixed a **bug** in the [file viewer](./viewer.md).\n\n";
+    const notes = entry.repeat(Math.ceil(MARKDOWN_PREVIEW_BYTES / entry.length)).slice(0, MARKDOWN_PREVIEW_BYTES);
+    expect(fitsPreview(parseMarkdown(notes, 0, true))).toBe(true);
   });
 });

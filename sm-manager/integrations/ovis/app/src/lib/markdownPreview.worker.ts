@@ -3,9 +3,9 @@
 import type { MarkdownBlock } from "../../shared/markdown.ts";
 import { parsePreviewMarkdown } from "./markdownCommonmark.ts";
 import { serveOffThread } from "./offThread.ts";
-import { PREVIEW_ELEMENT_LIMIT, previewElements } from "./textPreview.ts";
+import { fitsPreview } from "./textPreview.ts";
 
 serveOffThread<string, MarkdownBlock[] | null>((text) => {
   const blocks = parsePreviewMarkdown(text);
-  return { result: previewElements(blocks) > PREVIEW_ELEMENT_LIMIT ? null : blocks };
+  return { result: fitsPreview(blocks) ? blocks : null };
 });

@@ -1,3 +1,4 @@
+import { verifyMarkdownPreview } from "./markdown-preview-browser";
 import { dictationFixture, verifyAgentsDictation } from "./agents-dictation-browser";
 import { resourcesFixture, verifyResourcesPanel } from "./resources-browser";
 import { verifyArtifactLinks } from "./artifact-links-browser";
@@ -83,6 +84,7 @@ const browser = await chromium.launch({
   args: ["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
 });
 try {
+  await verifyMarkdownPreview(browser, `http://127.0.0.1:${server.port}`);
   const page = await browser.newPage({
     viewport: { width: 1600, height: 1000 },
   });

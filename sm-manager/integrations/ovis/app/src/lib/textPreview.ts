@@ -7,13 +7,22 @@ export function hasPreview(language: string | null): boolean {
 }
 
 /**
- * How many elements a Preview may draw. Its parse runs in a worker, but drawing is on the page: in
- * Chromium a list of 65 536 items (about 131 000 elements) held it for 1.6 s, about 12 µs an
- * element. It bounds the whole Preview's memory and work; no single task draws it all, since the
- * viewer adds it a chunk at a time (PREVIEW_CHUNK_ELEMENTS). A file past it opens as its source, "Too
- * long to preview".
+ * A 1 MB document can contain many independent blocks. The viewer draws them in chunks,
+ * while this limit bounds the total number of elements retained by the page.
  */
-export const PREVIEW_ELEMENT_LIMIT = 60_000;
+export const PREVIEW_ELEMENT_LIMIT = 240_000;
+// Progressive rendering yields between blocks. One block still draws in a single task.
+const PREVIEW_BLOCK_LIMIT = 60_000;
+
+export function fitsPreview(blocks: readonly MarkdownBlock[]): boolean {
+  let total = 1;
+  for (const block of blocks) {
+    const size = blockElements([block]);
+    total += size;
+    if (size > PREVIEW_BLOCK_LIMIT || total > PREVIEW_ELEMENT_LIMIT) return false;
+  }
+  return true;
+}
 
 /**
  * The elements a math expression draws: KaTeX lays out a few spans for each character of its source
