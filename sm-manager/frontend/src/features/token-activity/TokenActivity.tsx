@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { usePoll } from "../../lib/api";
 import { Notice } from "../../components/Ui";
 import { ActivityMap } from "./ActivityMap";
-import { DailyChart } from "./DailyChart";
+import { TokenChart } from "./TokenChart";
 import { WrenPanel } from "./WrenPanel";
 import { DailyOverview } from "./DailyOverview";
 import {
@@ -89,7 +89,7 @@ function History({ report }: { report: Activity }) {
               </div>
             ))}
           </div>
-          <ActivityMap key={year} year={grid} today={report.today} />
+          <ActivityMap year={grid} today={report.today} />
           <section className="token-card" aria-label="Daily trend">
             <header>
               <div>
@@ -120,7 +120,7 @@ function History({ report }: { report: Activity }) {
                 ))}
               </div>
             </header>
-            <DailyChart days={period} />
+            <TokenChart days={period} />
             <div className="token-legend">
               {agents.map((a) => (
                 <span key={a.id}>

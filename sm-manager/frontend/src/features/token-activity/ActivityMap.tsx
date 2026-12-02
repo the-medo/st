@@ -12,14 +12,48 @@ import {
   exact,
   sum,
   type CalendarMode,
+  type Day,
   type calendar,
 } from "./calendar";
+import { TokenChart } from "./TokenChart";
 
 type Year = ReturnType<typeof calendar>;
 const modes: CalendarMode[] = ["Daily", "Weekly", "Cumulative"];
 
 export function ActivityMap({ year, today }: { year: Year; today: string }) {
   const [mode, setMode] = useState<CalendarMode>("Daily");
+  const yearStart = year.dates[0]!.date;
+  const days = year.dates.filter((day) => day.date <= today);
+  return (
+    <section className="token-card activity-map" aria-label="Activity calendar">
+      <header>
+        <h2>Activity calendar</h2>
+        <div
+          className="token-switch"
+          aria-label="Calendar aggregation"
+          role="group"
+        >
+          {modes.map((value) => (
+            <button
+              key={value}
+              aria-pressed={mode === value}
+              onClick={() => setMode(value)}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+      </header>
+      {mode === "Cumulative" ? (
+        <TokenChart key={yearStart} days={days} cumulative />
+      ) : (
+        <Heatmap key={yearStart + mode} year={year} days={days} mode={mode} />
+      )}
+    </section>
+  );
+}
+
+function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" | "Weekly" }) {
   const [selected, setSelected] = useState<{
     index: number;
     button: HTMLButtonElement;
@@ -27,14 +61,14 @@ export function ActivityMap({ year, today }: { year: Year; today: string }) {
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const [tab, setTab] = useState<number | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const days = year.dates.filter((day) => day.date <= today);
   const cells = calendarCells(days, year.offset, mode);
-  const positives = cells
-    .map((cell) => sum(cell.counts))
+  const positives = days
+    .map(sum)
     .filter(Boolean)
     .sort((a, b) => a - b);
+  const scale = mode === "Weekly" ? 7 : 1;
   const thresholds = [0.25, 0.5, 0.75].map(
-    (q) => positives[Math.floor((positives.length - 1) * q)] ?? 0,
+    (q) => (positives[Math.floor((positives.length - 1) * q)] ?? 0) * scale,
   );
   const focusIndex = Math.min(tab ?? cells.length - 1, cells.length - 1);
   const current = selected && cells[selected.index];
@@ -77,32 +111,10 @@ export function ActivityMap({ year, today }: { year: Year; today: string }) {
     if (el && latest)
       el.scrollLeft =
         latest.offsetLeft - el.clientWidth + latest.offsetWidth + 20;
-  }, [year.dates[0]?.date, today, mode]);
+  }, [days.length]);
   const style = { "--weeks": year.weeks } as CSSProperties;
   return (
-    <section className="token-card activity-map" aria-label="Activity calendar">
-      <header>
-        <h2>Activity calendar</h2>
-        <div
-          className="token-switch"
-          aria-label="Calendar aggregation"
-          role="group"
-        >
-          {modes.map((value) => (
-            <button
-              key={value}
-              aria-pressed={mode === value}
-              onClick={() => {
-                setMode(value);
-                setTab(null);
-                setSelected(null);
-              }}
-            >
-              {value}
-            </button>
-          ))}
-        </div>
-      </header>
+    <>
       <div className="token-map-scroll" ref={scroll}>
         <div className="token-map-inner" style={style}>
           <div
@@ -223,6 +235,6 @@ export function ActivityMap({ year, today }: { year: Year; today: string }) {
           </div>
         </div>
       )}
-    </section>
+    </>
   );
 }

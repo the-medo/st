@@ -76,13 +76,48 @@ export async function verifyTokenActivity(page: Page) {
   assert.match(await tooltip.innerText(), /Dec 2, 2026/);
   await page.keyboard.press("Escape");
   assert.equal(await tooltip.count(), 0);
+  const cells = section.locator(".token-cell");
+  const readCells = () => cells.evaluateAll(elements => elements.map(el => ({
+    total: Number(el.getAttribute("aria-label")!.split(", ").at(-1)!.replace(/ tokens|,/g, "")),
+    level: Number(el.getAttribute("data-level")),
+  })));
+  const daily = await readCells();
+  const yearTotal = daily.reduce((acc, cell) => acc + cell.total, 0);
+  const positive = daily.map(cell => cell.total).filter(Boolean).sort((a, b) => a - b);
+  const cuts = [0.25, 0.5, 0.75].map(q => positive[Math.floor((positive.length - 1) * q)]!);
   await section.getByRole("button", { name: "Weekly", exact: true }).click();
-  assert.ok((await section.locator(".token-cell").count()) < 54);
-  await section
-    .getByRole("button", { name: "Cumulative", exact: true })
-    .click();
-  await section.locator(".token-cell").last().hover();
-  assert.match(await tooltip.innerText(), /Jan 1 – Dec 2/);
+  const weeks = await readCells();
+  assert.ok(weeks.length < 54);
+  assert.equal(weeks.reduce((acc, cell) => acc + cell.total, 0), yearTotal);
+  for (const { total, level } of weeks)
+    assert.equal(level, total ? 1 + cuts.filter(cut => total > cut * 7).length : 0);
+
+  await section.getByRole("button", { name: "Cumulative", exact: true }).click();
+  const chart = section.getByRole("img", { name: "Cumulative tokens across all agents" });
+  await chart.waitFor();
+  assert.equal(await cells.count(), 0);
+  const points = await chart.locator("polyline").evaluate(el => Array.from(el.points, p => p.y));
+  assert.equal(points.length, daily.length);
+  assert.ok(points.every((y, i) => !i || y <= points[i - 1]!));
+  assert.ok(points[0]! > points.at(-1)!);
+  const detail = section.locator(".token-cumulative-detail");
+  const cursor = section.getByRole("slider", { name: "Inspect cumulative tokens by date" });
+  const formatted = (n: number) => n.toLocaleString("en-US") + " tokens";
+  assert.equal(await detail.locator("strong").innerText(), formatted(yearTotal));
+  await cursor.focus();
+  await cursor.press("ArrowLeft");
+  assert.equal(await detail.locator("time").getAttribute("datetime"), "2026-12-01");
+  assert.equal(await detail.locator("strong").innerText(), formatted(yearTotal - daily.at(-1)!.total));
+  await cursor.press("Home");
+  assert.equal(await detail.locator("strong").innerText(), formatted(daily[0]!.total));
+  await cursor.hover();
+  assert.ok(Number(await cursor.inputValue()) > 0 && Number(await cursor.inputValue()) < daily.length - 1);
+  await cursor.press("End");
+  assert.equal(await detail.locator("time").getAttribute("datetime"), "2026-12-02");
+  await page.getByRole("combobox", { name: "Activity year" }).selectOption("2025");
+  assert.equal(await detail.locator("time").getAttribute("datetime"), "2025-12-31");
+  assert.match(await detail.innerText(), /Claude Code 12,500,000,000/);
+  await page.getByRole("combobox", { name: "Activity year" }).selectOption("2026");
   await section.getByRole("button", { name: "Daily", exact: true }).click();
   await page.getByRole("button", { name: "7D", exact: true }).click();
   assert.equal(await trend.locator(".codex circle").count(), 7);

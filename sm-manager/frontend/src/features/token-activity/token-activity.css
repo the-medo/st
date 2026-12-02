@@ -416,3 +416,32 @@
   .token-layout { display: block; }
   .wren-panel { margin-bottom: 16px; }
 }
+
+.token-plot-canvas { position: relative; }
+.token-plot-canvas svg { display: block; }
+.token-running-total { color: var(--ink); }
+.token-chart-cursor {
+  position: absolute;
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+}
+.token-plot-canvas:has(.token-chart-cursor:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.token-cumulative-detail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 18px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.token-cumulative-detail div { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.token-cumulative-detail strong { color: var(--ink); }
+.token-cumulative-detail span { display: inline-flex; align-items: center; gap: 5px; }

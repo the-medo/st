@@ -64,10 +64,18 @@ export function calendar(report: Activity, year: number) {
   };
 }
 
+export function cumulativeDays(days: Day[]): Day[] {
+  let totals = empty();
+  return days.map((day) => {
+    totals = add(totals, day);
+    return { date: day.date, ...totals };
+  });
+}
+
 export function calendarCells(
   dates: Day[],
   offset: number,
-  mode: CalendarMode,
+  mode: "Daily" | "Weekly",
 ) {
   const cells: {
     start: string;
@@ -76,22 +84,20 @@ export function calendarCells(
     weekday: number;
     counts: Counts;
   }[] = [];
-  let running = empty();
   dates.forEach((day, i) => {
     const week = Math.floor((offset + i) / 7),
       weekday = (offset + i) % 7;
-    running = add(running, day);
     const previous = cells.at(-1);
     if (mode === "Weekly" && previous?.week === week) {
       previous.end = day.date;
       previous.counts = add(previous.counts, day);
     } else {
       cells.push({
-        start: mode === "Cumulative" ? dates[0]!.date : day.date,
+        start: day.date,
         end: day.date,
         week,
         weekday,
-        counts: mode === "Cumulative" ? running : day,
+        counts: day,
       });
     }
   });
