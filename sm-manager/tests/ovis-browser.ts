@@ -1,6 +1,7 @@
 import { verifyMarkdownPreview } from "./markdown-preview-browser";
 import { dictationFixture, verifyAgentsDictation } from "./agents-dictation-browser";
 import { resourcesFixture, verifyResourcesPanel } from "./resources-browser";
+import { verifyTokenActivity } from "./token-activity-browser";
 import { verifyArtifactLinks } from "./artifact-links-browser";
 import { chromium } from "playwright-core";
 import { existsSync, readdirSync } from "node:fs";
@@ -22,7 +23,7 @@ const fixture = Bun.spawn(["python3", "tests/serve_v2_fixture.py"], {
 fixture.stdin.write(
   JSON.stringify(
     Object.fromEntries(
-      ["ui-config", "snapshot", "history", "zed", "dbs", "artifacts"].map((name) => [
+      ["ui-config", "snapshot", "history", "zed", "dbs", "artifacts", "agent-token-activity", "wren"].map((name) => [
         `/api/${name}`,
         fixtureApi(new URL(`http://fixture/api/${name}`), "GET"),
       ]),
@@ -133,6 +134,7 @@ try {
   await page.locator(".composer-text:visible").waitFor();
   await page.waitForURL((url) => url.pathname === "/agents");
   assert.equal(await page.title(), "ST - Fixture conversation");
+  await verifyTokenActivity(page);
   await verifyAgentsDictation(page);
   assert.equal(
     await page.getByRole("region", { name: "Ovis", exact: true }).count(),

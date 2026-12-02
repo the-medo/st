@@ -109,6 +109,25 @@ try {
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
 
+  const home = page.getByRole("region", { name: "Home dashboard" });
+  const glance = await home.getByRole("complementary", { name: "At a glance" }).boundingBox();
+  const directory = await home.getByRole("region", { name: "Your services" }).boundingBox();
+  const activity = await home.getByRole("region", { name: "Token activity" }).boundingBox();
+  assert.ok(glance && directory && activity && glance.x < directory.x && directory.x < activity.x);
+  const cards = home.locator(".home-service-card");
+  const [first, second] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
+  assert.ok(first && second && first.y === second.y && first.x < second.x);
+  const calendar = home.locator(".home-token-days i");
+  await calendar.first().waitFor();
+  assert.equal(await calendar.count(), 30);
+  assert.match(await calendar.last().getAttribute("title") ?? "", /Dec 2 · 541,300 tokens/);
+  const metrics = home.locator(".home-token-numbers");
+  assert.equal(await metrics.locator("dd").nth(2).getAttribute("title"), "1,151,300");
+  const homeBalance = await home.locator(".wren-balance").innerText();
+  await home.getByRole("link", { name: "Token activity", exact: true }).click();
+  await page.getByRole("region", { name: "Activity calendar" }).waitFor();
+  assert.equal(await page.locator(".wren-balance").innerText(), homeBalance);
+
   for (const route of [
     "overview",
     "projects",

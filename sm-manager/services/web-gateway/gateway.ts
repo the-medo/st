@@ -35,7 +35,7 @@ const blocked =
 // Cross-site links may open the app shell; APIs, assets and embedded documents
 // still require the usual origin checks. Keep these routes aligned with web.py.
 const shellPath =
-  /^\/(?:overview|projects|containers|github|storage|artifacts|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|agents(?:\/(?:chat|session)\/.*)?|planner\/(?:tasks|calendar|contacts|journals))?$/;
+  /^\/(?:overview|projects|containers|github|storage|artifacts|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
 const closeCode = (code: number) =>
   code === 1000 || code === 1001 || (code >= 3000 && code <= 4999)
     ? code
@@ -132,11 +132,15 @@ export function createGateway(config: GatewayConfig) {
         url.pathname.startsWith("/agents/assets/") ||
         url.pathname.startsWith("/agents/media/") ||
         url.pathname.startsWith("/agents/page-media/");
+      const wrenRoute = url.pathname === "/api/wren" || url.pathname.startsWith("/api/wren/");
+      if (wrenRoute && !auth && !localHosts.has(host) &&
+          (!config.ownerLogin || request.headers.get("tailscale-user-login")?.toLowerCase() !== config.ownerLogin.toLowerCase()))
+        return Response.json({ error: "Wren requires owner access." }, { status: 403 });
       const notesRoute =
         url.pathname === "/notes/api" ||
         url.pathname.startsWith("/notes/api/");
       if (
-        (ovisRoute || notesRoute) &&
+        (ovisRoute || notesRoute || url.pathname === "/api/agent-token-activity") &&
         !auth &&
         host === publicUrl.host &&
         config.ownerLogin &&
@@ -201,6 +205,11 @@ export function createGateway(config: GatewayConfig) {
       // The private backend credential is added only after ingress authorization; it never reaches a browser.
       if (ovisRoute && config.ovisToken)
         headers.set("authorization", `Bearer ${config.ovisToken}`);
+      if (wrenRoute) {
+        server.timeout(request, 60);
+        headers.set("host", monitor.host);
+        headers.delete("origin");
+      }
       if (notesRoute && stapp) {
         headers.set("host", stapp.host);
         headers.delete("origin");

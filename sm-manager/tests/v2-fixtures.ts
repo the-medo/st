@@ -157,6 +157,19 @@ export function fixtureApi(url: URL, method: string) {
     return { notes: [], total: 0, limit: 100, offset: 0 };
   if (p === "/api/artifacts")
     return { artifacts: [], token: "synthetic-artifacts-token" };
+  if (p === "/api/wren")
+    return { connected: false, pending: false, history: [], tokensPerTonne: 5_000_000_000, token: "fixture" };
+  if (p === "/api/agent-token-activity") {
+    const days: Record<string, object> = { "2025-01-01": { codex: 15 } };
+    days["2025-01-02"] = { claude: 12_500_000_000 };
+    for (let i = 0; i < 250; i++) {
+      const date = new Date(Date.UTC(2026, 2, 15 + i)).toISOString().slice(0, 10);
+      if (i % 6) days[date] = { codex: i * (i % 19) * 70, claude: i * (i % 13) * 60, antigravity: i * (i % 9) * 55 };
+    }
+    days["2026-12-01"] = { codex: 400000, claude: 200000, antigravity: 10000 };
+    days["2026-12-02"] = { codex: 300000, claude: 201100, antigravity: 40200 };
+    return { today: "2026-12-02", timezone: "Europe/Paris", days, updated_at: 1796202600, errors: [], indexing: false };
+  }
   if (p === "/api/github") return githubFixture;
   if (p === "/api/health") return { status: "ok" };
   if (p === "/api/snapshot") return snapshot;

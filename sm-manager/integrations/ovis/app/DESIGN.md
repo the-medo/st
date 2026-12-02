@@ -6871,3 +6871,10 @@ in the reported conversation, and reuse Chat's existing image viewer for opening
 and downloading. The saved image file is loaded through the authenticated file
 preview. Its generation prompt and pending or failed state remain in the activity
 list; encoded image bytes never become activity text. No code or artwork was copied.
+
+## S.T. token activity
+
+The host places Token activity beside the chat archive toggle in the Conversations footer. Its separate
+view follows the owner's year-calendar reference because the daily comparison
+spans Codex, Claude Code and Antigravity across projects. The host keeps the
+current conversation mounted while the calendar is open.

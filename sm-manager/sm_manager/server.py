@@ -8,6 +8,8 @@ from html import escape
 import logging
 import mimetypes
 import secrets
+import sqlite3
+from http.client import HTTPException
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +17,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from .collector import Collector, cleanup_plan
 from .air_quality import AirQuality
+from .config import config_path
+from .wren_offsets import WrenOffsets
+from .token_activity import TokenActivity
 from .dbs import read_db_catalog
 from .history import RETENTION_HOURS
 from .github import GitHubDashboard
@@ -68,8 +73,9 @@ def read_faceplate_frame(path):
     return {"display": "SCR-SM1", "timestamp": timestamp, "image": image}
 
 
-def handler_for(collector, config, air_quality=None, night_control=night_request, github=None):
+def handler_for(collector, config, air_quality=None, night_control=night_request, github=None, token_activity=None, wren_offsets=None):
     github = github if github is not None else GitHubDashboard(config)
+    wren_session = secrets.token_urlsafe(32)
     token = secrets.token_urlsafe(32)
     dave = DaveBridge(config["dave_port"], config["dave_credentials_path"]) if config.get("dave_port") else None
     class Handler(BaseHTTPRequestHandler):
@@ -228,9 +234,44 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
 
         do_DELETE = do_PATCH = do_PUT
 
+        def wren(self, path):
+            # The owner-authenticated gateway forwards this namespace to the private loopback Host.
+            if urlsplit("//" + self.headers["Host"]).hostname not in ("localhost", "127.0.0.1"):
+                return self.respond(403, {"error": "Wren requires owner access through the console."})
+            if wren_offsets is None:
+                return self.respond(503, {"error": "Wren is unavailable."})
+            try:
+                if self.command == "GET" and path == "/api/wren":
+                    return self.respond(200, {**wren_offsets.summary(), "token": wren_session})
+                if self.command != "POST" or path not in ("/api/wren/quote", "/api/wren/offset"):
+                    return self.respond(404, {"error": "Unknown Wren action."})
+                if not secrets.compare_digest(self.headers.get("X-SM-Token", "").encode(), wren_session.encode()):
+                    return self.respond(403, {"error": "Refresh the Wren panel before placing an order."})
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.headers.get("Content-Type") != "application/json" or self.headers.get("Transfer-Encoding") or not 0 < length <= 128:
+                    return self.respond(400, {"error": "Expected a small JSON action."})
+                self.connection.settimeout(5)
+                try:
+                    body = json.loads(self.rfile.read(length))
+                except (ValueError, RecursionError):
+                    return self.respond(400, {"error": "Expected a JSON action."})
+                if path == "/api/wren/quote" and body == {}:
+                    return self.respond(200, wren_offsets.quote())
+                if (path == "/api/wren/offset" and isinstance(body, dict) and set(body) == {"quote"}
+                        and isinstance(body["quote"], str) and re.fullmatch("[a-f0-9]{32}", body["quote"])):
+                    return self.respond(200, wren_offsets.confirm(body["quote"]))
+                return self.respond(400, {"error": "Invalid Wren action."})
+            except ValueError as error:
+                return self.respond(400, {"error": str(error)})
+            except (OSError, sqlite3.Error, HTTPException):
+                return self.respond(503, {"error": "Could not read the Wren status. Refresh the panel to check your receipt."})
+
         def do_POST(self):
             if error := self.access_error():
                 return self.respond(403, {"error": error})
+            path = urlsplit(self.path).path
+            if path.startswith("/api/wren/"):
+                return self.wren(path)
             if artifact_http.request(self, config, token):
                 return
             if urlsplit(self.path).path == "/api/assistant":
@@ -293,12 +334,18 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
             if url.path == "/api/night-mode":
                 return self.respond(200, {**night_control("status"), "token": token})
             if url.path.startswith("/api/"):
+                if url.path == "/api/wren":
+                    return self.wren(url.path)
                 if url.path == "/api/assistant/session":
                     return self.respond(200, {"token": token})
                 if url.path == "/api/assistant":
                     return self.respond(200, {**assistant.status(), "token": token})
                 if url.path == "/api/github":
                     return self.respond(200, github.get(force=parse_qs(url.query).get("refresh") == ["1"]))
+                if url.path == "/api/agent-token-activity":
+                    if token_activity is None:
+                        return self.respond(503, {"error": "Token activity collector unavailable"})
+                    return self.respond(200, token_activity.report())
                 if url.path == "/api/ui-config":
                     return self.respond(200, ui_config(config))
                 if url.path == "/api/air-quality":
@@ -416,9 +463,13 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
 def serve(config):
     collector = Collector(config)
     air_quality = AirQuality(config)
-    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler_for(collector, config, air_quality))
+    activity = TokenActivity(config)
+    offsets = WrenOffsets(config["wren_ledger_path"], config_path().with_name("wren-token")) if config.get("frontend") == "react" else None
+    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler_for(collector, config, air_quality, token_activity=activity, wren_offsets=offsets))
     air_thread = threading.Thread(target=air_quality.run, name="air-quality", daemon=True)
     air_thread.start()
+    token_thread = threading.Thread(target=activity.run, name="agent-token-activity", daemon=True)
+    token_thread.start()
     thread = threading.Thread(target=collector.run, name="collector", daemon=True)
     thread.start()
     logging.info("SM Manager listening at http://127.0.0.1:%s", config["port"])
@@ -428,6 +479,8 @@ def serve(config):
         pass
     finally:
         server.server_close()
+        activity.stop.set()
+        token_thread.join(timeout=10)
         air_quality.stop_event.set()
         air_thread.join(timeout=15)
         if not air_thread.is_alive():

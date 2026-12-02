@@ -1,11 +1,63 @@
-import { PhoneNotifications } from './PhoneNotifications';
+import { CalendarDays, Cpu, Headphones, Link as LinkIcon, Monitor, NotebookPen, Printer, Wind, type LucideIcon } from "lucide-react";
+import { ArtifactIcon } from "../components/ArtifactIcon";
+import herdrLogo from "../assets/herdr.svg";
+import audiobookshelfLogo from "../assets/service-logos/audiobookshelf.svg";
+import immichLogo from "../assets/service-logos/immich.svg";
+import paperlessLogo from "../assets/service-logos/paperless-ngx.png";
+import { PhoneNotifications } from "./PhoneNotifications";
+import { HomeTokenActivity } from "./token-activity/HomeTokenActivity";
+import "./home-dashboard.css";
 import { useEffect, useState } from "react";
 import { isWorkmode, withWorkmode } from "../lib/workmode";
 import { Link, useLocation } from "react-router";
 import { segments, type ChartPoint } from "../components/Chart";
 import { Notice } from "../components/Ui";
 import { usePoll } from "../lib/api";
-import type { History, Snapshot, UiConfig } from "../lib/types";
+import type { History, Service, Snapshot, UiConfig } from "../lib/types";
+
+const serviceIcons: Record<string, LucideIcon | typeof ArtifactIcon> = {
+  calendar: CalendarDays, air: Wind, screen: Monitor, system: Cpu,
+  notes: NotebookPen, artifacts: ArtifactIcon, headphones: Headphones, printer: Printer,
+};
+
+const integrationLogos: Record<string, string> = {
+  photos: immichLogo, documents: paperlessLogo, agents: herdrLogo, assistant: "/st-logo-dark.svg",
+};
+
+const productLogos = new Map([
+  ["audiobookshelf", audiobookshelfLogo], ["prusa local", "/prusa-connect.svg"],
+  ["immich", immichLogo], ["paperless-ngx", paperlessLogo],
+]);
+
+function ServiceMark({ service }: { service: Service }) {
+  // Configured links may use a generic icon ID like "headphones".
+  const logo = integrationLogos[service.icon] ?? productLogos.get(service.name.trim().toLowerCase());
+  if (logo) return <img src={logo} alt="" width="34" height="34" />;
+  const Icon = serviceIcons[service.icon] ?? LinkIcon;
+  return <Icon size={28} aria-hidden="true" />;
+}
+
+function ServiceCard({ service, workmode }: { service: Service; workmode: boolean }) {
+  const { url, name, description, tone } = service;
+  const contents = (
+    <>
+      <span className="home-service-mark"><ServiceMark service={service} /></span>
+      <span className="home-service-copy">
+        <strong>{name}</strong>
+        <span className="home-service-description">{description}</span>
+      </span>
+    </>
+  );
+  const className = `home-service-card service-${tone}`;
+  if (/^https:/i.test(url)) {
+    return (
+      <a className={className} href={url} target="_blank" rel="noopener noreferrer"
+        aria-label={`${name} (opens in a new tab)`}>{contents}</a>
+    );
+  }
+  const path = url.startsWith("#") || url.startsWith("/#") ? "/" + url.split("#")[1] : url;
+  return <Link className={className} to={withWorkmode(path, workmode)}>{contents}</Link>;
+}
 
 function Sparkline({ points, gap }: { points: ChartPoint[]; gap: number }) {
   const end = Date.now() / 1000;
@@ -143,99 +195,32 @@ export function Home({
               </div>
             </Link>
           ))}
-          <p className="home-metrics-status" role="status">
-            {stale || error
-              ? "Last known readings · reconnecting"
-              : `Updated every ${snapshot?.interval ?? 5}s`}
-          </p>
-          <Link
-            className="home-monitor-link"
-            to={withWorkmode("/overview", workmode)}
-          >
-            View system monitor
-          </Link>
-          {widgetsLink && <><a className="home-monitor-link" href={widgetsLink}>Connect Android widgets</a><PhoneNotifications /></>}
+          <div className="home-system-links">
+            <p className="home-metrics-status" role="status">
+              {stale || error
+                ? "Last known readings · reconnecting"
+                : `Updated every ${snapshot?.interval ?? 5}s`}
+            </p>
+            <Link
+              className="home-monitor-link"
+              to={withWorkmode("/overview", workmode)}
+            >
+              View system monitor
+            </Link>
+            {widgetsLink && <><a className="home-monitor-link" href={widgetsLink}>Connect Android widgets</a><PhoneNotifications /></>}
+          </div>
+          {history.error && <Notice retry={history.refresh}>Resource history unavailable.</Notice>}
         </aside>
-        <section
-          className="home-services"
-          aria-labelledby="home-services-title"
-        >
-          <div className="home-services-heading">
-            <h2 className="home-section-label" id="home-services-title">
-              Your services
-            </h2>
-            <span>A place for everything.</span>
-          </div>
+        <section className="home-services" aria-labelledby="home-services-title">
+          <h1 id="home-services-title">Your services</h1>
           {!config && <Notice>Loading services…</Notice>}
-          <div className="service-grid">
-            {config?.services.map((s, i) => {
-              const external = s.url.startsWith("https:");
-              const icon = (
-                <svg viewBox="0 0 48 48" aria-hidden="true">
-                  <use href={`/home-icons.svg#${s.icon}`} />
-                </svg>
-              );
-              const body = (
-                <>
-                  <div className="service-card-top">
-                    <span className="service-icon">{icon}</span>
-                    <span className="service-category">{s.category}</span>
-                  </div>
-                  <span className="service-art" aria-hidden="true">
-                    {icon}
-                  </span>
-                  <h3>{s.name}</h3>
-                  <p>{s.description}</p>
-                  <div className="service-card-bottom">
-                    <span>
-                      {s.destination ??
-                        new URL(s.url, location.origin).hostname}
-                    </span>
-                    <span className="service-open">
-                      {external ? "New tab" : "Open"}
-                    </span>
-                  </div>
-                </>
-              );
-              const className = `service-card service-${s.tone}`;
-              return external ? (
-                <a
-                  key={i}
-                  href={s.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={className}
-                >
-                  {body}
-                </a>
-              ) : (
-                <Link
-                  key={i}
-                  to={withWorkmode(
-                    s.url.startsWith("/planner")
-                      ? s.url
-                      : `/${s.url.split("#")[1] || ""}`,
-                    workmode,
-                  )}
-                  className={className}
-                >
-                  {body}
-                </Link>
-              );
-            })}
-          </div>
-          <p className="home-footnote">
-            <svg viewBox="0 0 48 48" aria-hidden="true">
-              <use href="/home-icons.svg#link" />
-            </svg>
-            A few familiar places. One starting point.
-          </p>
-          {history.error && (
-            <Notice retry={history.refresh}>
-              History unavailable; service links remain available.
-            </Notice>
-          )}
+          {config && <ul className="home-service-list">
+            {config.services.map(service => <li key={service.url + service.name}>
+              <ServiceCard service={service} workmode={workmode} />
+            </li>)}
+          </ul>}
         </section>
+        <HomeTokenActivity workmode={workmode} />
       </div>
     </section>
   );

@@ -1,6 +1,8 @@
 """Home service cards. Private destinations belong in the local configuration."""
 
+import json
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 
 ICONS = {"headphones", "printer", "calendar", "air", "screen", "system", "link"}
@@ -18,7 +20,25 @@ def external_url(value):
         return False
 
 
-def services(config):
+def deployed_services(registered):
+    # Both deployment installers save the browser address under ~/.config/stapp.
+    root = Path.home() / ".config/stapp"
+    destinations = {service["url"].rstrip("/") for service in registered}
+    for app, name, description, icon, tone in [
+        ("immich", "Immich", "Browse your photos, videos and albums.", "photos", "violet"),
+        ("paperless", "Documents", "Search and organize your Paperless archive.", "documents", "mint"),
+    ]:
+        try:
+            deployment = json.loads((root / f"{app}-deployment.json").read_text())
+        except (OSError, ValueError):
+            continue
+        url = deployment.get("url") if isinstance(deployment, dict) else None
+        if external_url(url) and url.rstrip("/") not in destinations:
+            destinations.add(url.rstrip("/"))
+            yield dict(name=name, url=url, description=description, category="Library", icon=icon, tone=tone)
+
+
+def services(config, *, console=False):
     services = []
     links = config.get("home_links", [])
     for link in links if isinstance(links, list) else []:
@@ -33,6 +53,15 @@ def services(config):
         })
     if external_url(config.get("printer_url")):
         services.append(dict(name="Prusa Local", url=config["printer_url"], description="Your printer, files and the things you’re making.", category="Make", icon="printer", tone="coral"))
+    if console:
+        services.extend(deployed_services(services))
+        services.extend([
+            dict(name="Notes", url="/notes", description="Open your notebooks and pinned notes.", category="Organize", icon="notes", tone="amber"),
+            dict(name="Artifacts", url="/artifacts", description="Browse saved diagrams, reports and files.", category="Library", icon="artifacts", tone="blue"),
+        ])
+        if config.get("ovis_enabled"):
+            services.append(dict(name="Agents", url="/agents", description="Return to your agent conversations.", category="Workspace", icon="agents", tone="violet"))
+        services.append(dict(name="Assistant", url="/assistant", description="Talk to your S.T. voice assistant.", category="At home", icon="assistant", tone="mint"))
     if config.get("dave_port"):
         services.append(dict(name="Planner", url="/planner/tasks", description="Tasks and calendar. A little space to plan ahead.", category="Organize", icon="calendar", tone="violet", destination="Tasks & calendar"))
     services.extend([
@@ -46,7 +75,7 @@ def services(config):
 def ui_config(config):
     """Only browser-facing, validated configuration; never expose the config dict."""
     return {
-        "services": services(config),
+        "services": services(config, console=True),
         "planner": bool(config.get("dave_port")),
         "ovis": bool(config.get("ovis_enabled")),
         "printer_url": config.get("printer_url") if external_url(config.get("printer_url")) else None,

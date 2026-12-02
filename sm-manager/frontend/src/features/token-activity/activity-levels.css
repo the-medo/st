@@ -1,0 +1,15 @@
+:is(.token-page, .home-token-summary) [data-level="0"] {
+  background: var(--line);
+}
+:is(.token-page, .home-token-summary) [data-level="1"] {
+  background: #815238;
+}
+:is(.token-page, .home-token-summary) [data-level="2"] {
+  background: #b96a3d;
+}
+:is(.token-page, .home-token-summary) [data-level="3"] {
+  background: #e6874c;
+}
+:is(.token-page, .home-token-summary) [data-level="4"] {
+  background: #ffb987;
+}

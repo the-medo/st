@@ -3,7 +3,7 @@ import { focusInOtherModal, useFocusTrap } from '../lib/useFocusTrap.ts';
 import { usePhoneSheetBack } from '../lib/sheetHistory.ts';
 import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Copy, Ellipsis, Folder, GripVertical, Link, LoaderCircle, MessageCircle, Pencil, Plus, RefreshCw, Search, Settings, Smartphone, Trash2, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Check, ChevronDown, ChevronRight, Circle, CircleAlert, Copy, Ellipsis, Folder, GripVertical, Link, LoaderCircle, MessageCircle, Pencil, Plus, RefreshCw, Search, Settings, Smartphone, Trash2, X } from 'lucide-react';
 import type { MedoCatalog, MedoChat, MedoFolder, MedoNewRequest, MedoOpen, MedoProject, MedoStyle, MobileModeState } from '../../shared/medo.ts';
 import { apiFetch } from '../lib/api-request-id.ts';
 import { RowMenu } from './RowMenu.tsx';
@@ -52,12 +52,13 @@ export function MedoDialog({ title, children, onClose, wide = false, className =
     <header><h2>{title}</h2><button aria-label="Close" onClick={onClose}><X size={18} /></button></header>{children}
   </div></div>, document.body);
 }
-export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSettings, headerActions, hostShortcuts, projectArtifacts, selectedThreadId, onRead, onCatalog }: {
+export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSettings, headerActions, sidebarLink, hostShortcuts, projectArtifacts, selectedThreadId, onRead, onCatalog }: {
   selectedThreadId: string | null; onRead: (chat: MedoChat) => void; onCatalog: (catalog: MedoCatalog) => void;
   onNew: (page: Omit<MedoNewPage, 'key'>) => void;
   composing?: boolean;
   hostShortcuts?: HostShortcuts;
   headerActions?: ReactNode;
+  sidebarLink?: ReactNode;
   projectArtifacts?: (project: MedoProject) => ReactNode;
   selectedPaneId: string | null; onOpen: (paneId: string, isCurrent: () => boolean) => Promise<void>; onSettings: () => void;
 }) {
@@ -389,7 +390,11 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
         </section>;
       })}
     </div>
-    <footer><button onClick={() => setArchived(!archived)} aria-pressed={archived}><MessageCircle size={15} />{archived ? 'Archived' : 'Active chats'}</button>{mobile && <button className="medo-mobile-mode" aria-label="Mobile mode" aria-pressed={mobile.enabled}
+    <footer><button onClick={() => setArchived(!archived)} aria-pressed={archived} aria-label={archived ? 'Archived' : 'Active chats'}
+      title={archived ? 'Show active chats' : 'Show archived chats'}>
+      {archived ? <Archive size={15} /> : <MessageCircle size={15} />}
+      {!sidebarLink && (archived ? 'Archived' : 'Active chats')}
+    </button>{sidebarLink}{mobile && <button className="medo-mobile-mode" aria-label="Mobile mode" aria-pressed={mobile.enabled}
       title={mobile.enabled ? 'Turn mobile mode off' : 'Turn mobile mode on'} disabled={mobileBusy}
       onClick={() => void saveMobile()}><Smartphone size={16} /></button>}<button className="medo-show-done" onClick={() => setShowDone(!showDone)} aria-pressed={showDone}><Check size={14} />{showDone ? 'Hide done' : 'Show done'}</button><button aria-label="Refresh projects" onClick={() => void refresh()}><RefreshCw size={15} /></button><button aria-label="Settings" onClick={onSettings}><Settings size={16} /></button></footer>
     {folderMenu && menuFolder && <RowMenu anchor={folderMenu.anchor} title="Folder actions" subtitle={menuFolder.name} onClose={() => setFolderMenu(null)} items={[

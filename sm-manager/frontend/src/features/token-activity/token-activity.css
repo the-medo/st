@@ -1,0 +1,394 @@
+.token-page {
+  width: min(1440px, 100%);
+  margin: 0 auto;
+  padding: 8px clamp(2px, 2vw, 22px) 28px;
+  box-sizing: border-box;
+  color: var(--ink);
+  font-family: var(--st-font-ui);
+}
+.token-page .codex {
+  color: #58a6ff;
+}
+.token-page .claude {
+  color: #fa975d;
+}
+.token-page .antigravity {
+  color: #73cfb4;
+}
+.token-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--st-muted);
+  text-decoration: none;
+  font-size: 13px;
+}
+.token-back:hover {
+  color: var(--ink);
+}
+.token-page-heading,
+.token-card > header,
+.token-table footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.token-page-heading {
+  margin: 20px 0;
+}
+.token-page-heading h1 {
+  font: 650 clamp(25px, 3vw, 35px)/1.15 var(--st-font-ui);
+  letter-spacing: -0.035em;
+  margin: 0;
+}
+.token-page-heading p,
+.token-card header p,
+.token-footnote {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 7px 0 0;
+}
+.token-page-heading p span {
+  padding: 0 4px;
+}
+.token-page select,
+.token-table footer button {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.token-metrics,
+.token-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.token-metrics {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 50%);
+  align-items: center;
+  gap: 12px;
+  padding: 12px clamp(12px, 2.4vw, 30px);
+}
+.token-agent-totals {
+  border-inline-start: 1px solid var(--line);
+  font: 13px/1.5 var(--st-font-ui);
+}
+.token-agent-totals th {
+  font-size: inherit;
+  padding: 2px 8px 2px clamp(12px, 2.4vw, 30px);
+  text-align: left;
+  color: var(--muted);
+  font-weight: 400;
+}
+.token-agent-totals td {
+  padding: 2px 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.token-agent-totals tr:last-child > * {
+  border-bottom: 0;
+}
+.token-agent-totals th span,
+.token-legend span,
+.token-tooltip div > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.token-total span,
+.token-legend,
+.token-table-period {
+  color: var(--muted);
+  font-size: 12px;
+}
+.token-total strong {
+  display: block;
+  font-size: clamp(20px, 2.5vw, 28px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.token-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.token-card {
+  padding: clamp(14px, 2vw, 23px);
+  min-width: 0;
+}
+.token-card > header {
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.token-card h2 {
+  margin: 0;
+  font: 600 17px/1.3 var(--st-font-ui);
+  letter-spacing: -0.015em;
+}
+.token-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  align-items: center;
+  background: var(--bg);
+}
+.token-switch button {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 4px;
+  padding: 5px 9px;
+  font: 500 12px var(--st-font-ui);
+  cursor: pointer;
+}
+.token-switch button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 3px #0003;
+}
+.token-switch button:hover {
+  color: var(--ink);
+}
+.token-page :is(button, select, a, .token-table-scroll):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.token-map-scroll {
+  overflow-x: auto;
+}
+.token-map-inner {
+  position: relative;
+  min-width: 640px;
+  padding: 3px 1px;
+}
+.token-grid,
+.token-months {
+  display: grid;
+  grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
+  gap: clamp(2px, 0.3vw, 5px);
+}
+.token-grid {
+  grid-template-rows: repeat(7, auto);
+}
+.token-grid.is-weekly {
+  grid-template-rows: 1fr;
+}
+.token-cell {
+  border: 0;
+  padding: 0;
+  border-radius: 3px;
+  aspect-ratio: 1;
+  cursor: pointer;
+  min-width: 0;
+  min-height: 0;
+}
+.token-grid.is-weekly .token-cell {
+  aspect-ratio: auto;
+  height: 56px;
+}
+.token-page .token-cell:is(:hover, :focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -1px;
+}
+.token-months {
+  margin-top: 8px;
+  color: var(--muted);
+  font: 11px var(--st-font-ui);
+}
+.token-scale,
+.token-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.token-scale {
+  justify-content: flex-end;
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 12px;
+}
+.token-scale i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.token-tooltip {
+  position: fixed;
+  z-index: 15;
+  width: 230px;
+  box-sizing: border-box;
+  padding: 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 5px 22px #0006;
+  pointer-events: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.token-tooltip > strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.token-tooltip > div {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  gap: 8px;
+}
+.token-tooltip-total {
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.token-plot {
+  width: 100%;
+}
+.token-plot text {
+  fill: var(--muted);
+  font: 11px var(--st-font-ui);
+}
+.token-guide {
+  stroke: var(--line);
+  stroke-dasharray: 3 4;
+}
+.token-legend {
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.token-table {
+  padding: 0;
+  overflow: hidden;
+}
+.token-table > header {
+  padding: 18px 22px;
+  margin: 0;
+}
+.token-table-scroll {
+  overflow-x: auto;
+}
+.token-page .token-table-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.token-table table {
+  width: 100%;
+  min-width: 500px;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.token-table thead {
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+}
+.token-table :is(td, th) {
+  padding: 10px clamp(8px, 2vw, 22px);
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.token-table tr > :first-child {
+  text-align: left;
+}
+.token-table tbody th {
+  font-weight: 500;
+}
+.token-table tr > :last-child {
+  font-weight: 650;
+}
+.token-table small {
+  display: inline-block;
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--muted);
+}
+.token-table footer {
+  padding: 9px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.token-table footer div {
+  display: flex;
+  gap: 6px;
+}
+.token-table footer button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.token-table footer button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@media (max-width: 650px) {
+  .token-card > header {
+    gap: 8px;
+  }
+  .token-cell {
+    border-radius: 2px;
+  }
+  .token-page {
+    padding-inline: 0;
+  }
+}
+
+.token-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(254px, 22vw, 310px);
+  column-gap: 18px;
+  align-items: start;
+}
+.token-details { grid-column: 1; min-width: 0; }
+.token-main { min-width: 0; }
+.token-layout > .wren-panel { grid-column: 2; grid-row: 1 / span 2; }
+@media (max-width: 960px) {
+  .token-layout { display: block; }
+  .token-layout > .wren-panel { margin-bottom: 16px; }
+}
+
+.token-plot-canvas { position: relative; }
+.token-plot-canvas svg { display: block; }
+.token-running-total { color: var(--ink); }
+.token-chart-cursor {
+  position: absolute;
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+}
+.token-plot-canvas:has(.token-chart-cursor:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.token-cumulative-detail {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px 18px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.token-cumulative-detail div { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.token-cumulative-detail strong { color: var(--ink); }
+.token-cumulative-detail span { display: inline-flex; align-items: center; gap: 5px; }

@@ -76,6 +76,8 @@ const fixture = Bun.spawn(["python3", "-u", "tests/serve_v2_fixture.py"], {
 });
 const routes = [
   "/api/ui-config",
+  "/api/agent-token-activity",
+  "/api/wren",
   "/api/snapshot",
   "/api/zed",
   "/api/dbs",

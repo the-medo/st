@@ -7,7 +7,7 @@ import { fixtureApi, ui } from './v2-fixtures';
 
 ui.ovis = true;
 const fixture = Bun.spawn(['python3', 'tests/serve_completion_fixture.py'], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' });
-fixture.stdin.write(JSON.stringify(Object.fromEntries(['ui-config', 'snapshot', 'history', 'zed', 'dbs'].map(name =>
+fixture.stdin.write(JSON.stringify(Object.fromEntries(['ui-config', 'snapshot', 'history', 'zed', 'dbs', 'agent-token-activity', 'wren'].map(name =>
   [`/api/${name}`, fixtureApi(new URL(`http://fixture/api/${name}`), 'GET')])) ) + '\n');
 fixture.stdin.end();
 const port = Number(new TextDecoder().decode((await fixture.stdout.getReader().read()).value).trim());

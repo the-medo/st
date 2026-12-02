@@ -4,7 +4,7 @@ from pathlib import Path, PurePosixPath
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/", "/overview", "/projects", "/containers", "/github", "/storage", "/artifacts",
-         "/zed", "/dbs", "/air-quality", "/faceplate", "/agents", "/assistant", "/notes"}
+         "/zed", "/dbs", "/air-quality", "/faceplate", "/agents", "/agents/token-activity", "/assistant", "/notes"}
 PUBLIC = {"st-phone-push.js", "manifest.webmanifest", "st-192.png", "st-512.png", "st-logo.svg", "st-logo-light.svg", "st-logo-dark.svg",
           "favicon.svg", "favicon-light.svg", "favicon-dark.svg", "favicon.png", "favicon.ico",
           "apple-touch-icon.png", "zed.svg", "db.svg", "prusa-connect.svg", "ydistri.svg", "home-icons.svg"}

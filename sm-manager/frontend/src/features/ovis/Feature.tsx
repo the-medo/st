@@ -17,6 +17,9 @@ import {
   setTransport,
 } from "../../../../integrations/ovis/app/src/lib/transport.ts";
 import { useEffect } from "react";
+import { Link } from "react-router";
+import { ChartNoAxesColumnIncreasing } from "lucide-react";
+import { withWorkmode } from "../../lib/workmode";
 import { watchSheetExits } from "../../../../integrations/ovis/app/src/lib/sheets.ts";
 import { FileReader } from "../../../../integrations/ovis/app/src/components/FileReader.tsx";
 import { readerFromSearch } from "../../../../integrations/ovis/app/src/lib/fileReader.ts";
@@ -49,7 +52,10 @@ export default function Feature({ workmode }: { workmode: boolean }) {
         {reader ? (
           <FileReader target={reader} />
         ) : (
-          <App hostShortcuts={agentsShortcuts} hostArtifacts={agentsArtifacts} />
+          <App hostShortcuts={agentsShortcuts} hostArtifacts={agentsArtifacts}
+            sidebarLink={<Link className="st-token-link" aria-label="Token activity" title="Token activity" to={withWorkmode("/agents/token-activity", workmode)}>
+              <ChartNoAxesColumnIncreasing size={16} aria-hidden="true" /><span>Token activity</span>
+            </Link>} />
         )}
       </SettingsProvider>
     </RenderBoundary>
