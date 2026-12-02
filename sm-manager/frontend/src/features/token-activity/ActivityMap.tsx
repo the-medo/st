@@ -7,23 +7,30 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  agents,
   activityThresholds,
   activityLevel,
   calendarCells,
-  dateLabel,
   exact,
   sum,
   type CalendarMode,
+  type ActivityHover,
+  type DateRange,
   type Day,
   type calendar,
 } from "./calendar";
 import { TokenChart } from "./TokenChart";
+import { TokenTooltip } from "./TokenTooltip";
 
 type Year = ReturnType<typeof calendar>;
 const modes: CalendarMode[] = ["Daily", "Weekly", "Cumulative"];
+type Interaction = {
+  hover: ActivityHover | null;
+  onInspect: (source: ActivityHover["source"], dates: DateRange | null) => void;
+};
 
-export function ActivityMap({ year, today }: { year: Year; today: string }) {
+export function ActivityMap({ year, today, hover, onInspect, onModeChange }: {
+  year: Year; today: string; onModeChange: () => void;
+} & Interaction) {
   const [mode, setMode] = useState<CalendarMode>("Daily");
   const yearStart = year.dates[0]!.date;
   const days = year.dates.filter((day) => day.date <= today);
@@ -40,7 +47,7 @@ export function ActivityMap({ year, today }: { year: Year; today: string }) {
             <button
               key={value}
               aria-pressed={mode === value}
-              onClick={() => setMode(value)}
+              onClick={() => { onModeChange(); setMode(value); }}
             >
               {value}
             </button>
@@ -48,15 +55,18 @@ export function ActivityMap({ year, today }: { year: Year; today: string }) {
         </div>
       </header>
       {mode === "Cumulative" ? (
-        <TokenChart key={yearStart} days={days} cumulative />
+        <TokenChart key={yearStart} days={days} cumulative highlight={hover?.source !== "cumulative" ? hover : null}
+          onInspect={dates => onInspect("cumulative", dates)} />
       ) : (
-        <Heatmap key={yearStart + mode} year={year} days={days} mode={mode} />
+        <Heatmap key={yearStart + mode} year={year} days={days} mode={mode} hover={hover} onInspect={onInspect} />
       )}
     </section>
   );
 }
 
-function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" | "Weekly" }) {
+function Heatmap({ year, days, mode, hover, onInspect }: {
+  year: Year; days: Day[]; mode: "Daily" | "Weekly";
+} & Interaction) {
   const [selected, setSelected] = useState<{
     index: number;
     button: HTMLButtonElement;
@@ -67,9 +77,15 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
   const cells = calendarCells(days, year.offset, mode);
   const thresholds = activityThresholds(days.map(sum), mode === "Weekly" ? 7 : 1);
   const focusIndex = Math.min(tab ?? cells.length - 1, cells.length - 1);
-  const current = selected && cells[selected.index];
+  const current = hover?.source === "calendar" && selected ? cells[selected.index] : null;
   function show(button: HTMLButtonElement, index: number) {
     setSelected({ button, index });
+    const { start, end } = cells[index]!;
+    onInspect("calendar", { start, end });
+  }
+  function hide() {
+    setSelected(null);
+    onInspect("calendar", null);
   }
   useLayoutEffect(() => {
     if (!selected) return;
@@ -87,7 +103,10 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
       });
     };
     const outside = (e: PointerEvent) => {
-      if (e.target !== selected.button) setSelected(null);
+      if (e.target !== selected.button) {
+        setSelected(null);
+        onInspect("calendar", null);
+      }
     };
     place();
     window.addEventListener("scroll", place, true);
@@ -98,7 +117,7 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
       window.removeEventListener("resize", place);
       document.removeEventListener("pointerdown", outside);
     };
-  }, [selected]);
+  }, [selected, onInspect]);
   useEffect(() => {
     const el = scroll.current;
     const latest = el?.querySelector<HTMLButtonElement>(
@@ -108,6 +127,16 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
       el.scrollLeft =
         latest.offsetLeft - el.clientWidth + latest.offsetWidth + 20;
   }, [days.length]);
+  useEffect(() => {
+    if (!hover || hover.source === "calendar") return;
+    const el = scroll.current;
+    const cell = el?.querySelector<HTMLButtonElement>('[data-highlighted="true"]');
+    if (!el || !cell) return;
+    const viewport = el.getBoundingClientRect();
+    const box = cell.getBoundingClientRect();
+    if (box.left < viewport.left) el.scrollLeft += box.left - viewport.left - 4;
+    else if (box.right > viewport.right) el.scrollLeft += box.right - viewport.right + 4;
+  }, [hover, mode]);
   const style = { "--weeks": year.weeks } as CSSProperties;
   return (
     <>
@@ -116,7 +145,7 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
           <div
             className={"token-grid" + (mode === "Weekly" ? " is-weekly" : "")}
             onPointerLeave={(e) => {
-              if (e.pointerType === "mouse") setSelected(null);
+              if (e.pointerType !== "touch") hide();
             }}
           >
             {cells.map((cell, index) => {
@@ -132,13 +161,14 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
                   type="button"
                   className="token-cell"
                   data-level={level}
+                  data-highlighted={!!hover && cell.start <= hover.end && cell.end >= hover.start || undefined}
                   style={{
                     gridColumn: cell.week + 1,
                     gridRow: mode === "Weekly" ? 1 : cell.weekday + 1,
                   }}
                   aria-label={`${range}, ${exact.format(value)} tokens`}
                   aria-describedby={
-                    selected?.index === index ? "token-map-detail" : undefined
+                    current && selected?.index === index ? "token-map-detail" : undefined
                   }
                   tabIndex={index === focusIndex ? 0 : -1}
                   onPointerEnter={(e) => show(e.currentTarget, index)}
@@ -147,10 +177,10 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
                     setTab(index);
                     show(e.currentTarget, index);
                   }}
-                  onBlur={() => setSelected(null)}
+                  onBlur={hide}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
-                      setSelected(null);
+                      hide();
                       return;
                     }
                     const stride = mode === "Weekly" ? 1 : 7;
@@ -200,34 +230,7 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
         <span>More</span>
       </div>
       {current && (
-        <div
-          role="tooltip"
-          id="token-map-detail"
-          className="token-tooltip"
-          style={position}
-        >
-          <strong>
-            {current.start !== current.end && dateLabel(current.start) + " – "}
-            {dateLabel(current.end, {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })}
-          </strong>
-          {agents.map((agent) => (
-            <div key={agent.id}>
-              <span>
-                <i className={"token-dot " + agent.id} />
-                {agent.name}
-              </span>
-              <b>{exact.format(current.counts[agent.id])}</b>
-            </div>
-          ))}
-          <div className="token-tooltip-total">
-            <span>Total</span>
-            <b>{exact.format(sum(current.counts))}</b>
-          </div>
-        </div>
+        <TokenTooltip id="token-map-detail" {...current} style={position} />
       )}
     </>
   );

@@ -46,6 +46,12 @@ without a local Codex reading, S.T. uses the signed-in Codex app's daily bucket
 from `account/usage/read`, preserving its published date. S.T. saves these
 buckets independently so the history survives a temporary account outage.
 
+The daily trend shows exact per-agent values and a total on hover, keyboard focus
+or touch. Calendar cells and chart dates highlight each other; weekly cells shade
+their full date range. Inspecting an older cell temporarily moves the trend's
+chosen window to that date, restoring the latest period when inspection ends.
+Run `bun run test:token-activity` after `bun run build` to check these interactions.
+
 To include another Codex account, save its `dailyUsageBuckets` export as
 `~/.config/sm-manager/codex-usage/<account>.json` (or set `codex_usage_import_dir`).
 Use one stable filename per additional account. The hourly collector saves changed

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { useTokenActivity } from "./useTokenActivity";
@@ -15,7 +15,10 @@ import {
   dateLabel,
   exact,
   sum,
+  trendDays,
   type Activity,
+  type ActivityHover,
+  type DateRange,
 } from "./calendar";
 import "./token-activity.css";
 
@@ -30,9 +33,21 @@ function History({ report }: { report: Activity }) {
     ]),
   ].sort((a, b) => b - a);
   const [range, setRange] = useState(30);
+  const [inspection, setInspection] = useState<{
+    hover: ActivityHover;
+    window: DateRange | null;
+  } | null>(null);
+  const hover = inspection?.hover ?? null;
+  const inspect = useCallback((source: ActivityHover["source"], dates: DateRange | null) => {
+    setInspection(current => dates ? {
+      hover: { ...dates, source },
+      // Keep a calendar preview steady if the user starts inspecting its chart.
+      window: source === "trend" ? current?.window ?? null : dates,
+    } : current?.hover.source === source ? null : current);
+  }, []);
   const grid = calendar(report, year);
   const days = grid.dates.filter((day) => day.date <= report.today);
-  const period = days.slice(-range);
+  const period = trendDays(days, range, inspection?.window ?? null);
   const yearTotal = days.reduce((total, day) => total + sum(day), 0);
   const yearByAgent = (id: (typeof agents)[number]["id"]) =>
     days.reduce((total, day) => total + day[id], 0);
@@ -48,7 +63,7 @@ function History({ report }: { report: Activity }) {
         <select
           aria-label="Activity year"
           value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
+          onChange={(e) => { setInspection(null); setYear(Number(e.target.value)); }}
         >
           {years.map((value) => (
             <option key={value}>{value}</option>
@@ -92,7 +107,8 @@ function History({ report }: { report: Activity }) {
               </tbody>
             </table>
           </div>
-          <ActivityMap year={grid} today={report.today} />
+          <ActivityMap year={grid} today={report.today} hover={hover}
+            onInspect={inspect} onModeChange={() => setInspection(null)} />
           <section className="token-card" aria-label="Daily trend">
             <header>
               <div>
@@ -116,14 +132,15 @@ function History({ report }: { report: Activity }) {
                   <button
                     key={value}
                     aria-pressed={range === value}
-                    onClick={() => setRange(Number(value))}
+                    onClick={() => { setInspection(null); setRange(Number(value)); }}
                   >
                     {label}
                   </button>
                 ))}
               </div>
             </header>
-            <TokenChart days={period} />
+            <TokenChart key={`${year}-${range}`} days={period} highlight={hover?.source !== "trend" ? hover : null}
+              onInspect={dates => inspect("trend", dates)} />
             <div className="token-legend">
               {agents.map((a) => (
                 <span key={a.id}>
