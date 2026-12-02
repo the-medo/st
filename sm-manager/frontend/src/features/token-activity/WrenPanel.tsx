@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Sprout } from "lucide-react";
 import wrenLogo from "../../assets/wren.svg";
 import { api, usePoll } from "../../lib/api";
 import { compact, dateLabel } from "./calendar";
@@ -88,13 +89,6 @@ export function WrenPanel({ total }: { total: number | null }) {
           <strong>{balance === null ? "—" : quantity.format(balance)} <small>t CO₂e</small></strong>
           <p>Goal of 1 tonne per {compact.format(data.tokensPerTonne)} tokens, across all time.</p>
         </div>
-        <dl className="wren-totals">
-          <div><dt>Already offset</dt><dd>{quantity.format(paid)} t CO₂e</dd></div>
-          <div>
-            <dt>{missingEuros ? "Confirmed in EUR" : "Total paid"}</dt>
-            <dd>{missingEuros && !euroAmounts.length ? "—" : eurPrice(euroTotal)}</dd>
-          </div>
-        </dl>
         {data.pending ? <div className="wren-action">
           <p>Payment awaiting a receipt. Check its status before placing another order.</p>
           <button onClick={refresh} className="wren-buy">Check receipt</button>
@@ -108,6 +102,16 @@ export function WrenPanel({ total }: { total: number | null }) {
           {busy ? "Getting price…" : "Offset 1 tonne"}
         </button> : <p>Connect your Wren account with <code>python3 -m sm_manager.wren connect</code>.</p>}
         <div role="status">{message}</div>
+        <dl className="wren-totals">
+          <div className="wren-offset-achieved">
+            <dt>Already offset{paid > 0 && <Sprout size={24} aria-hidden="true" />}</dt>
+            <dd>{quantity.format(paid)} <small>t CO₂e</small></dd>
+          </div>
+          <div className="wren-offset-cost">
+            <dt>{missingEuros ? "Confirmed in EUR" : "Total paid"}</dt>
+            <dd>{missingEuros && !euroAmounts.length ? "—" : eurPrice(euroTotal)}</dd>
+          </div>
+        </dl>
         <section className="wren-history" aria-label="Offset history">
           <h3>Offset history</h3>
           {paid ? <ul>{data.history.map((item, index) => {
