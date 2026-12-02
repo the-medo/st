@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { MedoChat, MobileModeState } from "../../integrations/ovis/app/shared/medo";
 import { createPushService, handlePushRequest } from "../../integrations/ovis/app/server/push";
 import { writePrivateState } from "../../integrations/ovis/app/server/private-state";
+import { NativePush, type NativePushOptions } from "./native-push";
 
 const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "cache-control": "no-store" } });
@@ -28,22 +29,24 @@ export class MobileMode {
   private readonly path: string;
   private current: MobileModeState;
   private readonly push;
+  private readonly native;
   private previous: Map<string, Activity> | null = null;
   private lastRead = -Infinity;
   private inFlight: Promise<void> | null = null;
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
 
-  constructor(stateDir: string, private readonly chats: () => Promise<MedoChat[]>, loopbackHttp = false) {
+  constructor(stateDir: string, private readonly chats: () => Promise<MedoChat[]>, loopbackHttp = false, nativeOptions: NativePushOptions = {}) {
     const directory = join(stateDir, "st-mobile");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.path = join(directory, "mode.json");
     this.current = load(this.path);
+    this.native = new NativePush(directory, nativeOptions);
     this.push = createPushService({ stateDir: directory, loopbackHttp, ttlSeconds: 90,
       canDeliver: () => !this.stopped && this.current.enabled });
   }
 
-  state() { return { ...this.current, phoneRegistered: this.push.hasSubscribers() }; }
+  state() { return { ...this.current, phoneRegistered: this.push.hasSubscribers() || this.native.hasSubscribers(), androidPush: this.native.state() }; }
 
   start() {
     this.timer = setInterval(() => this.wake(), pollInterval);
@@ -60,7 +63,7 @@ export class MobileMode {
 
   async sample(): Promise<void> {
     if (this.inFlight) return this.inFlight;
-    if (this.stopped || !this.current.enabled || !this.push.hasSubscribers()) return;
+    if (this.stopped || !this.current.enabled || (!this.push.hasSubscribers() && !this.native.hasSubscribers())) return;
     const revision = this.current.revision;
     this.inFlight = this.collect(revision).finally(() => {
       this.inFlight = null;
@@ -83,6 +86,7 @@ export class MobileMode {
   }
 
   private async compare(chats: MedoChat[], started: number) {
+    const revision = this.current.revision;
     this.lastRead = started;
     const next = new Map<string, Activity>();
     const sends: Promise<void>[] = [];
@@ -100,11 +104,13 @@ export class MobileMode {
       if (!input && !finished) continue;
       const params = new URLSearchParams(input && chat.paneId
         ? { pane: chat.paneId, view: "chat" } : { saved: chat.id });
-      sends.push(this.push.broadcast({
+      const message = {
         pane_id: input ? chat.paneId ?? null : null, title: chat.title.slice(0, 160) || "S.T. Agents",
         body: input ? "Needs your input" : "Conversation finished",
         tag: "st-conversation-" + chat.id, url: "/agents?" + params.toString(),
-      }, input ? "high" : "normal"));
+      };
+      sends.push(this.push.broadcast(message, input ? "high" : "normal"));
+      sends.push(this.native.broadcast(message, () => !this.stopped && this.current.enabled && this.current.revision === revision));
     }
     this.previous = next;
     await Promise.all(sends);
@@ -127,6 +133,11 @@ export class MobileMode {
       return json(this.state());
     }
     const route = request.method + " " + path;
+    if (path.startsWith("/native/")) {
+      const response = await this.native.handle(request, path.slice("/native".length));
+      if (route === "POST /native/subscribe" && response.ok) this.wake();
+      return response;
+    }
     if (["GET /push", "POST /push/subscribe", "POST /push/status", "DELETE /push/subscribe"].includes(route)) {
       const response = await handlePushRequest(request, "/api" + path, this.push, null);
       if (route === "POST /push/subscribe" && response?.ok) this.wake();

@@ -15,11 +15,43 @@ The list widgets remember their last data on the phone and refresh about every 3
 
 ## Mobile mode
 
-On your Android phone, open S.T. Home, tap **Enable phone notifications** and allow notifications in Chrome. This enrolls that phone once. Add the **Mobile mode** 1×1 widget from the S.T. Widgets picker.
+Open **S.T. Widgets** from the app launcher, connect to S.T. if needed, and tap **Enable phone notifications**. Allow Android notifications when prompted. This registers this installation and enables mobile mode. Tap **Send test notification** to check that an alert reaches the notification tray. An unregistered Mobile mode widget opens this setup too.
 
 Tap the phone icon beside **Active chats** or tap the widget to change the same setting on the Steam Machine. The Agents icon turns orange and the widget turns green when enabled. The server sends a notification when a conversation needs input or finishes with an unread reply. Tap the alert to open that conversation. Switching on starts with the current inbox and leaves older items quiet.
 
-The widget confirms a tap with the server over Tailscale. Changes made in Agents appear on the next widget refresh. Notifications use Web Push and can arrive while S.T. is closed.
+The widget confirms a tap with the server over Tailscale. Changes made in Agents appear on the next widget refresh. Native notifications use Firebase Cloud Messaging (FCM); Google Play services wakes S.T. Widgets to display an Android notification even when the app and Chrome are closed. No phone polling or foreground service is needed. The phone needs internet for delivery; Tailscale is needed for registration and opening private conversations. Android notification settings, a force-stopped app, or device power restrictions can prevent delivery.
+
+Chrome's **Enable phone notifications** on S.T. Home remains a separate Web Push option. If you previously enabled it and now use native alerts, disable that site's Chrome notifications to avoid receiving both. A different browser's registration does not register S.T. Widgets.
+
+### Server setup
+
+Create a Firebase project and register an Android app with package `com.themedo.st.widgets`. Enable the FCM HTTP v1 and Firebase Installations APIs. Give a dedicated service account only `cloudmessaging.messages.create` in that project. Keep its JSON key on the server.
+
+Place these files in the Agents service's private `$OVIS_STATE_DIR/st-mobile/` directory, with directory permissions `0700` and file permissions `0600`:
+
+- `firebase-service-account.json`: the dedicated sender's service account key.
+- `firebase.json`: Android client options extracted from Firebase's `google-services.json`:
+
+```json
+{
+  "projectId": "your-firebase-project",
+  "applicationId": "1:123456789:android:your-app-id",
+  "senderId": "123456789",
+  "apiKey": "your-android-client-api-key"
+}
+```
+
+These values come from `project_info.project_id`, the matching client's `client_info.mobilesdk_app_id`, `project_info.project_number`, and its `api_key[0].current_key`. The authenticated owner API returns these public client options when the phone registers. The APK contains no installation-specific Firebase configuration and needs no extra CI secrets. The private sender key never reaches the phone. Follow the normal SM Manager deployment procedure to load the configuration; do not restart production for a branch preview.
+
+Registered tokens are saved in private `android-devices.json`. Token refresh replaces the previous token for that installation; Android periodically renews registration and retries network failures. FCM explicitly retired tokens are removed. A failed test reports failure instead of claiming successful delivery. Missing Firebase configuration leaves browser push working and reports native push as unavailable.
+
+Native alerts send the conversation title, generic completion/input text and conversation link through FCM; they do not include replies or transcripts. Both event types use high priority, a 90-second lifetime and bounded retries. The Android receiver rejects expired alerts, deduplicates retries, and ignores alerts for an old S.T. connection. Enabling mobile mode takes a fresh baseline without replaying the old inbox.
+
+FCM references: [Android setup](https://firebase.google.com/docs/cloud-messaging/android/get-started), [server authentication and HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api).
+
+### Verify notifications
+
+From `sm-manager`, run `bun test services/ovis/mobile-mode.test.ts services/ovis/native-push.test.ts`. From `widgets`, run the Android unit tests and APK build below. The instrumented `PushDeliveryTest` checks native notification posting, duplicate suppression and rejection of alerts for an old connection on an emulator with notification permission granted. Its live test is skipped unless a private `files/push-fixture.json` containing `{ "id": "a-test-installation-uuid", "config": { ...Firebase client options... } }` is supplied to the debug app. It writes the resulting token only to private `files/push-fixture-token`, allowing a host-side sender to verify real FCM delivery with the app process closed. Never commit fixture options, tokens or sender credentials.
 
 ## Release
 

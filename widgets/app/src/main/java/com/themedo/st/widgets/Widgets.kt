@@ -60,6 +60,7 @@ object Widgets {
         fun tap(action: String, template: Boolean = false): PendingIntent {
             val activity = when {
                 connected == null -> SetupActivity::class.java
+                kind == Kind.MOBILE && !PushNotifications.ready(c) -> NotificationsActivity::class.java
                 kind == Kind.TASKS && action == "add" -> TaskActivity::class.java
                 action == "voice" -> VoiceActivity::class.java
                 else -> TapActivity::class.java
@@ -78,6 +79,7 @@ object Widgets {
             val enabled = prefs.getBoolean("mobile-enabled", false)
             val label = when {
                 connected == null -> "Connect S.T. mobile mode"
+                !PushNotifications.ready(c) -> "Set up phone notifications"
                 !known -> "Mobile mode, tap to synchronize"
                 enabled -> "Mobile mode on, tap to turn off"
                 else -> "Mobile mode off, tap to turn on"
