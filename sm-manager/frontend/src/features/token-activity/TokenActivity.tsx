@@ -71,23 +71,27 @@ function History({ report }: { report: Activity }) {
       <div className="token-layout">
         <div className="token-main">
           <div className="token-metrics">
-            <div className="token-metric token-total">
+            <div className="token-total">
               <span>{year} total</span>
               <strong title={exact.format(yearTotal)}>
                 {compact.format(yearTotal)}
               </strong>
             </div>
-            {agents.map((a) => (
-              <div key={a.id} className="token-metric">
-                <span>
-                  <i className={"token-dot " + a.id} />
-                  {a.name}
-                </span>
-                <strong title={exact.format(yearByAgent(a.id))}>
-                  {compact.format(yearByAgent(a.id))}
-                </strong>
-              </div>
-            ))}
+            <table className="token-agent-totals" aria-label={`Agent totals for ${year}`}>
+              <tbody>
+                {agents.map(({ id, name }) => {
+                  const tokens = yearByAgent(id);
+                  return (
+                    <tr key={id}>
+                      <th scope="row">
+                        <span><i className={"token-dot " + id} />{name}</span>
+                      </th>
+                      <td title={exact.format(tokens)}>{compact.format(tokens)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
           <ActivityMap year={grid} today={report.today} />
           <section className="token-card" aria-label="Daily trend">
