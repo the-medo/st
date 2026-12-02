@@ -22,7 +22,7 @@ const fixture = Bun.spawn(["python3", "tests/serve_v2_fixture.py"], {
 fixture.stdin.write(
   JSON.stringify(
     Object.fromEntries(
-      ["ui-config", "snapshot", "history", "zed", "dbs", "artifacts", "agent-token-activity"].map((name) => [
+      ["ui-config", "snapshot", "history", "zed", "dbs", "artifacts", "agent-token-activity", "wren"].map((name) => [
         `/api/${name}`,
         fixtureApi(new URL(`http://fixture/api/${name}`), "GET"),
       ]),

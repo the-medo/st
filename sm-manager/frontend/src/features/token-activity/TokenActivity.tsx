@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { ArrowLeft } from "lucide-react";
-import { usePoll } from "../../lib/api";
+import { useTokenActivity } from "./useTokenActivity";
 import { Notice } from "../../components/Ui";
 import { ActivityMap } from "./ActivityMap";
 import { TokenChart } from "./TokenChart";
@@ -9,6 +9,7 @@ import { WrenPanel } from "./WrenPanel";
 import { DailyOverview } from "./DailyOverview";
 import {
   agents,
+  allTimeTokens,
   calendar,
   compact,
   dateLabel,
@@ -32,8 +33,6 @@ function History({ report }: { report: Activity }) {
   const grid = calendar(report, year);
   const days = grid.dates.filter((day) => day.date <= report.today);
   const period = days.slice(-range);
-  const allTokens = Object.values(report.days).reduce((total, day) =>
-    total + (day.codex ?? 0) + (day.claude ?? 0) + (day.antigravity ?? 0), 0);
   const yearTotal = days.reduce((total, day) => total + sum(day), 0);
   const yearByAgent = (id: (typeof agents)[number]["id"]) =>
     days.reduce((total, day) => total + day[id], 0);
@@ -135,7 +134,7 @@ function History({ report }: { report: Activity }) {
             </div>
           </section>
         </div>
-        <WrenPanel total={report.updated_at === null && report.indexing ? null : allTokens} />
+        <WrenPanel total={allTimeTokens(report)} />
         <div className="token-details">
           <DailyOverview report={report} />
           <p className="token-footnote">
@@ -156,18 +155,7 @@ function History({ report }: { report: Activity }) {
 }
 
 export default function TokenActivity({ returnTo }: { returnTo: string }) {
-  const { data, error, refresh } = usePoll<Activity>(
-    "/api/agent-token-activity",
-    60 * 60 * 1000,
-    true,
-    "when-stale",
-  );
-  // On first install the initial response can arrive while the backfill is running.
-  useEffect(() => {
-    if (!data?.indexing || data.updated_at !== null) return;
-    const timer = setTimeout(refresh, 5000);
-    return () => clearTimeout(timer);
-  }, [data, refresh]);
+  const { data, error, refresh } = useTokenActivity();
   return (
     <article className="token-page">
       <Link to={returnTo} className="token-back">

@@ -1,3 +1,4 @@
+import "./activity-levels.css";
 import {
   useEffect,
   useLayoutEffect,
@@ -7,6 +8,8 @@ import {
 } from "react";
 import {
   agents,
+  activityThresholds,
+  activityLevel,
   calendarCells,
   dateLabel,
   exact,
@@ -62,14 +65,7 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
   const [tab, setTab] = useState<number | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const cells = calendarCells(days, year.offset, mode);
-  const positives = days
-    .map(sum)
-    .filter(Boolean)
-    .sort((a, b) => a - b);
-  const scale = mode === "Weekly" ? 7 : 1;
-  const thresholds = [0.25, 0.5, 0.75].map(
-    (q) => (positives[Math.floor((positives.length - 1) * q)] ?? 0) * scale,
-  );
+  const thresholds = activityThresholds(days.map(sum), mode === "Weekly" ? 7 : 1);
   const focusIndex = Math.min(tab ?? cells.length - 1, cells.length - 1);
   const current = selected && cells[selected.index];
   function show(button: HTMLButtonElement, index: number) {
@@ -125,9 +121,7 @@ function Heatmap({ year, days, mode }: { year: Year; days: Day[]; mode: "Daily" 
           >
             {cells.map((cell, index) => {
               const value = sum(cell.counts);
-              const level = value
-                ? 1 + thresholds.filter((t) => value > t).length
-                : 0;
+              const level = activityLevel(value, thresholds);
               const range =
                 cell.start === cell.end
                   ? cell.end

@@ -1,3 +1,4 @@
+import "./wren.css";
 import { useEffect, useRef, useState } from "react";
 import { Sprout } from "lucide-react";
 import wrenLogo from "../../assets/wren.svg";

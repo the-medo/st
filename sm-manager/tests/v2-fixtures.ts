@@ -157,6 +157,8 @@ export function fixtureApi(url: URL, method: string) {
     return { notes: [], total: 0, limit: 100, offset: 0 };
   if (p === "/api/artifacts")
     return { artifacts: [], token: "synthetic-artifacts-token" };
+  if (p === "/api/wren")
+    return { connected: false, pending: false, history: [], tokensPerTonne: 5_000_000_000, token: "fixture" };
   if (p === "/api/agent-token-activity") {
     const days: Record<string, object> = { "2025-01-01": { codex: 15 } };
     days["2025-01-02"] = { claude: 12_500_000_000 };

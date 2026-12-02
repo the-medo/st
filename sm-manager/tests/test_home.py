@@ -1,7 +1,11 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from html.parser import HTMLParser
 
-from sm_manager.home import external_url, service_cards
+from sm_manager.home import external_url, service_cards, ui_config
 
 
 class Links(HTMLParser):
@@ -28,6 +32,29 @@ class HomeTests(unittest.TestCase):
             self.assertIn("opens in a new tab", link["aria-label"])
         self.assertTrue(all("target" not in link for link in links[2:]))
         self.assertEqual(len(Links(service_cards({})).links), 3)
+
+    def test_console_directory_uses_public_deployment_urls_and_existing_links(self):
+        with TemporaryDirectory() as tmp, patch("sm_manager.home.Path.home", return_value=Path(tmp)):
+            root = Path(tmp) / ".config/stapp"
+            root.mkdir(parents=True)
+            photos = root / "immich-deployment.json"
+            docs = root / "paperless-deployment.json"
+            photos.write_text(json.dumps({"url": "https://photos.example", "library": "/private"}))
+            docs.write_text(json.dumps({"url": "https://docs.example"}))
+            items = ui_config({"ovis_enabled": True})["services"]
+            by_name = {s["name"]: s["url"] for s in items}
+            self.assertEqual(by_name["Immich"], "https://photos.example")
+            self.assertEqual(by_name["Documents"], "https://docs.example")
+            self.assertEqual(by_name["Notes"], "/notes")
+            self.assertEqual(by_name["Artifacts"], "/artifacts")
+            self.assertEqual(by_name["Agents"], "/agents")
+            self.assertNotIn("/private", json.dumps(items))
+            items = ui_config({"home_links": [{"name": "Pictures", "url": "https://photos.example/"}]})["services"]
+            self.assertIn("Pictures", [s["name"] for s in items])
+            self.assertTrue({"Immich", "Agents"}.isdisjoint(s["name"] for s in items))
+            photos.write_text("{")
+            docs.write_text(json.dumps({"url": "javascript:alert(1)"}))
+            self.assertTrue({"Immich", "Documents"}.isdisjoint(s["name"] for s in ui_config({})["services"]))
 
     def test_invalid_links_are_skipped_and_config_text_cannot_become_markup(self):
         invalid = [None, 42, "javascript:alert(1)", "//outside.example", "http://outside.example", "https://", "https://user:secret@example.com", "https://example.com:bad", "https://example.com:99999", "https://example.com\n/path", "https://example.com\\evil"]

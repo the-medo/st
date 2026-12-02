@@ -14,8 +14,24 @@ export type Activity = {
 };
 export type CalendarMode = "Daily" | "Weekly" | "Cumulative";
 export type Day = Counts & { date: string };
-export const sum = (counts: Counts) =>
-  counts.codex + counts.claude + counts.antigravity;
+export const sum = (counts: Partial<Counts>) =>
+  (counts.codex ?? 0) + (counts.claude ?? 0) + (counts.antigravity ?? 0);
+
+export function allTimeTokens(report: Activity | null) {
+  if (!report || (report.indexing && report.updated_at === null)) return null;
+  return Object.values(report.days).reduce((total, day) => total + sum(day), 0);
+}
+
+export function activityThresholds(amounts: number[], scale = 1) {
+  const active = amounts.filter(value => value > 0).sort((a, b) => a - b);
+  return [0.25, 0.5, 0.75].map(
+    q => (active[Math.floor((active.length - 1) * q)] ?? 0) * scale,
+  );
+}
+
+export function activityLevel(amount: number, thresholds: number[]) {
+  return amount ? 1 + thresholds.filter(t => amount > t).length : 0;
+}
 export const compact = new Intl.NumberFormat("en", {
   notation: "compact",
   maximumFractionDigits: 2,
@@ -102,4 +118,24 @@ export function calendarCells(
     }
   });
   return cells;
+}
+
+export function homeTokenSummary(report: Activity) {
+  const start = asDate(report.today);
+  start.setUTCDate(start.getUTCDate() - 29);
+  const days = daysBetween(report, start.toISOString().slice(0, 10), report.today);
+  const firstOfMonth = report.today.slice(0, 7) + "-01";
+  const month = daysBetween(report, firstOfMonth, report.today).reduce((n, d) => n + sum(d), 0);
+  const week = days.slice(-7).reduce((n, d) => n + sum(d), 0);
+  // Match each tile to its year's scale, including when the window crosses New Year.
+  const scales = new Map<string, number[]>();
+  const entries = Object.entries(report.days);
+  for (const year of new Set(days.map(d => d.date.slice(0, 4)))) {
+    scales.set(year, activityThresholds(entries
+      .filter(([date]) => date.startsWith(year) && date <= report.today)
+      .map(([, day]) => sum(day))));
+  }
+  return { week, month, days: days.map(day => ({
+    ...day, level: activityLevel(sum(day), scales.get(day.date.slice(0, 4))!),
+  })) };
 }
