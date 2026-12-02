@@ -53,7 +53,9 @@ describe("virtualHighlightable", () => {
 
 describe("readBudget", () => {
   it("keeps Markdown at the Preview's budget whatever its size", () => {
-    expect(readBudget("markdown", SOURCE_PREVIEW_BYTES * 2)).toEqual({ bytes: TEXT_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 5_000 });
+    for (const size of [12 * 1024, 1024 * 1024, 1024 * 1024 + 1, SOURCE_PREVIEW_BYTES * 2]) {
+      expect(readBudget("markdown", size)).toEqual({ bytes: 1024 * 1024, timeoutMs: 30_000 });
+    }
   });
   it("reads a text that fits the Preview's budget under it, and a larger source under the source budget", () => {
     expect(readBudget("ts", TEXT_PREVIEW_BYTES)).toEqual({ bytes: TEXT_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 5_000 });
@@ -61,8 +63,8 @@ describe("readBudget", () => {
     expect(readBudget("ts", TEXT_PREVIEW_BYTES + 1)).toEqual({ bytes: SOURCE_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 30_000 });
     expect(readBudget(null, SOURCE_PREVIEW_BYTES * 4)).toEqual({ bytes: SOURCE_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 30_000 });
   });
-  it("caps the lines under every budget", () => {
+  it("caps source lines and reads Markdown to its byte limit", () => {
     expect(readBudget("ts", 10).lines).toBe(SOURCE_PREVIEW_LINES);
-    expect(readBudget("markdown", 10).lines).toBe(SOURCE_PREVIEW_LINES);
+    expect(readBudget("markdown", 10).lines).toBeUndefined();
   });
 });

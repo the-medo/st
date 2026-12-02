@@ -57,7 +57,7 @@ function useMarkdownPreview(text: string | null): Preview {
     if (text === null) return NO_PREVIEW;
     const blocks = knownPreview(text);
     if (blocks === undefined) return null;
-    return blocks === null ? FAILED_PREVIEW : { status: "ready", blocks };
+    return { status: "ready", blocks };
   }, [text]);
   const [answer, setAnswer] = useState<{ text: string; blocks: MarkdownBlock[] | null } | null>(null);
   useEffect(() => {
@@ -380,14 +380,18 @@ export function FileViewer({ path: asked, paneId, onClose, onOpen, keyboardActiv
       case "past-end": return t("This file has {count} lines; there is no line {line}.", { count: request.lines, line: request.line });
     }
   })();
+  const sizeNotice = () => {
+    if (cutBytes === null) return t("Only part of this file is shown. Download it to read the rest.");
+    const shown = formatBytes(cutBytes.shown);
+    const total = formatBytes(cutBytes.total);
+    return shown === total ? t("Showing the first {shown}.", { shown }) : t("Showing the first {shown} of {total}.", { shown, total });
+  };
   const notes = [
     requestNotice,
     cutShort && (loaded.truncatedBy === "lines"
       ? t("Showing the first {count} lines of this file. Download it to read the rest.", { count: SOURCE_PREVIEW_LINES.toLocaleString(locale) })
-      : cutBytes !== null
-        ? t("Showing the first {shown} of {total}.", { shown: formatBytes(cutBytes.shown), total: formatBytes(cutBytes.total) })
-        : t("Only part of this file is shown. Download it to read the rest.")),
-    textFile && loaded !== null && previewRefused && t("Too long to preview"),
+      : sizeNotice()),
+    textFile && loaded !== null && previewRefused && t("Showing source because the formatted preview is unavailable."),
     codeShown && (code.tooLong || (virtual !== null && colorable && !virtual.colored)) && t("Too long to highlight"),
   ].filter((note): note is string => typeof note === "string");
   const noticed = notes.length > 0;

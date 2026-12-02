@@ -1,4 +1,4 @@
-import { SOURCE_PREVIEW_BYTES, SOURCE_PREVIEW_LINES, TEXT_PREVIEW_BYTES } from "./filePreviewText.ts";
+import { MARKDOWN_PREVIEW_BYTES, SOURCE_PREVIEW_BYTES, SOURCE_PREVIEW_LINES, TEXT_PREVIEW_BYTES } from "./filePreviewText.ts";
 import { countLines } from "./highlight.ts";
 import { hasPreview } from "./textPreview.ts";
 
@@ -26,12 +26,13 @@ export function virtualHighlightable(chars: number, lines: number): boolean {
 
 export interface ReadBudget {
   bytes: number;
-  lines: number;
+  lines?: number;
   timeoutMs: number;
 }
 
 export function readBudget(language: string | null, size: number): ReadBudget {
-  if (hasPreview(language) || size <= TEXT_PREVIEW_BYTES) return { bytes: TEXT_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 5_000 };
+  if (hasPreview(language)) return { bytes: MARKDOWN_PREVIEW_BYTES, timeoutMs: 30_000 };
+  if (size <= TEXT_PREVIEW_BYTES) return { bytes: TEXT_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 5_000 };
   return { bytes: SOURCE_PREVIEW_BYTES, lines: SOURCE_PREVIEW_LINES, timeoutMs: 30_000 };
 }
 

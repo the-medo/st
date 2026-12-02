@@ -10,7 +10,7 @@ import { chromium, type Page } from "playwright-core";
 import { build as viteBuild } from "vite";
 import { serveStatic } from "../server/static.ts";
 import { formatBytes } from "../src/lib/bridgeProgress.ts";
-import { SOURCE_PREVIEW_LINES, TEXT_PREVIEW_BYTES } from "../src/lib/filePreviewText.ts";
+import { MARKDOWN_PREVIEW_BYTES, SOURCE_PREVIEW_LINES, TEXT_PREVIEW_BYTES } from "../src/lib/filePreviewText.ts";
 import { VIRTUAL_HIGHLIGHT_LINES, VIRTUAL_SOURCE_LINES } from "../src/lib/sourcePreview.ts";
 
 function numberedSource(lines: number, longLines: boolean): string {
@@ -31,12 +31,12 @@ const files: Record<string, string> = {
   "/src/small.ts": numberedSource(50, false),
   "/src/lines.txt": "x\n".repeat(SOURCE_PREVIEW_LINES + 50_000),
   "/src/huge.log": `${"0123456789".repeat(9)}\n`.repeat(Math.ceil((9 * 1024 * 1024) / 91)),
-  "/docs/long.md": "# Notes\n\nA paragraph of ordinary notes, with *emphasis* and a [link](./other.md).\n\n".repeat(8_000),
+  "/docs/long.md": "# Notes\n\nA paragraph of ordinary notes, with *emphasis* and a [link](./other.md).\n\n".repeat(14_000),
   "/docs/notes.md": "## Section\n\n- an item of the list\n\n".repeat(800),
 };
 assert.ok(files["/src/big.ts"]!.length < 8 * 1024 * 1024 && files["/src/big.ts"]!.split("\n").length === BIG_LINES + 1, "big.ts is whole under the source budget");
 assert.ok(files["/src/mid.ts"]!.length <= TEXT_PREVIEW_BYTES && 3_000 <= VIRTUAL_HIGHLIGHT_LINES && 3_000 > VIRTUAL_SOURCE_LINES, "mid.ts is virtualized and colorable");
-assert.ok(files["/docs/long.md"]!.length > TEXT_PREVIEW_BYTES, "long.md is past the Preview's budget");
+assert.ok(files["/docs/long.md"]!.length > MARKDOWN_PREVIEW_BYTES, "long.md is past the Preview's budget");
 const encoder = new TextEncoder();
 const bodies = new Map(Object.entries(files).map(([path, text]) => [path, encoder.encode(text)] as const));
 const bigLines = files["/src/big.ts"]!.split("\n");
@@ -463,7 +463,7 @@ try {
 
   await open(page, "/docs/long.md");
   await page.locator(".file-viewer-markdown .markdown-h1").first().waitFor();
-  assert.equal(await noticeTitle(page), `Showing the first 256 KB of ${formatBytes(bodies.get("/docs/long.md")!.byteLength)}.`, "a Markdown file past the Preview's budget keeps it");
+  assert.equal(await noticeTitle(page), `Showing the first 1 MB of ${formatBytes(bodies.get("/docs/long.md")!.byteLength)}.`, "a Markdown file past the Preview's budget keeps it");
   await page.getByRole("button", { name: "Show source", exact: true }).click();
   await waitRows(page);
   assert.ok((await mounted(page)).rows < 500, "the Markdown source is virtualized");

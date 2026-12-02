@@ -8,6 +8,7 @@ import { chromium, errors as playwrightErrors, type BrowserContext, type Locator
 import { createServer } from "../server/index.ts";
 import { forgetPageMedia, PAGE_MEDIA_LIFETIME_MS, pageFileHooks, pageMediaResponse } from "../server/file-view.ts";
 import { herdrRpc, workspaceClose, workspaceCreate } from "../server/herdr/client.ts";
+import { MARKDOWN_PREVIEW_BYTES } from "../src/lib/filePreviewText.ts";
 import { openSettingsPage } from "./settings-page.ts";
 
 /**
@@ -201,9 +202,9 @@ writeFileSync(join(root, "deep.md"), `${">".repeat(20_000)} deepest\n`);
 // 64 KB), while the Markdown parser reads it in a millisecond. A line of "[a" is slow in Bun alone:
 // Chromium highlights 256 KB of it in under half a second, within the worker's budget.
 writeFileSync(join(root, "slow.md"), `Notes on a slow file.\n\n\`\`\`yaml\n${"-".repeat(90_000)}\n\`\`\`\n`);
-const longNotes = "# Notes\n\nA paragraph of ordinary notes, with *emphasis* and a [link](./notes.txt).\n\n".repeat(4_000);
+const longNotes = "# Notes\n\nA paragraph of ordinary notes, with *emphasis* and a [link](./notes.txt).\n\n".repeat(14_000);
 writeFileSync(join(root, "long.md"), longNotes);
-const longPrefix = longNotes.slice(0, TEXT_LOAD_LIMIT);
+const longPrefix = longNotes.slice(0, MARKDOWN_PREVIEW_BYTES);
 const longPreviewHeadings = longPrefix.slice(0, longPrefix.lastIndexOf("\n") + 1).split("\n").filter((line) => line.startsWith("# ")).length;
 writeFileSync(join(root, "lines.txt"), "\n".repeat(TEXT_LOAD_LIMIT));
 // more list items than a Preview draws (PREVIEW_ELEMENT_LIMIT): 65 536 of them held the page 1.6 s
@@ -1554,7 +1555,7 @@ try {
   await page.getByRole("button", { name: "long notes", exact: true }).click();
   const long = page.getByRole("dialog", { name: "long.md", exact: true });
   await long.locator(".file-viewer-markdown .markdown-h1").first().waitFor();
-  assert.match(await long.locator(".file-viewer-meta .file-viewer-notice").getAttribute("title") ?? "", /^Showing the first 256 KB of /);
+  assert.match(await long.locator(".file-viewer-meta .file-viewer-notice").getAttribute("title") ?? "", /^Showing the first 1 MB of /);
   const longPreview = long.locator('.file-viewer-markdown[data-drawn="complete"]');
   // A loaded runner can take longer to draw this large file; the signal ends the wait early (#4185).
   await longPreview.waitFor({ timeout: 30_000 });
@@ -1563,7 +1564,7 @@ try {
   // accessible name in the document: the check itself must not monopolize the page.
   const longHeader = long.locator(".file-viewer-header");
   await longHeader.getByRole("button", { name: "Show source", exact: true }).waitFor();
-  console.log("PASS A Markdown file past the load limit previews its first 256 KB and says it is cut");
+  console.log("PASS A Markdown file past the load limit previews its first 1 MB and says it is cut");
   await longHeader.getByRole("button", { name: "Close file", exact: true }).click();
   await page.locator(".file-viewer").waitFor({ state: "hidden" });
 
@@ -1577,7 +1578,7 @@ try {
   await page.locator(".file-viewer").waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "long list", exact: true }).click();
   const longList = page.getByRole("dialog", { name: "list.md", exact: true });
-  await page.waitForFunction(() => (document.querySelector(".file-viewer-notice")?.getAttribute("title") ?? "").includes("Too long to preview"), undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => (document.querySelector(".file-viewer-notice")?.getAttribute("title") ?? "").includes("Showing source because the formatted preview is unavailable."), undefined, { timeout: 15_000 });
   await page.waitForFunction(() => (document.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0) > 0);
   assert.equal(await longList.locator(".file-viewer-markdown").count(), 0, "the Preview is not drawn");
   assert.deepEqual(await frozen(), [], "no task held the page for two seconds");

@@ -45,6 +45,9 @@ describe("createOffThreadQueue", () => {
     const { run, workers } = fakeQueue(10);
     const slow = run("slow");
     const next = run("next");
+    // Its cold download can take longer than the entire parse budget.
+    expect(await Promise.race([slow.promise, Bun.sleep(30).then(() => "loading")])).toBe("loading");
+    workers[0]!.onmessage?.({ data: "ready" } as MessageEvent);
     expect(await slow.promise).toBeNull();
     expect(workers[0]!.terminated).toBe(true);
     expect(workers).toHaveLength(2);

@@ -13,6 +13,9 @@ export interface OffThreadJob<R> {
   cancel(): boolean;
 }
 
+// Allow a cold worker bundle to load before timing the job itself.
+const WORKER_STARTUP_MS = 30_000;
+
 interface Entry<Q, R> {
   id: number;
   request: Q;
@@ -27,6 +30,7 @@ interface Entry<Q, R> {
  */
 export function createOffThreadQueue<Q, R>(spawn: () => WorkerLike, budgetMs: number): (request: Q, transfer?: Transferable[]) => OffThreadJob<R> {
   let worker: WorkerLike | null = null;
+  let ready = false;
   let running: (Entry<Q, R> & { timer: ReturnType<typeof setTimeout> }) | null = null;
   const waiting: Entry<Q, R>[] = [];
   let nextId = 1;
@@ -51,18 +55,27 @@ export function createOffThreadQueue<Q, R>(spawn: () => WorkerLike, budgetMs: nu
     if (worker === null) {
       try {
         worker = spawn();
+        ready = false;
       } catch {
         next.resolve(null);
         pump();
         return;
       }
+      const current = worker;
       worker.onmessage = (event: MessageEvent) => {
+        if (worker !== current || running === null) return;
+        if (event.data === "ready") {
+          ready = true;
+          clearTimeout(running.timer);
+          running.timer = setTimeout(() => finish(null, true), budgetMs);
+          return;
+        }
         const answer = event.data as OffThreadAnswer<R>;
-        if (running !== null && answer.id === running.id) finish(answer.result, false);
+        if (answer.id === running.id) finish(answer.result, false);
       };
-      worker.onerror = () => finish(null, true);
+      worker.onerror = () => { if (worker === current) finish(null, true); };
     }
-    running = { ...next, timer: setTimeout(() => finish(null, true), budgetMs) };
+    running = { ...next, timer: setTimeout(() => finish(null, true), ready ? budgetMs : WORKER_STARTUP_MS) };
     worker.postMessage({ id: next.id, request: next.request } satisfies OffThreadRequest<Q>, next.transfer);
   };
 
@@ -98,4 +111,5 @@ export function serveOffThread<Q, R>(handle: (request: Q) => { result: R; transf
     }
     scope.postMessage({ id, result: answer.result } satisfies OffThreadAnswer<R>, answer.transfer ?? []);
   };
+  scope.postMessage("ready");
 }

@@ -2,19 +2,19 @@ import type { MarkdownBlock } from "../../shared/markdown.ts";
 import { createOffThreadQueue, type OffThreadJob, type WorkerLike } from "./offThread.ts";
 
 /**
- * How long a worker may take to parse a file for its Preview. Ordinary Markdown of a quarter
- * megabyte parses in a few milliseconds; past this the file opens as its source and says why.
+ * How long a worker may take to parse a file for its Preview. The worker has a separate startup deadline.
+ * A file that takes longer to format opens as readable source.
  */
-export const PREVIEW_BUDGET_MS = 2_000;
+export const PREVIEW_BUDGET_MS = 5_000;
 
 const queue = createOffThreadQueue<string, MarkdownBlock[]>(
   () => new Worker(new URL("./markdownPreview.worker.ts", import.meta.url), { type: "module" }) as WorkerLike,
   PREVIEW_BUDGET_MS,
 );
 
-let last: { text: string; blocks: MarkdownBlock[] | null } | null = null;
+let last: { text: string; blocks: MarkdownBlock[] } | null = null;
 
-export function knownPreview(text: string): MarkdownBlock[] | null | undefined {
+export function knownPreview(text: string): MarkdownBlock[] | undefined {
   return last !== null && last.text === text ? last.blocks : undefined;
 }
 
@@ -27,7 +27,7 @@ export function parsePreviewOffThread(text: string): OffThreadJob<MarkdownBlock[
       return dropped;
     },
     promise: job.promise.then((blocks) => {
-      if (!dropped) last = { text, blocks };
+      if (!dropped && blocks !== null) last = { text, blocks };
       return blocks;
     }),
   };
