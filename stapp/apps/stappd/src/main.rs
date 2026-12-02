@@ -1,4 +1,5 @@
 mod assistant;
+mod droid;
 mod enex;
 mod notes;
 mod notes_http;
@@ -10,8 +11,8 @@ mod store;
 use anyhow::{bail, Context, Result};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path as Param, State},
-    http::{header, HeaderMap, StatusCode},
+    extract::{DefaultBodyLimit, Path as Param, Query, State},
+    http::{header, HeaderMap, Method, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -91,13 +92,31 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
     let loopback_host =
         host.split(':').next() == Some("127.0.0.1") || host.split(':').next() == Some("localhost");
     let trusted_notes_proxy = path.starts_with("/api/notes") && loopback_host && is_gateway(&a, h);
+    // A link from another site can open the static faceplate shell in its own tab.
+    let shell_navigation = req.method() == Method::GET
+        && path == "/"
+        && h.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
+        && h.get("sec-fetch-dest").is_some_and(|v| v == "document");
     if !trusted_notes_proxy
         && (!(host == a.origin.trim_start_matches("https://") || loopback_host)
             || origin.is_some_and(|o| o != a.origin)
-            || h.get("sec-fetch-site").is_some_and(|v| v == "cross-site"))
+            || (h.get("sec-fetch-site").is_some_and(|v| v == "cross-site") && !shell_navigation))
     {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // ServeDir percent-decodes paths and ignores current-directory components.
+    let decoded = percent_encoding::percent_decode_str(&path).decode_utf8_lossy();
+    let mut parts =
+        Path::new(decoded.as_ref())
+            .components()
+            .filter_map(|component| match component {
+                std::path::Component::Normal(value) => value.to_str(),
+                _ => None,
+            });
+    let property = parts.next() == Some("droid-world");
+    let resource = parts.next();
+    let release = property && resource == Some("releases");
+    let property_state = property && resource == Some("state.json") && parts.next().is_none();
     let embedded = path.starts_with("/api/asset/app/");
     let is_attachment = path.starts_with("/api/notes/attachments/");
     let mut resp = next.run(req).await;
@@ -105,7 +124,22 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
         .insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
     resp.headers_mut()
         .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    if !is_attachment {
+    if property_state {
+        resp.headers_mut()
+            .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    }
+    if release {
+        if resp.status().is_success() || resp.status() == StatusCode::NOT_MODIFIED {
+            resp.headers_mut().insert(
+                header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable".parse().unwrap(),
+            );
+        }
+        resp.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            droid::RELEASE_CSP.parse().unwrap(),
+        );
+    } else if !is_attachment {
         resp.headers_mut().insert(header::CONTENT_SECURITY_POLICY,(if embedded {"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"} else {"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}).parse().unwrap());
     }
     resp
@@ -202,10 +236,17 @@ async fn view(
     auth(&a, &h)?;
     {
         let mut store = a.store.lock().unwrap();
-        if v.get("theme").is_some() {
-            if v.get("name").is_some() {
-                return Err(err("Choose a theme or a view per request"));
-            }
+        if v.as_object().is_none_or(|fields| fields.len() != 1) {
+            return Err(err("Choose a view, theme or house settings per request"));
+        }
+        if let Some(house) = v.get("house") {
+            store
+                .call(
+                    "room",
+                    &json!({"op":"tools","name":"set_house","args":house}),
+                )
+                .map_err(err)?;
+        } else if v.get("theme").is_some() {
             store
                 .set_theme(field(&v, "theme").map_err(err)?)
                 .map_err(err)?;
@@ -276,14 +317,37 @@ async fn edit_record(
         EditResult::Conflict => Err((StatusCode::CONFLICT, "Record has changed".into())),
     }
 }
-async fn updates(State(a): State<App>, h: HeaderMap) -> Result<impl IntoResponse, HttpError> {
+#[derive(serde::Deserialize, Default)]
+struct EventOptions {
+    #[serde(default)]
+    selection_only: bool,
+}
+
+async fn updates(
+    State(a): State<App>,
+    Query(options): Query<EventOptions>,
+    h: HeaderMap,
+) -> Result<impl IntoResponse, HttpError> {
     use axum::response::sse::{Event, KeepAlive, Sse};
     auth(&a, &h)?;
-    let stream = async_stream::stream! {let mut last=String::new();loop{
-        let current=display_snapshot(&a).await.map(|s|s.to_string()).unwrap_or_default();
-        if !current.is_empty()&&current!=last{last=current.clone();yield Ok::<_,std::convert::Infallible>(Event::default().data(current));}
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }};
+    let stream = async_stream::stream! {
+        let mut last = String::new();
+        loop {
+            let snapshot = if options.selection_only {
+                a.store.lock().unwrap().view_selection()
+            } else {
+                display_snapshot(&a).await
+            };
+            if let Ok(value) = snapshot {
+                let current = value.to_string();
+                if current != last {
+                    yield Ok::<_, std::convert::Infallible>(Event::default().data(&current));
+                    last = current;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 async fn upload_frame(
@@ -360,6 +424,9 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
     if v["op"] == "tools" {
         let name = v["name"].as_str().unwrap_or("");
         anyhow::ensure!(v["args"].is_object(), "Expected tool arguments");
+        if let Some(op) = name.strip_prefix("droid_") {
+            return droid::tool(a, device, v, op).await;
+        }
         if v["planner"] == true {
             anyhow::ensure!(
                 a.planner.is_some(),
@@ -515,7 +582,7 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
     if v["op"] == "import_photo" {
         let name = field(v, "name")?;
         safe_name(name)?;
-        anyhow::ensure!(!matches!(name, "home" | "clock"), "Built-in view");
+        store::editable_view(&a.store.lock().unwrap().db, name)?;
         let bytes = STANDARD.decode(field(v, "data")?)?;
         anyhow::ensure!(bytes.starts_with(&[255, 216, 255]), "Expected a JPEG file");
         let dir = a.data.join("photos");
@@ -597,7 +664,7 @@ async fn main() -> Result<()> {
             tokio::spawn(connection(a, s));
         }
     });
-    let web = env::var("STAPP_WEB").unwrap_or_else(|_| "apps/kiosk/dist".into());
+    let web = droid::web_root();
     anyhow::ensure!(
         Path::new(&web).join("index.html").is_file(),
         "Build the kiosk first"

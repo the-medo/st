@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
+import react from '@vitejs/plugin-react';
 
 function offlineShell() {
   return {
@@ -15,4 +15,4 @@ function offlineShell() {
     }
   };
 }
-export default defineConfig({ plugins: [svelte(), offlineShell()] });
+export default defineConfig({ plugins: [react(), offlineShell()] });

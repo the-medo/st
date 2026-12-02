@@ -1,0 +1,31 @@
+// The faceplate owns the shared camera and lights. Only these values cross the property frame.
+export const propertyProtocol = "st.faceplate.property.v1";
+export type HouseSettings = { camera: string; lighting: "auto" | "day" | "night" };
+export type PropertyJob = {
+  id: string; phase: "designing" | "building"; startedAt: number; buildAt?: number; clearAt?: number;
+  target?: string; baseRevision?: string; newRoom?: boolean; newRooms?: string[];
+};
+export const defaultHouse: HouseSettings = { camera: "follow", lighting: "auto" };
+
+export function cameraId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(value);
+}
+export function revisionId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
+}
+export function lightingMode(value: unknown): value is HouseSettings["lighting"] {
+  return value === "auto" || value === "day" || value === "night";
+}
+export function readJob(value: unknown): PropertyJob | null {
+  if (!value || typeof value !== "object") return null;
+  const job = value as Partial<PropertyJob>;
+  if (typeof job.id !== "string" || (job.phase !== "designing" && job.phase !== "building") ||
+      typeof job.startedAt !== "number" || !Number.isFinite(job.startedAt)) return null;
+  return { id: job.id, phase: job.phase, startedAt: job.startedAt,
+    ...(typeof job.buildAt === "number" && Number.isFinite(job.buildAt) ? {buildAt: job.buildAt} : {}),
+    ...(typeof job.clearAt === "number" && Number.isFinite(job.clearAt) ? {clearAt: job.clearAt} : {}),
+    ...(typeof job.newRoom === "boolean" ? {newRoom: job.newRoom} : {}),
+    ...(Array.isArray(job.newRooms) && job.newRooms.every(cameraId) ? {newRooms: job.newRooms} : {}),
+    ...(revisionId(job.baseRevision) ? {baseRevision: job.baseRevision} : {}),
+    ...(cameraId(job.target) ? {target: job.target} : {}) };
+}

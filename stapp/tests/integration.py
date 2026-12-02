@@ -114,19 +114,17 @@ class Daemon(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=3) as response:
             return response.read(), response.headers
 
-    def test_shared_theme_survives_restart(self):
-        def select(value, token="test-panel"):
-            request = urllib.request.Request(
-                self.url + "/api/display",
-                data=json.dumps(value).encode(),
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": "Bearer " + token,
-                },
-            )
-            with urllib.request.urlopen(request) as response:
-                return json.load(response)
+    def set_display(self, value, token="test-panel"):
+        request = urllib.request.Request(
+            self.url + "/api/display",
+            data=json.dumps(value).encode(),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer " + token},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            return json.load(response)
 
+    def test_shared_theme_survives_restart(self):
+        select = self.set_display
         original = json.loads(self.http("/api/display", "test-panel")[0])
         self.assertEqual(original["theme"], "alpenglow")
         themed = select({"theme": "dune"})
@@ -146,6 +144,197 @@ class Daemon(unittest.TestCase):
         self.start()
         state = json.loads(self.http("/api/display", "test-panel")[0])
         self.assertEqual((state["theme"], state["view"]), ("dune", "clock"))
+
+    def test_faceplate_link_from_another_site(self):
+        link = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+        path = "/?house=map"
+        request = urllib.request.Request(self.url + path, headers=link)
+        with urllib.request.urlopen(request, timeout=3) as response:
+            self.assertEqual(response.headers.get_content_type(), "text/html")
+            self.assertIn(b'id="app"', response.read())
+
+        for target, method, headers in [
+            (path, "GET", {"Sec-Fetch-Dest": "iframe"}),
+            (path, "GET", {"Sec-Fetch-Mode": "cors"}),
+            (path, "GET", {"Origin": "https://other.invalid"}),
+            (path, "GET", {"Host": "other.invalid"}),
+            (path, "POST", {}),
+            ("/api/display", "GET", {}),
+        ]:
+            with self.subTest(target=target, method=method, headers=headers):
+                request = urllib.request.Request(self.url + target, headers=link | headers, method=method)
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(request, timeout=3)
+                self.assertEqual(error.exception.code, 403)
+                error.exception.close()
+
+    def test_house_camera_and_lighting(self):
+        def cli(*args):
+            output = subprocess.check_output(
+                [root / "target/release/st", "faceplate", "house", *args, "--json"],
+                env=self.env, text=True, timeout=5,
+            )
+            return json.loads(output)
+
+        self.set_display({"name": "clock"})
+        # Migrate an existing household with its own view selection.
+        self.stop()
+        with sqlite3.connect(self.data / "stapp.sqlite") as db:
+            db.execute("DROP TABLE panel_house")
+            db.execute("PRAGMA user_version=9")
+        self.start()
+        defaults = {"camera": "follow", "lighting": "auto"}
+        self.assertEqual(cli(), defaults)
+        request = urllib.request.Request(self.url + "/api/events",
+                                         headers={"Authorization": "Bearer test-panel"})
+        with urllib.request.urlopen(request, timeout=5) as events:
+            def read_snapshot():
+                return json.loads(next(line for line in events if line.startswith(b"data:"))[5:])
+            initial = read_snapshot()
+            self.assertEqual(initial["house"], defaults)
+            self.assertEqual(cli("watch", "greenhouse"), {"camera": "greenhouse", "lighting": "auto"})
+            updated = read_snapshot()
+        self.assertEqual(updated["revision"], initial["revision"] + 1)
+        self.assertEqual(updated["house"]["camera"], "greenhouse")
+        self.assertEqual(updated["view"], "clock")
+
+        state = self.set_display({"house": {"lighting": "night"}})
+        self.assertEqual(state["house"], {"camera": "greenhouse", "lighting": "night"})
+        self.assertEqual(self.set_display({"house": state["house"]})["revision"], state["revision"])
+        for invalid in [
+            {"house": {}}, {"house": None}, {"house": {"camera": "garage"}},
+            {"house": {"lighting": None}}, {"house": {"room": "patio"}},
+            {"house": {"camera": "reading", "lighting": "unknown"}},
+            {"house": {"camera": "patio"}, "name": "robot"},
+            {"house": {"lighting": "day"}, "theme": "canopy"},
+        ]:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.set_display(invalid)
+            self.assertEqual(error.exception.code, 400)
+            error.exception.close()
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.set_display({"house": {"camera": "patio"}}, token="unpaired")
+        self.assertEqual(error.exception.code, 401)
+        error.exception.close()
+        self.assertEqual(cli(), state["house"])
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(cli, "lights", "day"), pool.submit(self.set_display, {"house": {"camera": "workroom"}})]
+            for job in jobs:
+                job.result()
+        self.stop()
+        self.start()
+        self.assertEqual(cli(), {"camera": "workroom", "lighting": "day"})
+        self.assertEqual(cli("follow"), {"camera": "follow", "lighting": "day"})
+        self.assertEqual(cli("lights", "auto"), defaults)
+        self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["view"], "clock")
+
+    def test_published_house_rooms_and_isolated_release_headers(self):
+        self.tool("set_house", camera="patio", lighting="day")
+        self.stop()
+        # Start from an actual v10 camera table so migration must preserve its settings.
+        with sqlite3.connect(self.data / "stapp.sqlite") as db:
+            db.execute("DROP TABLE panel_house")
+            db.executescript((root / "apps/stappd/migrations/010.sql").read_text())
+            db.execute("UPDATE panel_house SET camera='patio', lighting='day' WHERE panel_id=1")
+        web = self.data / "web"
+        world = web / "droid-world"
+        release = world / "releases" / "example"
+        release.mkdir(parents=True)
+        (web / "index.html").write_text("shell")
+        (release / "index.html").write_text("release")
+        state = world / "state.json"
+        state.write_text(json.dumps({"revision": "example", "rooms": ["observatory"]}))
+        self.env["STAPP_WEB"] = str(web)
+        self.start()
+        self.assertEqual(self.tool("get_house"), {"camera": "patio", "lighting": "day"})
+        value = subprocess.check_output([root / "target/release/st", "faceplate", "house",
+                                         "watch", "observatory", "--json"], env=self.env, text=True)
+        self.assertEqual(json.loads(value), {"camera": "observatory", "lighting": "day"})
+        self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["house"], json.loads(value))
+        csp = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+               "style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; "
+               "frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+        for path in ("/droid-world/releases/example/index.html", "/droid-world/releases/example/",
+                     "/%64roid-world/%72eleases/example/index.html", "/droid-world/./releases/example/index.html"):
+            with self.subTest(path=path):
+                data, headers = self.http(path)
+                self.assertEqual(data, b"release")
+                self.assertEqual(headers["Content-Security-Policy"], csp)
+                self.assertIn("immutable", headers["Cache-Control"])
+        self.assertEqual(self.http("/droid-world/state.json")[1]["Cache-Control"], "no-store")
+        self.assertNotEqual(self.http("/")[1]["Content-Security-Policy"], csp)
+        state.write_text(json.dumps({"revision": "next", "rooms": ["library"]}))
+        with self.assertRaises(ValueError):
+            self.tool("set_house", camera="observatory")
+        self.assertEqual(self.tool("set_house", camera="library")["camera"], "library")
+        self.stop()
+        self.start()
+        self.assertEqual(self.tool("get_house")["camera"], "library")
+
+    def test_droid_cli_and_voice_lease(self):
+        self.stop()
+        self.env["STAPP_DROID_HELPER"] = str(root / "tests/fixtures/droid_rpc.py")
+        self.start()
+        def cli(*args):
+            return json.loads(subprocess.check_output([root / "target/release/st", "droid", *args],
+                                                      env=self.env, text=True, timeout=5))
+        def requests():
+            return [json.loads(line) for line in (self.data / "helper-requests.jsonl").read_text().splitlines()]
+        build = cli("query", "Add a synthetic telescope")
+        self.assertEqual(build["status"], "queued")
+        ident = str(uuid.UUID(build["id"]))
+        self.assertEqual(build, cli("query", "Add a synthetic telescope", "--id", ident))
+        for args in (("status",), ("status", ident), ("preview",), ("preview", ident),
+                     ("publish",), ("publish", ident), ("undo",)):
+            cli(*args)
+            self.assertEqual(requests()[-1], {"op": args[0], "device": "owner",
+                                              **({"id": ident} if len(args) > 1 else {})})
+        self.assertEqual(self.tool("list_views")["view"], "home")
+        failed = cli("status", "00000000-0000-0000-0000-000000000001")
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["error"], "Synthetic build failed")
+        with self.assertRaisesRegex(ValueError, "Synthetic builder unavailable"):
+            self.tool("droid_query", prompt="Reject this synthetic request")
+        self.ask("room", "Add a synthetic greenhouse")
+        job = self.rpc({"op":"claim_job"}, "owner")
+        request = {"op": "tools", "name": "droid_query", "args": {"prompt": "Synthetic greenhouse", "reply_language":"cs"},
+                   "job": job["id"], "claim": job["claim"], "key": "first"}
+        receipt = self.rpc(request, "room")
+        self.assertEqual(receipt["event"], "enrolled")
+        self.assertEqual(receipt["id"], job["id"])
+        self.assertIn("požadavek", receipt["receipt"])
+        self.assertEqual(self.rpc(dict(request, key="retry"), "room"), receipt)
+        calls = requests()[-2:]
+        self.assertEqual(calls[0], calls[1])
+        self.assertEqual(calls[0]["request_key"], f"voice/room/{job['id']}")
+        self.assertEqual(calls[0]["device"], "room")
+        self.assertEqual(calls[0]["prompt"], "Add a synthetic greenhouse")
+        self.assertEqual(self.rpc(dict(request, args={"reply_language":"cs"}), "room"), receipt)
+        # Run through the actual forced-command bridge, including a spoofed client role.
+        messages = [dict(request, device="owner"),
+                    {"device":"owner", "op":"tools", "name":"droid_publish", "args":{}}]
+        lines = subprocess.check_output([root / "target/release/st", "--device", "room", "bridge"],
+                                        input="".join(json.dumps(msg)+"\n" for msg in messages),
+                                        env=self.env, text=True, timeout=5).splitlines()
+        self.assertEqual(json.loads(lines[0])["result"], receipt)
+        self.assertIn("owner CLI", json.loads(lines[1])["error"])
+        count = len(requests())
+        for device, invalid in (
+            ("room", dict(request, claim="wrong")), ("pc", request),
+            ("room", dict(request, args={"prompt":"Hi", "device":"owner"})),
+            ("room", dict(request, args={"prompt":"Hi", "id":ident})),
+            ("owner", dict(request, name="droid_publish", args={})),
+            ("room", dict(request, name="droid_preview", args={})),
+            ("room", {"op":"tools", "name":"droid_query", "args":{"prompt":"Unbound"}}),
+            ("pc", {"op":"tools", "name":"droid_undo", "args":{}}),
+        ):
+            with self.subTest(device=device, request=invalid), self.assertRaises(ValueError):
+                self.rpc(invalid, device)
+        self.assertEqual(len(requests()), count)
+        self.event(job, "completed", receipt["receipt"])
+        with self.assertRaises(ValueError):
+            self.rpc(request, "room")
+        self.assertEqual(self.rpc({"op":"inbox"}, "pc"), [])
 
     def edit(self, record_id, patch, token="test-panel"):
         req = urllib.request.Request(
@@ -342,6 +531,53 @@ class Daemon(unittest.TestCase):
         msg = self.ask("pc", "answer oat milk", id=answer, wake=answer)
         rpc(msg, "pc")
         self.assertEqual(self.event(job, "poll"), "oat milk")
+
+    def test_faceplate_cli_switches_the_shared_display(self):
+        def cli(*args, check=True):
+            return subprocess.run(
+                [root / "target/release/st", *args], env=self.env, check=check,
+                capture_output=True, text=True, timeout=5,
+            )
+
+        self.assertEqual(cli("faceplate").stdout.splitlines(), ["  clock", "* home", "  robot"])
+        self.assertEqual(cli("faceplate", "show", "robot").stdout.strip(), "robot")
+        request = urllib.request.Request(self.url + "/api/events?selection_only=true",
+                                         headers={"Authorization": "Bearer test-panel"})
+        with urllib.request.urlopen(request, timeout=3) as response:
+            data = next(line for line in response if line.startswith(b"data:"))
+            self.assertEqual(json.loads(data[5:]), {"view": "robot", "spec": {"kind": "scene", "model": "robot"}})
+        cli("faceplate", "show", "home")
+        self.tool("save_view", name="work", spec={"kind": "dashboard", "widgets": ["tasks"]})
+        self.assertEqual(json.loads(cli("faceplate", "list", "--json").stdout),
+                         {"view": "home", "views": ["clock", "home", "robot", "work"]})
+        self.assertEqual(cli("faceplate", "switch", "work").stdout.strip(), "work")
+        self.assertEqual(cli("faceplate", "current").stdout.strip(), "work")
+        self.assertEqual(cli("faceplate", "next").stdout.strip(), "clock")
+        self.assertEqual(json.loads(cli("faceplate", "--json", "prev").stdout), {"view": "work"})
+        bad = cli("faceplate", "show", "missing", check=False)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("Unknown view", bad.stderr)
+        self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["view"], "work")
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: cli("faceplate", "next").stdout.strip(), range(2)))
+        self.assertCountEqual(results, ["clock", "home"])
+        self.assertEqual(json.loads(cli("show", "clock").stdout), {"view": "clock"})
+        self.stop()
+        self.start()
+        self.assertEqual(json.loads(cli("faceplate", "current", "--json").stdout), {"view": "clock"})
+
+    def test_robot_migration_preserves_existing_custom_view(self):
+        self.stop()
+        with sqlite3.connect(self.data / "stapp.sqlite") as db:
+            db.execute("UPDATE views SET spec=? WHERE name='robot'", ('{"kind":"photo","asset":"robot"}',))
+            db.execute("PRAGMA user_version=8")
+        self.start()
+        self.tool("show_view", name="robot")
+        self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["spec"]["kind"], "photo")
+        self.tool("show_view", name="robot-2")
+        self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["spec"]["model"], "robot")
+        with self.assertRaisesRegex(ValueError, "Built-in view"):
+            self.tool("publish_app", name="robot-2", html="replacement")
 
     def test_records_views_and_frame(self):
         for kind in ("task", "event"):

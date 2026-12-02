@@ -17,9 +17,15 @@ why Clef Flash replaced the local models.
 
 ## Try it on the Steam Machine
 
-Open the private faceplate URL printed by the installer. Choose **Views → 3D clock** to rotate the clock, then **Home** to restore the dashboard. Tap the landscape swatch in the lower right to choose Alpenglow, Canopy, Dune, or Blue Hour. STapp remembers the theme and updates connected faceplates, including the 3D dial. While offline, the panel can preview any installed theme and returns to the shared selection when it reconnects. The browser controls the actual selected view. SM Manager’s **Faceplate** tab is a read-only view of frames sent by the physical panel host. It shows a waiting message until that host publishes its first frame.
+Open the private faceplate URL printed by the installer. Choose **Views → 3D clock** for a full-screen clock showing hours and minutes inside the open-front enclosure. Tap anywhere on the clock to reveal the toolbar, then choose **Home** to restore the dashboard. Tap the landscape swatch in the lower right to choose Alpenglow, Canopy, Dune, or Blue Hour. STapp remembers the theme and updates connected faceplates, including the clock’s illuminated segments. While offline, the panel can preview any installed theme and returns to the shared selection when it reconnects. The browser controls the actual selected view. SM Manager’s **Faceplate** tab is a read-only view of frames sent by the physical panel host. It shows a waiting message until that host publishes its first frame.
 
-On Home, the calendar groups events by date and shows times in the event’s saved time zone. Tap a task’s checkbox to complete or reopen it, or tap its title to rename it. Tap a note to read it, then choose **Edit note** to change its title or text. Saved changes appear on other connected faceplates. You can read cached notes offline and save edits when connected.
+Select **Views → Robot** or run `st faceplate show robot` to watch S.T. at home. He reads in the furnished reading room, gardens in the greenhouse, drinks oil in the kitchen, works at his desk, relaxes on the beach patio and returns to his charging dock. He walks or runs through the seven pocket doorways. The house clock determines his route and activities, so returning after a break catches up with him.
+
+Tap the room name on the lower left for the **House map**. It shows the published property from above and marks his current position. Tap a room to keep the camera there or choose **Follow S.T.** to travel with him. **Day**, **Night** and **Auto** control the house lights. Auto turns the fixtures off from 21:00 through 06:59 in the display's local time. These settings are shared with the [ST CLI](docs/cli.md#sts-house). Append `?house=map` to the private faceplate URL for an independent interactive preview on another device.
+
+Ask “Hey S.T., build yourself a shed” or run `st droid query "build yourself a shed"` to give him a property project. Agents and human editors share the Git-ignored `droid-property/source/` in the primary checkout. The builder works on a private draft, checks it in a browser, then publishes it to the faceplate. See the [property commands](docs/cli.md#changing-the-droids-home) for status, previews, publication and undo.
+
+On Home, the calendar groups events by date and shows times in the event’s saved time zone. Tap a task’s checkbox to complete or reopen it, or tap its title to rename it. Notes are available in the S.T. console. Saved changes appear on other connected faceplates. The faceplate can show the last cached dashboard offline.
 
 Choose **Projects** to create or rename task projects, choose a color and toggle
 **Show on screen**. Hidden projects' tasks disappear from the dashboard on every
@@ -73,12 +79,12 @@ paired `--ssh` assistant bridges do not execute host monitor commands.
 
 ## Install or update the host
 
-Prerequisites are Git, Linux x86-64, Python 3.11+, Node 22.12+ with npm, a signed-in Codex CLI, Tailscale configured for private Serve, and a systemd user manager. Use Cargo with the ALSA development headers, or Docker with `scripts/cargo` on SteamOS. The deployed services run natively. Keep the host awake when it should receive commands.
+Prerequisites are Git, Linux x86-64, Python 3.11+, Node 22.12+ and Bun 1.4.4, a signed-in Codex CLI, Tailscale configured for private Serve, and a systemd user manager. Use Cargo with the ALSA development headers, or Docker with `scripts/cargo` on SteamOS. The deployed services run natively. Keep the host awake when it should receive commands.
 
 ```sh
 git clone git@github.com:the-medo/st.git
 cd st/stapp
-(cd apps/kiosk && npm ci && npm run build)
+(cd apps/kiosk && bun install --frozen-lockfile && bun run build)
 scripts/cargo build --release --locked
 python3 tests/integration.py
 scripts/install-host
@@ -159,11 +165,29 @@ The next graphical login starts the shell automatically. Chromium displays the l
 ```sh
 st import-photo holiday /path/to/holiday.jpg
 st import-app orbit /path/to/self-contained.html
-st show holiday
-st show home
+st faceplate list
+st faceplate show holiday
+st faceplate current
+st faceplate next
+st faceplate show home
 ```
 
-Generated dashboards can contain tasks, events, notes and a clock. Generated apps can use inline CSS, JavaScript, Canvas or WebGL inside a sandboxed iframe. Keep assets self-contained. Codex can publish an app or save a dashboard through the local tools and show it on request.
+Generated dashboards can contain tasks, events and a clock. Generated apps can use inline CSS, JavaScript, Canvas or WebGL inside a sandboxed iframe. Keep assets self-contained. Codex can publish an app or save a dashboard through the local tools and show it on request.
+
+### Steam Machine robot light
+
+The optional LED service follows the shared faceplate selection. It sets the Valve front strip to solid orange for the robot, then restores each pixel's color and brightness and the strip's previous effect when another view is selected. It works with a directly connected panel or a separate faceplate host.
+
+On the Steam Machine, run these commands from `stapp` as the SteamOS account that owns the Valve LEDs. Set `STAPP_ORIGIN` to the private faceplate URL printed by the host installer.
+
+```sh
+install -Dm644 deploy/steamos/faceplate_leds.py ~/.local/lib/stapp/faceplate_leds.py
+install -Dm644 deploy/steamos/stapp-faceplate-leds.service ~/.config/systemd/user/stapp-faceplate-leds.service
+mkdir -p ~/.config/stapp
+printf 'STAPP_ORIGIN=%s\n' "${STAPP_ORIGIN:?Set the private HTTPS faceplate URL}" > ~/.config/stapp/faceplate-leds.env
+systemctl --user daemon-reload
+systemctl --user enable --now stapp-faceplate-leds.service
+```
 
 ### Chocolate Doom on a directly connected faceplate
 
@@ -250,7 +274,7 @@ systemctl --user restart stapp-worker
 | `apps/stappd`, `crates/st-core` | Rust daemon, SQLite migration, device protocol and private display API |
 | `apps/stctl`, `apps/st-voice` | Command-line client, fixed-role SSH bridge and CPAL microphone client |
 | `runtime`, `assistant` | Codex worker, MCP tools, sherpa/Piper integration, assistant instructions and skills |
-| `apps/kiosk` | Svelte/TypeScript touchscreen app and Three.js clock |
+| `apps/kiosk` | React 19/TypeScript touchscreen app and Three.js clock |
 | `deploy`, `scripts` | Host installer, paired-device provisioning, Windows startup and independent panel capture |
 | `tests`, `.github/workflows` | Isolated protocol tests, Linux checks and Windows packaging |
 

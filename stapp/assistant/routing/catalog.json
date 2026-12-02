@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-11-26-v4-native",
+  "catalog_version": "2026-12-03-v5-droid-house",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
@@ -93,6 +93,19 @@
         "air_quality"
       ],
       "acknowledgement": "I’ll check the air readings."
+    },
+    {
+      "id": "droid_house",
+      "description": "Build or decorate rooms in ST the droid’s virtual home, or check progress on a requested change to his home.",
+      "status": "existing",
+      "manuals": [
+        "stapp/assistant/manuals/droid_house.md"
+      ],
+      "tools": [
+        "droid_query",
+        "droid_status"
+      ],
+      "acknowledgement": "I’ll check the droid’s house."
     },
     {
       "id": "display",

@@ -12,7 +12,12 @@ jobs:
         with:
           node-version: '22'
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - run: npm ci && npm run build
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile && bun run typecheck && bun run build
+        working-directory: stapp/apps/kiosk
+      - run: bun node_modules/playwright-core/cli.js install --with-deps chromium && bun run test:browser
         working-directory: stapp/apps/kiosk
       - run: cargo fmt --all --check && cargo build --release --locked
       - run: python3 scripts/package-room
@@ -21,11 +26,11 @@ jobs:
           name: stapp-room-linux-x64
           path: stapp/target/distribution/stapp-room-linux-x64.tar.gz
       - run: cargo test --locked -p st-audio -p st-core
-      - run: python3 tests/integration.py
+      - run: python3 tests/integration.py && python3 tests/droid_property.py
       - run: python3 tests/assistant.py && python3 tests/assistant_management.py
       - run: python3 tests/photos.py
       - run: python3 tests/cli.py && python3 tests/immich_access.py
-      - run: python3 -m unittest deploy/paperless/test_mail_policy.py deploy/paperless/test_auto_label.py -v
+      - run: python3 -m unittest deploy/paperless/test_mail_policy.py deploy/paperless/test_auto_label.py deploy/steamos/test_faceplate_leds.py -v
       - run: python3 -m venv .cache/planner-venv && .cache/planner-venv/bin/pip install -r runtime/planner-requirements.txt
       - run: .cache/planner-venv/bin/python tests/planner.py
       - run: python3 ../sm-manager/scripts/build-dave.py --checkout .cache/dave --source-archive .cache/dave-source.tar.gz

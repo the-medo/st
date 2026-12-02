@@ -128,6 +128,8 @@ def execute(job,decision,catalog,emit):
     conn=connection(); conn.busy=True; thread=job.get('thread'); turn_id=None
     last_poll=0
     successful_tools=[]
+    house_enrollment=None
+    house_tools_attempted=set()
     def heartbeat():
         nonlocal last_poll
         if time.monotonic()-last_poll>10:
@@ -203,8 +205,13 @@ def execute(job,decision,catalog,emit):
             if method and p.get('threadId') not in (None,thread):continue
             if method=='item/tool/call' and ident is not None:
                 try:
+                    tool_name = p['arguments']['name'] if p['tool'] == 'call_capability_tool' else p['tool']
+                    if tool_name in ('droid_query','droid_status'):
+                        house_tools_attempted.add(tool_name)
                     result=invoke(p['tool'],p['arguments'],p['callId']);success=True
-                    successful_tools.append({'tool':p['tool'],'call_id':p['callId']})
+                    successful_tools.append({'tool':tool_name,'call_id':p['callId']})
+                    if tool_name == 'droid_query' and result.get('event') == 'enrolled':
+                        house_enrollment = result
                 except Exception as error:result={'error':str(error)[:1000]};success=False
                 conn.send({'id':ident,'result':{'success':success,'contentItems':[{'type':'inputText','text':json.dumps(result,ensure_ascii=False)}]}})
             elif method=='item/completed' and p['item'].get('type')=='agentMessage':
@@ -215,6 +222,19 @@ def execute(job,decision,catalog,emit):
                 if assistant and decision['effective_route'] not in ('other','agents') and not successful_tools and value['status']=='completed':
                     value={'display_text': 'The agent did not call a tool, so this request has no verified result. No action was confirmed.',
                            'speech_text':'I could not verify that request. No action was confirmed.', 'status':'failed'}
+                confirmed = {call['tool'] for call in successful_tools}
+                if house_tools_attempted - confirmed and value['status'] == 'completed':
+                    value = {'display_text':'I could not verify the droid house request.',
+                             'speech_text':'I could not verify the house request.', 'status':'failed'}
+                if house_enrollment:
+                    value['droid_job'] = {key: house_enrollment[key] for key in ('id', 'status')}
+                    receipt = house_enrollment.get('receipt')
+                    if (receipt and value['status'] == 'completed' and
+                        all(call['tool'] in ('ask_user','discover_capability','droid_query') for call in successful_tools)):
+                        value['speech_text'] = receipt
+                        value['display_text'] = f"{receipt} ({house_enrollment['id']})"
+                        if room_voice:
+                            value['reply_mode'] = 'closed'
                 value['confirmed_tools']=successful_tools
                 value['agent_elapsed_ms']=round((time.monotonic()-started)*1000,2)
                 emit(value['status'],value['display_text'],value)

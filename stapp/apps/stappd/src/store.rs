@@ -1,7 +1,7 @@
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use st_core::{field, safe_name};
+use st_core::{field, safe_name, HOUSE_LIGHTING, HOUSE_ROOMS};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
@@ -33,6 +33,82 @@ where
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(result)
 }
+fn view_names(db: &Connection) -> Result<Vec<String>> {
+    let mut stmt = db.prepare("SELECT name FROM views ORDER BY name")?;
+    let names = stmt.query_map([], |row| row.get(0))?;
+    Ok(names.collect::<rusqlite::Result<_>>()?)
+}
+
+fn selected_view(db: &Connection) -> Result<String> {
+    Ok(db.query_row("SELECT view FROM panel WHERE id=1", [], |row| row.get(0))?)
+}
+
+fn house_settings(db: &Connection) -> Result<Value> {
+    Ok(db.query_row(
+        "SELECT camera, lighting FROM panel_house WHERE panel_id=1",
+        [],
+        |r| Ok(json!({"camera":r.get::<_, String>(0)?, "lighting":r.get::<_, String>(1)?})),
+    )?)
+}
+
+fn set_house(db: &Connection, patch: &Value) -> Result<Value> {
+    let fields = patch.as_object().context("Expected house settings")?;
+    ensure!(!fields.is_empty(), "Choose a house camera or lighting mode");
+    let mut camera = None;
+    let mut lighting = None;
+    for (key, value) in fields {
+        let value = value
+            .as_str()
+            .with_context(|| format!("Expected a string for {key}"))?;
+        match key.as_str() {
+            "camera" => {
+                ensure!(
+                    value == "follow"
+                        || HOUSE_ROOMS.contains(&value)
+                        || crate::droid::published_room(value),
+                    "Unknown house camera"
+                );
+                camera = Some(value);
+            }
+            "lighting" => {
+                ensure!(
+                    HOUSE_LIGHTING.contains(&value),
+                    "Unknown house lighting mode"
+                );
+                lighting = Some(value);
+            }
+            _ => bail!("Unknown house setting: {key}"),
+        }
+    }
+    db.execute(
+        "UPDATE panel_house SET camera=coalesce(?1,camera), lighting=coalesce(?2,lighting) WHERE panel_id=1",
+        params![camera, lighting],
+    )?;
+    house_settings(db)
+}
+
+pub(crate) fn editable_view(db: &Connection, name: &str) -> Result<()> {
+    let scene: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM views WHERE name=?1 AND json_extract(spec,'$.kind')='scene')",
+        [name],
+        |r| r.get(0),
+    )?;
+    ensure!(name != "home" && !scene, "Built-in view");
+    Ok(())
+}
+
+fn show_view(db: &Connection, name: &str) -> Result<Value> {
+    let updated = db.execute(
+        "UPDATE panel SET view=?1, revision=revision+1 WHERE id=1 AND EXISTS(SELECT 1 FROM views WHERE name=?1)",
+        [name],
+    )?;
+    ensure!(
+        updated == 1,
+        "Unknown view. Use 'st faceplate list' to see available screens."
+    );
+    Ok(json!({"view":name}))
+}
+
 impl Store {
     pub fn authorize_tool(&self, device: &str, v: &Value) -> Result<()> {
         if let Some(job) = v["job"].as_str() {
@@ -70,6 +146,15 @@ impl Store {
         }
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 8 {
             tx.execute_batch(include_str!("../migrations/008.sql"))?;
+        }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 9 {
+            tx.execute_batch(include_str!("../migrations/009.sql"))?;
+        }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 10 {
+            tx.execute_batch(include_str!("../migrations/010.sql"))?;
+        }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 11 {
+            tx.execute_batch(include_str!("../migrations/011.sql"))?;
         }
         tx.commit()?;
         db.execute(
@@ -396,6 +481,15 @@ impl Store {
         Ok(EditResult::Saved)
     }
 
+    pub fn view_selection(&self) -> Result<Value> {
+        let (view, spec): (String, String) = self.db.query_row(
+            "SELECT view,spec FROM panel JOIN views ON name=view WHERE panel.id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(json!({"view":view, "spec":serde_json::from_str::<Value>(&spec)?}))
+    }
+
     pub fn snapshot(&self) -> Result<Value> {
         let (view, revision, spec, theme): (String, i64, String, String) = self.db.query_row(
             "SELECT view,revision,spec,theme FROM panel JOIN views ON name=view JOIN panel_appearance ON panel_id=panel.id WHERE panel.id=1",
@@ -414,7 +508,7 @@ impl Store {
         )?;
         let last:Option<String>=self.db.query_row("SELECT body FROM events JOIN jobs ON job=jobs.id WHERE device='room' ORDER BY seq DESC LIMIT 1",[],|r|r.get(0)).optional()?;
         Ok(
-            json!({"view":view,"revision":revision,"theme":theme,"spec":serde_json::from_str::<Value>(&spec)?,"records":records,"room_reply":last,"views":rows(&self.db,"SELECT name FROM views ORDER BY name",[],|r|r.get::<_,String>(0).map(Value::String))?}),
+            json!({"view":view,"revision":revision,"theme":theme,"house":house_settings(&self.db)?,"spec":serde_json::from_str::<Value>(&spec)?,"records":records,"room_reply":last,"views":view_names(&self.db)?}),
         )
     }
     fn tool(&mut self, device: &str, v: &Value) -> Result<Value> {
@@ -521,7 +615,7 @@ impl Store {
             "publish_app" => {
                 let title = field(args, "name")?;
                 safe_name(title)?;
-                ensure!(!matches!(title, "home" | "clock"), "Built-in view");
+                editable_view(&tx, title)?;
                 let html = field(args, "html")?;
                 ensure!(html.len() <= 1_000_000, "HTML exceeds 1 MB");
                 tx.execute("INSERT INTO apps VALUES(?,?) ON CONFLICT(name) DO UPDATE SET html=excluded.html",params![title,html])?;
@@ -532,7 +626,7 @@ impl Store {
             "save_view" => {
                 let title = field(args, "name")?;
                 safe_name(title)?;
-                ensure!(!matches!(title, "home" | "clock"), "Built-in view");
+                editable_view(&tx, title)?;
                 let spec = &args["spec"];
                 match field(spec, "kind")? {
                     "dashboard" => {
@@ -555,10 +649,23 @@ impl Store {
                 tx.execute("INSERT INTO views VALUES(?,?) ON CONFLICT(name) DO UPDATE SET spec=excluded.spec",params![title,spec.to_string()])?;
                 json!({"view":title})
             }
-            "show_view" => {
-                let name = field(args, "name")?;
-                ensure!(tx.execute("UPDATE panel SET view=?,revision=revision+1 WHERE id=1 AND EXISTS(SELECT 1 FROM views WHERE name=?)",params![name,name])?==1,"Unknown view");
-                json!({"view":name})
+            "list_views" => json!({"view":selected_view(&tx)?, "views":view_names(&tx)?}),
+            "get_house" => house_settings(&tx)?,
+            "set_house" => set_house(&tx, args)?,
+            "show_view" => show_view(&tx, field(args, "name")?)?,
+            "cycle_view" => {
+                let names = view_names(&tx)?;
+                let current = selected_view(&tx)?;
+                let index = names
+                    .iter()
+                    .position(|name| *name == current)
+                    .context("Selected view is missing")?;
+                let target = match field(args, "direction")? {
+                    "next" => (index + 1) % names.len(),
+                    "previous" => (index + names.len() - 1) % names.len(),
+                    _ => bail!("Expected next or previous"),
+                };
+                show_view(&tx, &names[target])?
             }
             _ => return Err(anyhow!("Unknown tool")),
         };

@@ -1,0 +1,219 @@
+"""Property lifecycle against isolated editable files and a disposable renderer/agent."""
+
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from itertools import pairwise
+from pathlib import Path
+from unittest.mock import patch
+
+runtime = Path(__file__).resolve().parents[1] / "runtime"
+sys.path.insert(0, str(runtime))
+spec = importlib.util.spec_from_file_location(
+    "droid_service", runtime / "droid_property.py"
+)
+service = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(service)
+
+
+def fixture():
+    rooms = []
+    for index, key in enumerate(
+        ["greenhouse", "patio", "reading", "kitchen", "workroom", "charging"]
+    ):
+        rooms.append(
+            dict(
+                id=key,
+                kind=key,
+                name=key,
+                row=0,
+                col=index,
+                **{k: "#cba012" for k in ("ink", "paper", "wall", "floor")},
+            )
+        )
+    return {
+        "version": 1,
+        "rooms": rooms,
+        "doors": [[a["id"], b["id"]] for a, b in pairwise(rooms)],
+    }
+
+
+class Lifecycle(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        env = patch.dict(
+            os.environ,
+            STAPP_DROID_CONFIG=str(base / "cfg"),
+            STAPP_DROID_REPO=str(base),
+            STAPP_WEB=str(base / "www"),
+            STAPP_DROID_BUILD=str(base / "render"),
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        self.p = service.Property()
+        self.src = self.p.src
+        self.src.mkdir()
+        (self.src / "property.json").write_text(json.dumps(fixture()))
+        build = self.p.builder
+        build.write_text(
+            '#!/bin/sh\nset -eu\nmkdir -p "$2"\nhead -c 200 "$1/property.json" > "$2/index.html"\n'
+        )
+        build.chmod(0o700)
+        self.original = self.p.rpc({"op": "publish"})["revision"]
+        self.p.run_agent = self.design
+
+    def design(self, job, draft):
+        prop = fixture()
+        room = dict(
+            prop["rooms"][-1],
+            id="shed",
+            kind="extension",
+            name="Tool shed",
+            col=6,
+            parts=[
+                {
+                    "shape": "box",
+                    "stage": 0,
+                    "position": [1, 1, 1],
+                    "size": [1, 1, 1],
+                    "color": "#123456",
+                }
+            ],
+            purpose={
+                "activity": "using",
+                "label": "Fetching a tool",
+                "x": 0,
+                "z": 0,
+                "yaw": 0,
+            },
+            stages=[{"label": "Roof", "seconds": 3}],
+        )
+        prop["rooms"].append(room)
+        prop["doors"].append(["shed", "charging"])
+        service.write(draft / "property.json", prop)
+        service.write(
+            draft / "build.json", {"target": "shed", "summary": "A little tool shed."}
+        )
+
+    def test_agent_restart_preview_and_undo(self):
+        job = self.p.query({"prompt": "Build a shed"})
+        self.assertEqual(self.p.query({"prompt": "Build a shed", "id": job["id"]}), job)
+        self.p.tick()
+        state = service.read(self.p.public / "state.json")
+        self.assertEqual(state["rooms"][-1], "shed")
+        self.assertEqual(state["job"]["phase"], "building")
+        self.assertNotIn("prompt", state["job"])
+        self.assertTrue((self.src / "build.json").is_file())
+        preview = self.p.rpc({"op": "preview", "id": job["id"]})
+        self.assertIn("draft=", preview["url"])
+        self.assertEqual(
+            self.p.rpc({"op": "status", "id": job["id"]})["status"], "building"
+        )
+        later = service.Property()
+        with patch.object(
+            service.time, "time", return_value=state["job"]["clearAt"] + 1
+        ):
+            later.tick()
+        self.assertEqual(later.rpc({"op": "status"})["status"], "completed")
+        self.assertIsNone(service.read(self.p.public / "state.json")["job"])
+        self.assertEqual(later.rpc({"op": "undo"})["revision"], self.original)
+        self.assertFalse((self.src / "build.json").exists())
+        self.assertEqual(service.read(self.src / "property.json"), fixture())
+
+    def test_failed_or_concurrent_edits_keep_live_revision(self):
+        job = self.p.query({"prompt": "Build a shed"})
+
+        def concurrent(job, draft):
+            self.design(job, draft)
+            (self.src / "my-edit.txt").write_text("keep this")
+
+        self.p.run_agent = concurrent
+        self.p.tick()
+        self.assertEqual(self.p.rpc({"op": "status"})["status"], "failed")
+        self.assertEqual(
+            service.read(self.p.public / "state.json")["revision"], self.original
+        )
+        self.assertEqual((self.src / "my-edit.txt").read_text(), "keep this")
+        self.assertTrue(self.p.rpc({"op": "preview", "id": job["id"]})["revision"])
+        with self.assertRaisesRegex(ValueError, "newer changes"):
+            self.p.rpc({"op": "publish", "id": job["id"]})
+
+    def test_invalid_layout_and_render_errors_keep_working_release(self):
+        data = fixture()
+        data["doors"].pop()
+        service.write(self.src / "property.json", data)
+        with self.assertRaisesRegex(ValueError, "walking route"):
+            self.p.rpc({"op": "publish"})
+        service.write(self.src / "property.json", fixture())
+        self.p.builder.write_text("#!/bin/sh\nexit 3\n")
+        with self.assertRaisesRegex(ValueError, "render check failed"):
+            self.p.rpc({"op": "publish"})
+        self.assertEqual(
+            service.read(self.p.public / "state.json")["revision"], self.original
+        )
+
+    def test_unpublished_edits_survive_undo(self):
+        (self.src / "addition.txt").write_text("one")
+        second = self.p.rpc({"op": "publish"})
+        (self.src / "addition.txt").write_text("two")
+        with self.assertRaisesRegex(ValueError, "unpublished"):
+            self.p.rpc({"op": "undo"})
+        self.assertEqual(
+            service.read(self.p.public / "state.json")["revision"], second["revision"]
+        )
+
+    def test_device_scoped_jobs_and_voice_retries(self):
+        a = self.p.rpc(
+            {
+                "op": "query",
+                "prompt": "Build a shed",
+                "device": "room",
+                "request_key": "voice/room/1",
+            }
+        )
+        b = self.p.rpc(
+            {
+                "op": "query",
+                "prompt": "Build the shed please",
+                "device": "room",
+                "request_key": "voice/room/1",
+            }
+        )
+        self.assertEqual(a["id"], b["id"])
+        self.assertEqual(self.p.rpc({"op": "status", "device": "pc"})["status"], "idle")
+        with self.assertRaisesRegex(ValueError, "Unknown droid job"):
+            self.p.rpc({"op": "status", "id": a["id"], "device": "pc"})
+        self.assertEqual(
+            self.p.rpc({"op": "status", "id": a["id"], "device": "room"})["id"], a["id"]
+        )
+        self.assertEqual(self.p.rpc({"op": "status", "device": "owner"})["id"], a["id"])
+
+    def test_restart_recovers_half_published_transaction(self):
+        (self.src / "change").write_text("new")
+        second = self.p.rpc({"op": "publish"})
+        with (
+            patch.object(self.p, "finish", side_effect=RuntimeError("power loss")),
+            self.assertRaisesRegex(RuntimeError, "power loss"),
+        ):
+            self.p.rpc({"op": "undo"})
+        self.assertTrue((self.src / "change").is_file())
+        other = service.Property()
+        self.assertEqual(other.rpc({"op": "status"})["revision"], self.original)
+        self.assertFalse((self.src / "change").exists())
+        self.assertTrue(
+            (other.public / "releases" / second["revision"] / "index.html").is_file()
+        )
+
+    def test_source_links_refused(self):
+        (self.src / "bad").symlink_to("/etc/hostname")
+        with self.assertRaisesRegex(ValueError, "regular files"):
+            self.p.rpc({"op": "preview"})
+
+
+if __name__ == "__main__":
+    unittest.main()

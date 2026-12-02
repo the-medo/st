@@ -12,6 +12,77 @@ package/launcher; Agents requires the ST v2 gateway. These commands use its
 configured loopback port and existing authentication. They do not read agent
 state databases or change service configuration.
 
+## Faceplate screens
+
+`st faceplate` lists the screens registered with the shared Faceplate app and
+marks the selected one with `*`. The names match the app's Views menu, including
+imported photos, custom apps and saved dashboards. Use the exact name from the list.
+
+```sh
+st faceplate list
+st faceplate current
+st faceplate show clock
+st faceplate show robot
+st faceplate next
+st faceplate previous
+st faceplate show home
+st faceplate list --json
+```
+
+`next` and `previous` cycle in alphabetical list order and wrap at either end.
+All Faceplate commands accept `--json`. The selection is saved on the host. Open
+faceplate clients update live, and a client opened later displays the saved screen.
+`st show NAME` is the existing JSON-output shortcut. Use `st night` for screen power.
+
+### ST's house
+
+`st faceplate house` shows the shared camera and lighting settings. Use `watch`
+to keep the camera in a room, or `follow` to travel with ST. Use a room ID from
+the published property’s `/droid-world/state.json`. Built-in rooms include
+`greenhouse`, `patio`, `kitchen`, `workroom`, `charging` and `reading`.
+
+```sh
+st faceplate house --json
+st faceplate house watch greenhouse
+st faceplate house lights night
+st faceplate house follow
+st faceplate house lights auto
+```
+
+Lighting accepts `auto`, `day` and `night`. The defaults are `follow` and `auto`.
+The host saves the settings and sends changes to open faceplates. You can set
+them while another screen is active, then open the house with `st faceplate show robot`.
+
+### Changing the droid’s home
+
+Use the owner CLI to request a change, check its progress, preview a draft, publish
+the editable workspace, or return to the previous published revision.
+
+```sh
+st droid query "Put a telescope on your patio"
+st droid status
+st droid status JOB_UUID
+st droid preview
+st droid preview JOB_UUID
+st droid publish
+st droid publish JOB_UUID
+st droid undo
+```
+
+A query returns its job ID immediately. For a retryable submission, pass the
+same `--id UUID` and prompt on each attempt. Preview and publish return a URL
+and revision. These commands leave the selected faceplate screen alone.
+
+Voice requests can enqueue work and check progress. Replies go to the
+originating device. For remote owner commands, use `ssh HOST st droid status`
+with an owner SSH session.
+
+The host keeps the editable house in `droid-property/source/` in the primary S.T. checkout. All worktrees use that same property. Git ignores the whole directory. Back up `droid-property/` to retain the editable models, saved revisions and in-progress work when moving hosts.
+
+Edit `source/property.json` for the map, doors, construction stages and activity stations. The TypeScript in `source/models/` defines S.T., his poses and the original rooms. Run `st droid preview` to validate the current source and get an independently browsable link. Run `st droid publish` to load it on the faceplate. Publishing saves the prior release. Undo restores both the live version and its editable source. The CLI reports a conflict if undo would discard unpublished edits. A job that encounters competing edits retains its generated files in `.history/drafts/<job-id>/source/`. The `st-droid-builder` skill describes the model and scene format.
+
+The host installer uses the primary checkout, Bun, Chromium and the existing Codex login. Run `scripts/configure-droid` from `stapp` after restoring the private workspace on a new host. The worker defaults to `gpt-6-astra`. To select a different installed model, set `model` in `~/.config/stapp/droid.json`, then restart `st-droid-builder.service`. `BROWSER_EXECUTABLE` can select an installed Chromium binary at configuration time.
+
 ## Planner tasks
 
 ```sh

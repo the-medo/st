@@ -109,6 +109,7 @@ service(
 run("systemctl", "--user", "daemon-reload")
 run("systemctl", "--user", "enable", "stapp.service", "stapp-worker.service")
 run("systemctl", "--user", "restart", "stapp.service", "stapp-worker.service")
+subprocess.run([root / "scripts/configure-droid"], check=True)
 if not registered:
     run(tailscale, "serve", "--bg", f"--https={port}", target)
 for attempt in range(50):
