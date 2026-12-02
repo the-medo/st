@@ -47,6 +47,24 @@ class WrenOffsetTests(unittest.TestCase):
         self.assertEqual(reopen.summary()["history"][0]["amount"], 2300)
         self.assertEqual(reopen.summary()["history"][0]["currency"], "EUR")
 
+    def test_existing_usd_allocations_keep_their_amounts_alongside_paid_invoice_lines(self):
+        with self.ledger.db() as db:
+            db.execute("DROP TABLE offset_invoices")  # Schema used before invoice amounts were saved.
+            db.executemany("INSERT INTO offsets VALUES (?, 'paid', ?, 1, 'fixture', ?, 'USD', ?)", [
+                ("offset-a", "2025-02-01", 1800, "receipt-a"),
+                ("offset-b", "2025-03-01", 2500, "receipt-b"),
+            ])
+        reopen = WrenOffsets(self.ledger.path, self.token, self.request)
+        self.assertEqual([row["invoiceEurCents"] for row in reopen.summary()["history"]], [None, None])
+        with reopen.db() as db:
+            db.execute("INSERT INTO offset_invoices(offset_id, eur_cents) VALUES ('offset-b', 1995)")
+        again = WrenOffsets(self.ledger.path, self.token, self.request)
+        self.assertEqual(again.summary()["history"], [
+            {"day": "2025-03-01", "amount": 2500, "currency": "USD", "invoiceEurCents": 1995},
+            {"day": "2025-02-01", "amount": 1800, "currency": "USD", "invoiceEurCents": None},
+        ])
+        self.request.assert_not_called()
+
     def test_price_change_expiry_and_token_rotation_require_a_fresh_quote(self):
         self.request.side_effect = [response(), {**response(), "amountCharged": 2400}]
         key = self.ledger.quote()["id"]

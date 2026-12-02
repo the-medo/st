@@ -69,5 +69,7 @@ submits one order to the saved card. A pending order is checked against Wren’s
 receipts before another purchase can be made. The private ledger lives in
 `$XDG_DATA_HOME/sm-manager/wren.sqlite` (default `~/.local/share/sm-manager/wren.sqlite`),
 shared by the preview and production consoles. Use `wren_ledger_path` to override it.
-Totals are grouped by currency. Historical allocations from Wren’s purchase
-history use USD, and direct card receipts use the currency Wren charged.
+The EUR total uses invoice line amounts including fees and actual euro charges
+returned by Wren. The ledger also keeps the original API amounts. Wren reports
+historical allocations in USD, so a row without an exact EUR amount is marked
+accordingly and excluded from the confirmed EUR subtotal.

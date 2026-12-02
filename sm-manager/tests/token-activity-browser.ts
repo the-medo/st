@@ -3,14 +3,16 @@ import type { Page } from "playwright-core";
 
 export async function verifyTokenActivity(page: Page) {
   const full = page.url();
-  const history = [{ day: "2025-03-01", amount: 2500, currency: "USD" }];
+  const history: { day: string; amount: number; currency: string; invoiceEurCents: number | null }[] = [
+    { day: "2025-03-01", amount: 2500, currency: "USD", invoiceEurCents: 1995 },
+  ];
   let charges = 0;
   await page.route("**/api/wren", route => route.fulfill({ json: { history, tokensPerTonne: 5_000_000_000, connected: true, pending: false, token: "fixture" } }));
   await page.route("**/api/wren/quote", route => route.fulfill({ json: { amount: 2300, currency: "EUR", id: "fixture-quote" } }));
   await page.route("**/api/wren/offset", route => {
     assert.deepEqual(route.request().postDataJSON(), { quote: "fixture-quote" });
     charges++;
-    history.unshift({ day: "2026-12-02", amount: 2300, currency: "EUR" });
+    history.unshift({ day: "2026-12-02", amount: 2300, currency: "EUR", invoiceEurCents: null });
     return route.fulfill({ json: { state: "paid" } });
   });
   const link = page.getByRole("link", { name: "Token activity", exact: true });
@@ -27,6 +29,7 @@ export async function verifyTokenActivity(page: Page) {
   const wren = page.getByRole("complementary", { name: "Wren carbon offsets" });
   const buy = wren.getByRole("button", { name: "Offset 1 tonne" });
   await buy.waitFor();
+  await wren.getByText("1 t · €19.95", { exact: true }).waitFor();
   const balance = wren.locator(".wren-balance strong");
   const beforePurchase = parseFloat(await balance.innerText());
   assert.ok(beforePurchase > 1.5 && beforePurchase < 1.6);
@@ -35,7 +38,7 @@ export async function verifyTokenActivity(page: Page) {
   assert.equal(charges, 0);
   await buy.click();
   await wren.getByRole("button", { name: "Confirm €23.00" }).click();
-  await wren.getByText("€23.00 + US$25.00", { exact: true }).waitFor();
+  await wren.getByText("€42.95", { exact: true }).waitFor();
   assert.equal(charges, 1);
   const afterPurchase = await balance.innerText();
   assert.ok(Math.abs(parseFloat(afterPurchase) - beforePurchase + 1) < 0.0001);
@@ -104,8 +107,12 @@ export async function verifyTokenActivity(page: Page) {
   await page.getByRole("link", { name: "Conversations", exact: true }).click();
   assert.equal(page.url(), full);
   await link.click();
+  history.push({ day: "2025-02-01", amount: 1800, currency: "USD", invoiceEurCents: null });
   await page.reload();
   await section.waitFor();
+  await wren.getByText("Confirmed in EUR").waitFor();
+  await wren.getByText("€42.95", { exact: true }).waitFor();
+  await wren.getByText("1 t · EUR unavailable (Wren reports US$18.00)").waitFor();
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 800 });
   assert.ok(

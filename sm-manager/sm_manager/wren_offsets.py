@@ -40,12 +40,17 @@ class WrenOffsets:
                     amount INTEGER NOT NULL CHECK(amount > 0), currency TEXT NOT NULL,
                     receipt TEXT UNIQUE
                 );
+                CREATE TABLE IF NOT EXISTS offset_invoices (
+                    offset_id TEXT PRIMARY KEY REFERENCES offsets(id),
+                    eur_cents INTEGER NOT NULL CHECK(typeof(eur_cents)='integer' AND eur_cents > 0)
+                );
                 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_offset ON offsets(state) WHERE state='pending';
             """)
 
     @contextmanager
     def db(self):
         with closing(sqlite3.connect(self.path, isolation_level="IMMEDIATE")) as conn:
+            conn.execute("PRAGMA foreign_keys=ON")
             conn.row_factory = sqlite3.Row
             with conn:
                 yield conn
@@ -69,7 +74,11 @@ class WrenOffsets:
         if pending and token and pending["created"] < time.time() - 60:
             self.reconcile(token, pending)
         with self.db() as db:
-            rows = db.execute("SELECT day, amount, currency FROM offsets WHERE state='paid' ORDER BY day DESC, created DESC")
+            rows = db.execute("""
+                SELECT o.day, o.amount, o.currency, i.eur_cents AS invoiceEurCents
+                FROM offsets o LEFT JOIN offset_invoices i ON i.offset_id = o.id
+                WHERE o.state='paid' ORDER BY o.day DESC, o.created DESC
+            """)
             history = [dict(row) for row in rows]
             pending = bool(db.execute("SELECT 1 FROM offsets WHERE state='pending'").fetchone())
         return {"history": history, "pending": pending, "connected": token is not None, "tokensPerTonne": TOKENS_PER_TONNE}

@@ -4,11 +4,12 @@ import { api, usePoll } from "../../lib/api";
 import { compact, dateLabel } from "./calendar";
 
 type Price = { amount: number; currency: string };
+type Receipt = Price & { day: string; invoiceEurCents: number | null };
 type Summary = {
   connected: boolean;
   pending: boolean;
   tokensPerTonne: number;
-  history: (Price & { day: string })[];
+  history: Receipt[];
   token: string;
 };
 type Quote = Price & { id: string };
@@ -20,6 +21,15 @@ function money({ amount, currency }: Price) {
   return format.format(amount / 10 ** digits);
 }
 
+function paidEuros(receipt: Receipt) {
+  return receipt.invoiceEurCents ?? (receipt.currency === "EUR" ? receipt.amount : null);
+}
+
+const euros = new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR" });
+function eurPrice(cents: number) {
+  return euros.format(cents / 100);
+}
+
 export function WrenPanel({ total }: { total: number | null }) {
   const { data, error, refresh } = usePoll<Summary>("/api/wren", 3600000, true, "when-stale");
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -28,9 +38,9 @@ export function WrenPanel({ total }: { total: number | null }) {
   const active = useRef(false);
   const paid = data?.history.length ?? 0;
   const target = total === null || !data ? null : total / data.tokensPerTonne;
-  const costs = new Map<string, number>();
-  for (const { currency, amount } of data?.history ?? [])
-    costs.set(currency, amount + (costs.get(currency) ?? 0));
+  const euroAmounts = (data?.history ?? []).map(paidEuros).filter((amount) => amount !== null);
+  const missingEuros = paid - euroAmounts.length;
+  const euroTotal = euroAmounts.reduce((total, cents) => total + cents, 0);
   const balance = target === null ? null : Math.max(0, target - paid);
   useEffect(() => {
     if (!data?.pending) return;
@@ -80,7 +90,10 @@ export function WrenPanel({ total }: { total: number | null }) {
         </div>
         <dl className="wren-totals">
           <div><dt>Already offset</dt><dd>{quantity.format(paid)} t CO₂e</dd></div>
-          <div><dt>Total paid</dt><dd>{[...costs].map(([currency, amount]) => money({ currency, amount })).join(" + ") || "—"}</dd></div>
+          <div>
+            <dt>{missingEuros ? "Confirmed in EUR" : "Total paid"}</dt>
+            <dd>{missingEuros && !euroAmounts.length ? "—" : eurPrice(euroTotal)}</dd>
+          </div>
         </dl>
         {data.pending ? <div className="wren-action">
           <p>Payment awaiting a receipt. Check its status before placing another order.</p>
@@ -97,10 +110,15 @@ export function WrenPanel({ total }: { total: number | null }) {
         <div role="status">{message}</div>
         <section className="wren-history" aria-label="Offset history">
           <h3>Offset history</h3>
-          {paid ? <ul>{data.history.map((item, index) => <li key={item.day + "-" + index}>
-            <time dateTime={item.day}>{dateLabel(item.day, { day: "numeric", month: "short", year: "numeric" })}</time>
-            <span>1 t · {money(item)}</span>
-          </li>)}</ul> : <p>No offsets recorded yet.</p>}
+          {paid ? <ul>{data.history.map((item, index) => {
+            const cents = paidEuros(item);
+            return <li key={item.day + "-" + index}>
+              <time dateTime={item.day}>{dateLabel(item.day, { day: "numeric", month: "short", year: "numeric" })}</time>
+              <span title={item.invoiceEurCents != null ? "Wren invoice line total, including fees" : undefined}>
+                1 t · {cents === null ? `EUR unavailable (Wren reports ${money(item)})` : eurPrice(cents)}
+              </span>
+            </li>;
+          })}</ul> : <p>No offsets recorded yet.</p>}
         </section>
       </> : !error && <p>Loading offsets…</p>}
     </aside>
