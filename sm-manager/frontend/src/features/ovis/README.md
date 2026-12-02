@@ -54,7 +54,9 @@ or add missing days. On dates with positive imported usage, the view sums the
 imported and signed-in accounts' published buckets. Local rollouts can include
 both accounts, so those events are excluded from the Codex total for that date.
 
-From `sm-manager`, run `python3 -m sm_manager.wren connect` to verify and save a
-Wren test token privately. Run `python3 -m sm_manager.wren preview` to preview
+From `sm-manager`, run `python3 -m sm_manager.wren connect` and paste your personal
+Wren API token or a sandbox token at the hidden prompt. The command checks the wallet
+with a read-only request and saves the verified token in `~/.config/sm-manager/wren-token`
+with owner-only permissions (honoring `XDG_CONFIG_HOME`). Run `python3 -m sm_manager.wren preview` to preview
 the monitor's recorded usage at one tonne per five billion tokens in the Wren
 Classic portfolio. Pass `--config PATH` to select a private preview monitor.

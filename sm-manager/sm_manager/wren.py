@@ -1,4 +1,4 @@
-"""Connect the token activity monitor to Wren's sandbox and preview an offset."""
+"""Connect the token activity monitor to Wren and preview an offset."""
 import argparse
 from contextlib import closing
 from getpass import getpass
@@ -13,8 +13,8 @@ from .config import config_path, load_config
 
 
 def wren_request(token, path, payload=None):
-    if not re.fullmatch(r"wren_test_[A-Za-z0-9_-]+", token):
-        raise ValueError("Use the test token from Wren’s API & Credits settings.")
+    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        raise ValueError("Enter the API token copied from your Wren settings.")
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     with closing(HTTPSConnection("www.wren.co", timeout=15)) as conn:
         if payload is None:
@@ -24,7 +24,7 @@ def wren_request(token, path, payload=None):
             conn.request("POST", path, body=json.dumps(payload), headers=headers)
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError(f"Wren returned HTTP {response.status}. Check the test token and try again.")
+            raise ValueError(f"Wren returned HTTP {response.status} for {path}.")
         return json.load(response)
 
 
@@ -59,8 +59,13 @@ def preview(token, total):
         result = wren_request(token, "/api/offset-orders", {
             "tons": tonnes, "portfolioId": 12, "paymentMethod": "credits", "dryRun": True,
         })
-        if not isinstance(result, dict) or result.get("test") is not True:
-            raise ValueError("Wren did not confirm sandbox mode.")
+        if not isinstance(result, dict):
+            raise ValueError("Wren returned an unexpected preview response.")
+        if token.startswith("wren_test_"):
+            if result.get("test") is not True:
+                raise ValueError("Wren did not confirm sandbox mode.")
+        elif "id" not in result or result["id"] is not None:
+            raise ValueError("Wren did not confirm a dry-run preview.")
     return tonnes
 
 
@@ -69,19 +74,24 @@ def main():
     parser.add_argument("action", choices=("connect", "preview"))
     parser.add_argument("--config", help="S.T. monitor configuration to use for the usage preview")
     args = parser.parse_args()
-    path = config_path().with_name("wren-test-token")
+    path = config_path().with_name("wren-token")
     try:
         if args.action == "connect":
             if not sys.stdin.isatty():
-                parser.exit(1, "Run this command in an interactive terminal to enter the test token privately.\n")
-            connect(getpass("Paste your Wren test token (input hidden): ").strip(), path)
-            print("Connected to the Wren sandbox.")
+                parser.exit(1, "Run this command in an interactive terminal to enter the API token privately.\n")
+            token = getpass("Paste your Wren API token (input hidden): ").strip()
+            connect(token, path)
+            print("Connected to the Wren sandbox." if token.startswith("wren_test_") else "Connected to Wren.")
         else:
+            if not path.exists():
+                path = path.with_name("wren-test-token")  # Credentials saved by earlier versions.
             if not path.is_file():
                 parser.exit(1, "Run the connect command first.\n")
             total = recorded_tokens(load_config(args.config))
-            tonnes = preview(path.read_text(encoding="utf-8").strip(), total)
-            print(f"Wren sandbox preview · {total:,} recorded tokens · {tonnes:,.4f} tonnes · Wren Classic")
+            token = path.read_text(encoding="utf-8").strip()
+            tonnes = preview(token, total)
+            label = "Wren sandbox preview" if token.startswith("wren_test_") else "Wren preview"
+            print(f"{label} · {total:,} recorded tokens · {tonnes:,.4f} tonnes · Wren Classic")
     except (OSError, EOFError, HTTPException, ValueError, KeyError) as error:
         parser.exit(1, f"{error}\n")
 
