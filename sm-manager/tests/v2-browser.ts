@@ -110,6 +110,13 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   const home = page.getByRole("region", { name: "Home dashboard" });
+  const glance = await home.getByRole("complementary", { name: "At a glance" }).boundingBox();
+  const directory = await home.getByRole("region", { name: "Your services" }).boundingBox();
+  const activity = await home.getByRole("region", { name: "Token activity" }).boundingBox();
+  assert.ok(glance && directory && activity && glance.x < directory.x && directory.x < activity.x);
+  const cards = home.locator(".home-service-card");
+  const [first, second] = await Promise.all([cards.nth(0).boundingBox(), cards.nth(1).boundingBox()]);
+  assert.ok(first && second && first.y === second.y && first.x < second.x);
   const calendar = home.locator(".home-token-days i");
   await calendar.first().waitFor();
   assert.equal(await calendar.count(), 30);

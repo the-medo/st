@@ -1,4 +1,9 @@
-import { ArrowUpRight, AudioLines, Bot, Boxes, CalendarDays, ChevronRight, Cpu, Files, Headphones, Images, Link as LinkIcon, Monitor, NotebookPen, Printer, Wind, type LucideIcon } from "lucide-react";
+import { CalendarDays, Cpu, Headphones, Link as LinkIcon, Monitor, NotebookPen, Printer, Wind, type LucideIcon } from "lucide-react";
+import { ArtifactIcon } from "../components/ArtifactIcon";
+import herdrLogo from "../assets/herdr.svg";
+import audiobookshelfLogo from "../assets/service-logos/audiobookshelf.svg";
+import immichLogo from "../assets/service-logos/immich.svg";
+import paperlessLogo from "../assets/service-logos/paperless-ngx.png";
 import { PhoneNotifications } from "./PhoneNotifications";
 import { HomeTokenActivity } from "./token-activity/HomeTokenActivity";
 import "./home-dashboard.css";
@@ -10,26 +15,46 @@ import { Notice } from "../components/Ui";
 import { usePoll } from "../lib/api";
 import type { History, Service, Snapshot, UiConfig } from "../lib/types";
 
-const serviceIcons: Record<string, LucideIcon> = {
-  headphones: Headphones, printer: Printer, calendar: CalendarDays, air: Wind,
-  screen: Monitor, system: Cpu, photos: Images, documents: Files,
-  notes: NotebookPen, artifacts: Boxes, agents: Bot, assistant: AudioLines,
+const serviceIcons: Record<string, LucideIcon | typeof ArtifactIcon> = {
+  calendar: CalendarDays, air: Wind, screen: Monitor, system: Cpu,
+  notes: NotebookPen, artifacts: ArtifactIcon, headphones: Headphones, printer: Printer,
 };
 
-function ServiceRow({ service, workmode }: { service: Service; workmode: boolean }) {
-  const { url, name, description, tone, icon } = service;
-  const external = url.startsWith("https:");
-  const Icon = serviceIcons[icon] ?? LinkIcon;
-  const Direction = external ? ArrowUpRight : ChevronRight;
-  const contents = <>
-    <span className="home-service-icon"><Icon size={20} aria-hidden="true" /></span>
-    <strong>{name}</strong>
-    <span className="home-service-description">{description}</span>
-    <Direction className="home-service-direction" size={16} aria-hidden="true" />
-  </>;
-  const className = `home-service-row service-${tone}`;
-  if (external) return <a className={className} href={url} target="_blank" rel="noopener noreferrer"
-    aria-label={`${name} (opens in a new tab)`}>{contents}</a>;
+const integrationLogos: Record<string, string> = {
+  photos: immichLogo, documents: paperlessLogo, agents: herdrLogo, assistant: "/st-logo-dark.svg",
+};
+
+const productLogos = new Map([
+  ["audiobookshelf", audiobookshelfLogo], ["prusa local", "/prusa-connect.svg"],
+  ["immich", immichLogo], ["paperless-ngx", paperlessLogo],
+]);
+
+function ServiceMark({ service }: { service: Service }) {
+  // Configured links may use a generic icon ID like "headphones".
+  const logo = integrationLogos[service.icon] ?? productLogos.get(service.name.trim().toLowerCase());
+  if (logo) return <img src={logo} alt="" width="34" height="34" />;
+  const Icon = serviceIcons[service.icon] ?? LinkIcon;
+  return <Icon size={28} aria-hidden="true" />;
+}
+
+function ServiceCard({ service, workmode }: { service: Service; workmode: boolean }) {
+  const { url, name, description, tone } = service;
+  const contents = (
+    <>
+      <span className="home-service-mark"><ServiceMark service={service} /></span>
+      <span className="home-service-copy">
+        <strong>{name}</strong>
+        <span className="home-service-description">{description}</span>
+      </span>
+    </>
+  );
+  const className = `home-service-card service-${tone}`;
+  if (/^https:/i.test(url)) {
+    return (
+      <a className={className} href={url} target="_blank" rel="noopener noreferrer"
+        aria-label={`${name} (opens in a new tab)`}>{contents}</a>
+    );
+  }
   const path = url.startsWith("#") || url.startsWith("/#") ? "/" + url.split("#")[1] : url;
   return <Link className={className} to={withWorkmode(path, workmode)}>{contents}</Link>;
 }
@@ -116,16 +141,6 @@ export function Home({
       aria-label="Home dashboard"
     >
       <div className="home-layout">
-        <section className="home-services" aria-labelledby="home-services-title">
-          <h1 id="home-services-title">Your services</h1>
-          {!config && <Notice>Loading services…</Notice>}
-          {config && <ul className="home-service-list">
-            {config.services.map(service => <li key={service.url + service.name}>
-              <ServiceRow service={service} workmode={workmode} />
-            </li>)}
-          </ul>}
-        </section>
-        <HomeTokenActivity workmode={workmode} />
         <aside className="home-system" aria-labelledby="home-system-title">
           <h2 className="home-section-label" id="home-system-title">
             At a glance
@@ -196,6 +211,16 @@ export function Home({
           </div>
           {history.error && <Notice retry={history.refresh}>Resource history unavailable.</Notice>}
         </aside>
+        <section className="home-services" aria-labelledby="home-services-title">
+          <h1 id="home-services-title">Your services</h1>
+          {!config && <Notice>Loading services…</Notice>}
+          {config && <ul className="home-service-list">
+            {config.services.map(service => <li key={service.url + service.name}>
+              <ServiceCard service={service} workmode={workmode} />
+            </li>)}
+          </ul>}
+        </section>
+        <HomeTokenActivity workmode={workmode} />
       </div>
     </section>
   );
