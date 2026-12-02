@@ -159,6 +159,7 @@ export function fixtureApi(url: URL, method: string) {
     return { artifacts: [], token: "synthetic-artifacts-token" };
   if (p === "/api/agent-token-activity") {
     const days: Record<string, object> = { "2025-01-01": { codex: 15 } };
+    days["2025-01-02"] = { claude: 12_500_000_000 };
     for (let i = 0; i < 250; i++) {
       const date = new Date(Date.UTC(2026, 2, 15 + i)).toISOString().slice(0, 10);
       if (i % 6) days[date] = { codex: i * (i % 19) * 70, claude: i * (i % 13) * 60, antigravity: i * (i % 9) * 55 };

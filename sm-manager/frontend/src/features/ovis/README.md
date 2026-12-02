@@ -62,3 +62,12 @@ the monitor's recorded usage at one tonne per five billion tokens in the Wren
 Classic portfolio. Personal-account previews use Wren's read-only portfolio price
 to estimate the cost in USD, including when the credit balance is zero. Pass
 `--config PATH` to select a private preview monitor.
+
+The Wren panel in Token activity shows the all-time balance and saved purchase
+history. **Offset 1 tonne** gets a five-minute Wren Classic card quote. Confirming
+submits one order to the saved card. A pending order is checked against Wren’s
+receipts before another purchase can be made. The private ledger lives in
+`$XDG_DATA_HOME/sm-manager/wren.sqlite` (default `~/.local/share/sm-manager/wren.sqlite`),
+shared by the preview and production consoles. Use `wren_ledger_path` to override it.
+Totals are grouped by currency. Historical allocations from Wren’s purchase
+history use USD, and direct card receipts use the currency Wren charged.

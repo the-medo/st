@@ -5,6 +5,7 @@ import { usePoll } from "../../lib/api";
 import { Notice } from "../../components/Ui";
 import { ActivityMap } from "./ActivityMap";
 import { DailyChart } from "./DailyChart";
+import { WrenPanel } from "./WrenPanel";
 import { DailyOverview } from "./DailyOverview";
 import {
   agents,
@@ -31,6 +32,8 @@ function History({ report }: { report: Activity }) {
   const grid = calendar(report, year);
   const days = grid.dates.filter((day) => day.date <= report.today);
   const period = days.slice(-range);
+  const allTokens = Object.values(report.days).reduce((total, day) =>
+    total + (day.codex ?? 0) + (day.claude ?? 0) + (day.antigravity ?? 0), 0);
   const yearTotal = days.reduce((total, day) => total + sum(day), 0);
   const yearByAgent = (id: (typeof agents)[number]["id"]) =>
     days.reduce((total, day) => total + day[id], 0);
@@ -65,78 +68,85 @@ function History({ report }: { report: Activity }) {
       {report.updated_at && !Object.keys(report.days).length && (
         <Notice>No recorded token activity yet.</Notice>
       )}
-      <div className="token-metrics">
-        <div className="token-metric token-total">
-          <span>{year} total</span>
-          <strong title={exact.format(yearTotal)}>
-            {compact.format(yearTotal)}
-          </strong>
-        </div>
-        {agents.map((a) => (
-          <div key={a.id} className="token-metric">
-            <span>
-              <i className={"token-dot " + a.id} />
-              {a.name}
-            </span>
-            <strong title={exact.format(yearByAgent(a.id))}>
-              {compact.format(yearByAgent(a.id))}
-            </strong>
-          </div>
-        ))}
-      </div>
-      <ActivityMap key={year} year={grid} today={report.today} />
-      <section className="token-card" aria-label="Daily trend">
-        <header>
-          <div>
-            <h2>Daily trend</h2>
-            <p>
-              {dateLabel(period[0]!.date)} – {dateLabel(period.at(-1)!.date)} ·
-              tokens
-            </p>
-          </div>
-          <div
-            className="token-switch"
-            aria-label="Daily history range"
-            role="group"
-          >
-            {[
-              [7, "7D"],
-              [30, "30D"],
-              [90, "90D"],
-              [366, "Year"],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                aria-pressed={range === value}
-                onClick={() => setRange(Number(value))}
-              >
-                {label}
-              </button>
+      <div className="token-layout">
+        <div className="token-main">
+          <div className="token-metrics">
+            <div className="token-metric token-total">
+              <span>{year} total</span>
+              <strong title={exact.format(yearTotal)}>
+                {compact.format(yearTotal)}
+              </strong>
+            </div>
+            {agents.map((a) => (
+              <div key={a.id} className="token-metric">
+                <span>
+                  <i className={"token-dot " + a.id} />
+                  {a.name}
+                </span>
+                <strong title={exact.format(yearByAgent(a.id))}>
+                  {compact.format(yearByAgent(a.id))}
+                </strong>
+              </div>
             ))}
           </div>
-        </header>
-        <DailyChart days={period} />
-        <div className="token-legend">
-          {agents.map((a) => (
-            <span key={a.id}>
-              <i className={"token-dot " + a.id} />
-              {a.name}
-            </span>
-          ))}
+          <ActivityMap key={year} year={grid} today={report.today} />
+          <section className="token-card" aria-label="Daily trend">
+            <header>
+              <div>
+                <h2>Daily trend</h2>
+                <p>
+                  {dateLabel(period[0]!.date)} – {dateLabel(period.at(-1)!.date)} ·
+                  tokens
+                </p>
+              </div>
+              <div
+                className="token-switch"
+                aria-label="Daily history range"
+                role="group"
+              >
+                {[
+                  [7, "7D"],
+                  [30, "30D"],
+                  [90, "90D"],
+                  [366, "Year"],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    aria-pressed={range === value}
+                    onClick={() => setRange(Number(value))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </header>
+            <DailyChart days={period} />
+            <div className="token-legend">
+              {agents.map((a) => (
+                <span key={a.id}>
+                  <i className={"token-dot " + a.id} />
+                  {a.name}
+                </span>
+              ))}
+            </div>
+          </section>
         </div>
-      </section>
-      <DailyOverview report={report} />
-      <p className="token-footnote">
-        Local totals include cached input and output tokens. On days with imported Codex usage, the total combines the accounts’ published figures. Other days use local Codex usage when available.
-        {report.updated_at &&
-          " Updated " +
-            new Date(report.updated_at * 1000).toLocaleTimeString("en-GB", {
-              hour: "2-digit",
-              minute: "2-digit",
-              timeZone: report.timezone,
-            }) +
-            " Paris time."}
-      </p>
+        <WrenPanel total={report.updated_at === null && report.indexing ? null : allTokens} />
+        <div className="token-details">
+          <DailyOverview report={report} />
+          <p className="token-footnote">
+            Local totals include cached input and output tokens. On days with imported Codex usage, the total combines the accounts’ published figures. Other days use local Codex usage when available.
+            {report.updated_at &&
+              " Updated " +
+                new Date(report.updated_at * 1000).toLocaleTimeString("en-GB", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  timeZone: report.timezone,
+                }) +
+                " Paris time."}
+          </p>
+        </div>
+      </div>
     </>
   );
 }

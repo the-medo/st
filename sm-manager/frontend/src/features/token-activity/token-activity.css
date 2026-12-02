@@ -1,5 +1,5 @@
 .token-page {
-  width: min(1120px, 100%);
+  width: min(1440px, 100%);
   margin: 0 auto;
   padding: 8px clamp(2px, 2vw, 22px) 28px;
   box-sizing: border-box;
@@ -338,4 +338,64 @@
   .token-page {
     padding-inline: 0;
   }
+}
+
+.token-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(254px, 22vw, 310px);
+  column-gap: 18px;
+  align-items: start;
+}
+.token-details { grid-column: 1; min-width: 0; }
+.token-main { min-width: 0; }
+.wren-panel {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  border-radius: 12px;
+  border: 1px solid #386a52;
+  padding: clamp(18px, 2vw, 25px);
+  background: linear-gradient(155deg, #224d3b, #133326 60%);
+  color: #f0faf2;
+  font-variant-numeric: tabular-nums;
+}
+.wren-logo { width: 104px; height: auto; display: block; margin-bottom: 30px; }
+.wren-balance h2, .wren-history h3 { font: 600 14px/1.35 var(--st-font-ui); margin: 0; }
+.wren-balance strong {
+  display: block;
+  font-weight: 600;
+  font-size: clamp(35px, 3.2vw, 48px);
+  line-height: 1.15;
+  letter-spacing: -.045em;
+  margin: 4px 0;
+}
+.wren-balance small { font-size: 15px; letter-spacing: 0; color: #c1e0ce; }
+.wren-panel p, .wren-panel [role="status"]:not(:empty) { font-size: 13px; line-height: 1.45; color: #c1dece; margin: 8px 0 0; }
+.wren-totals { border-block: 1px solid #42705a; padding: 14px 0; margin: 20px 0 16px; }
+.wren-totals div, .wren-history li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.wren-totals div + div { margin-top: 9px; }
+.wren-totals dt, .wren-history time { color: #c1dece; }
+.wren-totals { font-size: 14px; }
+.wren-totals dd { font-weight: 600; margin: 0; text-align: right; }
+.wren-panel button { cursor: pointer; font-family: inherit; }
+.wren-buy {
+  padding: 10px 12px;
+  width: 100%;
+  color: #103424;
+  background: #b7eead;
+  font-size: 14px;
+  font-weight: 650;
+  border: 0;
+  border-radius: 7px;
+}
+.wren-buy:hover { background: #cdf6c7; }
+.wren-panel button:disabled { opacity: .7; cursor: wait; }
+.wren-action p { margin: 0 0 10px; }
+.wren-cancel, .wren-link { border: 0; background: transparent; color: #def3e5; text-decoration: underline; }
+.wren-cancel { width: 100%; padding: 9px 0 0; }
+.wren-history { margin-top: 24px; }
+.wren-history ul { list-style: none; padding: 0; margin: 8px 0 0; max-height: 18rem; overflow: auto; }
+.wren-history li { font-size: 12px; padding: 8px 0; border-top: 1px solid #355d49; }
+@media (max-width: 960px) {
+  .token-layout { display: block; }
+  .wren-panel { margin-bottom: 16px; }
 }

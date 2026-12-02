@@ -132,6 +132,10 @@ export function createGateway(config: GatewayConfig) {
         url.pathname.startsWith("/agents/assets/") ||
         url.pathname.startsWith("/agents/media/") ||
         url.pathname.startsWith("/agents/page-media/");
+      const wrenRoute = url.pathname === "/api/wren" || url.pathname.startsWith("/api/wren/");
+      if (wrenRoute && !auth && !localHosts.has(host) &&
+          (!config.ownerLogin || request.headers.get("tailscale-user-login")?.toLowerCase() !== config.ownerLogin.toLowerCase()))
+        return Response.json({ error: "Wren requires owner access." }, { status: 403 });
       const notesRoute =
         url.pathname === "/notes/api" ||
         url.pathname.startsWith("/notes/api/");
@@ -201,6 +205,11 @@ export function createGateway(config: GatewayConfig) {
       // The private backend credential is added only after ingress authorization; it never reaches a browser.
       if (ovisRoute && config.ovisToken)
         headers.set("authorization", `Bearer ${config.ovisToken}`);
+      if (wrenRoute) {
+        server.timeout(request, 60);
+        headers.set("host", monitor.host);
+        headers.delete("origin");
+      }
       if (notesRoute && stapp) {
         headers.set("host", stapp.host);
         headers.delete("origin");

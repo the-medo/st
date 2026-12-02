@@ -14,6 +14,13 @@ from .config import config_path, load_config
 
 
 CLASSIC_PORTFOLIO_ID = 12
+TOKENS_PER_TONNE = 5_000_000_000
+
+
+class WrenHTTPError(ValueError):
+    def __init__(self, status, path):
+        self.status = status
+        super().__init__(f"Wren returned HTTP {status} for {path}.")
 
 
 def wren_request(token, path, payload=None):
@@ -28,7 +35,7 @@ def wren_request(token, path, payload=None):
             conn.request("POST", path, body=json.dumps(payload), headers=headers)
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError(f"Wren returned HTTP {response.status} for {path}.")
+            raise WrenHTTPError(response.status, path)
         return json.load(response)
 
 
@@ -71,7 +78,7 @@ def classic_price_usd(token):
 
 
 def preview(token, total):
-    tonnes = total / 5_000_000_000
+    tonnes = total / TOKENS_PER_TONNE
     if total == 0:
         return tonnes, 0
     if not token.startswith("wren_test_"):

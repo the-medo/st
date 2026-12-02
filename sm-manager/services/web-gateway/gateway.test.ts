@@ -444,3 +444,27 @@ test("widget reads and completions use the private identity and a fixed upstream
       title:"Renamed", deadline:null, parse_dates:false}, idempotency_key:key});
   } finally { gateway.stop(true); backend.stop(true); }
 });
+
+test("Wren card endpoints require the owner and reach the monitor with a private host", async () => {
+  const backend = Bun.serve({ hostname: "127.0.0.1", port: 0,
+    fetch: (r) => Response.json({ host: r.headers.get("host"), path: new URL(r.url).pathname }),
+  });
+  const base = `http://127.0.0.1:${backend.port}`;
+  try {
+    for (const ownerLogin of [undefined, "owner@example.test"]) {
+      const gateway = createGateway({ port: 0, monitorOrigin: base, ovisOrigin: base,
+        publicOrigin: "https://st.example.test", ownerLogin });
+      try {
+        for (const [path, method] of [["/api/wren", "GET"], ["/api/wren/offset", "POST"]] as const) {
+          const url = `http://127.0.0.1:${gateway.port}${path}`;
+          for (const login of ["", "guest@example.test", "owner@example.test"]) {
+            const r = await fetch(url, { method, headers: { host: "st.example.test", "tailscale-user-login": login } });
+            if (ownerLogin && login === ownerLogin)
+              expect(await r.json()).toEqual({ host: new URL(base).host, path });
+            else expect(r.status).toBe(403);
+          }
+        }
+      } finally { gateway.stop(true); }
+    }
+  } finally { backend.stop(true); }
+});

@@ -16,6 +16,7 @@ def load_config(path=None):
         "codex_home": os.environ.get("CODEX_HOME", str(Path.home() / ".codex")),
         "codex_usage_import_dir": str(config_path().parent / "codex-usage"),
         "data_dir": str(Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "sm-manager"),
+        "wren_ledger_path": str(Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "sm-manager/wren.sqlite"),
         "interval": 10,
         "discovery_interval": 60,
         "scan_depth": 4,

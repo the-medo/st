@@ -3,6 +3,16 @@ import type { Page } from "playwright-core";
 
 export async function verifyTokenActivity(page: Page) {
   const full = page.url();
+  const history = [{ day: "2025-03-01", amount: 2500, currency: "USD" }];
+  let charges = 0;
+  await page.route("**/api/wren", route => route.fulfill({ json: { history, tokensPerTonne: 5_000_000_000, connected: true, pending: false, token: "fixture" } }));
+  await page.route("**/api/wren/quote", route => route.fulfill({ json: { amount: 2300, currency: "EUR", id: "fixture-quote" } }));
+  await page.route("**/api/wren/offset", route => {
+    assert.deepEqual(route.request().postDataJSON(), { quote: "fixture-quote" });
+    charges++;
+    history.unshift({ day: "2026-12-02", amount: 2300, currency: "EUR" });
+    return route.fulfill({ json: { state: "paid" } });
+  });
   const link = page.getByRole("link", { name: "Token activity", exact: true });
   const toggle = page.getByRole("button", { name: "Active chats", exact: true });
   assert.equal((await toggle.innerText()).trim(), "");
@@ -14,6 +24,21 @@ export async function verifyTokenActivity(page: Page) {
   const section = page.getByRole("region", { name: "Activity calendar" });
   await section.waitFor();
   assert.equal(new URL(page.url()).pathname, "/agents/token-activity");
+  const wren = page.getByRole("complementary", { name: "Wren carbon offsets" });
+  const buy = wren.getByRole("button", { name: "Offset 1 tonne" });
+  await buy.waitFor();
+  const balance = wren.locator(".wren-balance strong");
+  const beforePurchase = parseFloat(await balance.innerText());
+  assert.ok(beforePurchase > 1.5 && beforePurchase < 1.6);
+  await buy.click();
+  await wren.getByRole("button", { name: "Cancel" }).click();
+  assert.equal(charges, 0);
+  await buy.click();
+  await wren.getByRole("button", { name: "Confirm €23.00" }).click();
+  await wren.getByText("€23.00 + US$25.00", { exact: true }).waitFor();
+  assert.equal(charges, 1);
+  const afterPurchase = await balance.innerText();
+  assert.ok(Math.abs(parseFloat(afterPurchase) - beforePurchase + 1) < 0.0001);
   const trend = page.getByRole("region", { name: "Daily trend" });
   const palette = { codex: "rgb(88, 166, 255)", claude: "rgb(250, 151, 93)", antigravity: "rgb(115, 207, 180)" };
   for (const [agent, color] of Object.entries(palette)) {
@@ -61,6 +86,7 @@ export async function verifyTokenActivity(page: Page) {
   await page
     .getByRole("combobox", { name: "Activity year" })
     .selectOption("2025");
+  assert.equal(await balance.innerText(), afterPurchase);
   await section
     .getByRole("button", { name: "2025-01-01, 15 tokens", exact: true })
     .waitFor();
