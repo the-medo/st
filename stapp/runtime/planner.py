@@ -271,7 +271,9 @@ class Planner:
         self.cached_at = 0
 
     def listing(self, fresh=False):
-        if fresh or self.cache is None or time.monotonic() - self.cached_at > 3:
+        # Display frames can arrive every second; only poll storage once a minute.
+        # Writes clear this cache and an explicit refresh still bypasses it.
+        if fresh or self.cache is None or time.monotonic() - self.cached_at >= 60:
             self.cache = self.dav.all()
             self.cached_at = time.monotonic()
         # History is available through get_record without inflating every SSE

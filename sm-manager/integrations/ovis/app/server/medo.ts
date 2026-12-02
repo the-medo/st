@@ -10,11 +10,32 @@ import type { FirstMessages } from './workspace-routes.ts';
 import { homeSignIn, systemUsageContext } from './usage.ts';
 import { authorizedTranscript } from './transcript-store.ts';
 import { readBound } from './conversation-shared.ts';
+import { capabilities } from './runtime/capabilities.ts';
 
 import { HistoryChanged, type ConversationPage, type RecognizedConversation } from './conversation-shared.ts';
 
 const script = fileURLToPath(new URL('./medo-bridge.py', import.meta.url));
+let indexRead: Promise<any> | null = null;
 export async function medoCall(payload: Record<string, unknown>, timeoutMs = 75_000): Promise<any> {
+  if (payload.operation === 'index') {
+    // Concurrent browser/mobile polls share one read, never a cached mutation.
+    indexRead ??= callBridge(payload, timeoutMs).finally(() => { indexRead = null; });
+    return indexRead;
+  }
+  return callBridge(payload, timeoutMs);
+}
+
+async function callBridge(payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
+  if (payload.operation === 'index') {
+    if (capabilities().attach === 'hc') {
+      const { coreConnection } = await import('./herdr-core/runtime.ts');
+      // terminal.list already contains the full records. Use the existing framed
+      // connection once instead of spawning hc ls and hc get for every terminal.
+      const { terminals } = await coreConnection().call('terminal.list', {});
+      payload = { ...payload, terminals: terminals.filter((terminal) =>
+        terminal.state === 'live' && terminal.name?.startsWith('ovis-')) };
+    }
+  }
   const child = Bun.spawn(['python3', script], { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env } });
   child.stdin.write(JSON.stringify(payload));
   child.stdin.end();

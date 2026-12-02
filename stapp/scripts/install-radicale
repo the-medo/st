@@ -55,6 +55,8 @@ hosts = 127.0.0.1:{args.port}
 type = htpasswd
 htpasswd_filename = {users}
 htpasswd_encryption = bcrypt
+cache_logins = True
+cache_successful_logins_expiry = 60
 [rights]
 type = owner_only
 [storage]

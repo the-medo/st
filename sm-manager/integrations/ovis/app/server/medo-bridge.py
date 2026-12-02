@@ -552,9 +552,13 @@ def handle(p):
         agy_live = {}
         agy_saved = agy_sessions.load(sidebar.ROOT)
         agy_store = agy_sessions.store()
-        for terminal in sidebar.hc('ls', '--json')['terminals']:
+        # The Bun bridge supplies complete records from its persistent core
+        # connection. Direct CLI callers keep the existing fresh-read fallback.
+        supplied = p.get('terminals')
+        terminals = supplied if supplied is not None else sidebar.hc('ls', '--json')['terminals']
+        for terminal in terminals:
             if terminal.get('state') != 'live' or not (terminal.get('name') or '').startswith('ovis-'): continue
-            detail = sidebar.hc('get', terminal['address'], '--json')
+            detail = terminal if supplied is not None else sidebar.hc('get', terminal['address'], '--json')
             project = detail.get('labels', {}).get('medo.ovis.project')
             if not project: continue
             labels = detail.get('labels', {})

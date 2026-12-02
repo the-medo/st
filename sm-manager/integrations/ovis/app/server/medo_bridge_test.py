@@ -674,12 +674,27 @@ class AgyProviderTests(unittest.TestCase):
                 self.assertIsNone(bridge.agy_sessions.process_conversation(pid, self.store, proc))
         self.assertIsNone(bridge.agy_sessions.process_conversation(True, self.store, proc))
 
-    def index(self, terminals, details):
+    def index(self, terminals, details, supplied=False):
         with patch.object(bridge.sidebar, 'read_rows', return_value=[]), \
              patch.object(bridge.sidebar, 'catalog', side_effect=lambda **_: {'projects': [{**self.project, 'folders': [{'id': 'ideas', 'name': 'Ideas'}]}], 'chats': []}), \
              patch.object(bridge.sidebar, 'config', return_value={'projects': [self.project]}), \
              patch.object(bridge.sidebar, 'hc', side_effect=lambda *args: {'terminals': terminals} if args[0] == 'ls' else details.get(args[1], {})) as hc:
-            return bridge.handle({'operation': 'index'}), hc
+            payload = {'operation': 'index'}
+            if supplied:
+                payload['terminals'] = [details.get(t['address'], t) for t in terminals]
+            return bridge.handle(payload), hc
+
+    def test_index_uses_complete_core_records_without_per_terminal_processes(self):
+        terminal = {'address': 't1', 'name': 'ovis-key', 'state': 'live',
+                    'cwd': self.project['path'], 'pid': 50,
+                    'foreground': {'name': 'agy', 'pid': 51, 'cwd': self.project['path']},
+                    'labels': {'medo.ovis.project': 'fixture', 'medo.ovis.provider': 'agy',
+                               'medo.ovis.starting': '1'}}
+        with patch.object(bridge.agy_sessions, 'terminal_conversation', return_value=None):
+            legacy, _ = self.index([terminal], {'t1': terminal})
+            shared, hc = self.index([terminal], {'t1': terminal}, supplied=True)
+        self.assertEqual(shared, legacy)
+        hc.assert_not_called()
 
     def test_a_new_agy_terminal_is_a_draft_until_its_first_message_names_the_conversation(self):
         root = bridge.sidebar.ROOT

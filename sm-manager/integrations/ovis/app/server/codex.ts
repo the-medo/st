@@ -14,6 +14,7 @@ import { codexReadCall, codexReadSkills, selectedSkill } from "./skill-activity.
 import { trimOutput } from "./tool-output.ts";
 import type { TranscriptParser } from "./transcript-records.ts";
 import { ConversationReadPending, type FileIdentity, openBound, readBound } from "./conversation-shared.ts";
+import { readCachedHeader, readCachedRange } from "./transcript-read-cache.ts";
 import type { AgentInfo } from "../shared/herdr-api.generated.ts";
 import { agentGet, HerdrError, paneGet, paneProcessInfo, paneRead, sessionSnapshot, type ProcessInfo } from "./herdr/client.ts";
 import { kiroCodexProcess, kiroNested, kiroWrapper } from "./kiro-terminal.ts";
@@ -572,16 +573,8 @@ export async function paneCodexHomePlaced(paneId: string, configured?: string, k
 }
 
 function rolloutMetaLine(path: string): RecordValue | null {
-  // refused where a read bound the path to another file (openBound)
-  const fd = openBound(path);
-  try {
-    const buffer = Buffer.alloc(256 * 1024);
-    const length = readSync(fd, buffer, 0, buffer.length, 0);
-    const end = buffer.subarray(0, length).indexOf(0x0a);
-    if (end === -1 && length === buffer.length) throw new Error("rollout header longer than the read");
-    const header = record(JSON.parse(buffer.subarray(0, end === -1 ? length : end).toString("utf8")));
-    return header.type === "session_meta" ? header : null;
-  } finally { closeSync(fd); }
+  const header = record(JSON.parse(readCachedHeader(path)));
+  return header.type === "session_meta" ? header : null;
 }
 
 function rolloutHeader(path: string): RecordValue | null {
@@ -732,14 +725,8 @@ export function codexRolloutPath(path: string, codexHome: string): string | null
 }
 
 export function readRange(path: string, start: number, end: number): string {
-  // refused where a read bound the path to another file (openBound)
-  const fd = openBound(path);
-  try {
-    const buffer = Buffer.alloc(Math.max(0, end - start));
-    const length = readSync(fd, buffer, 0, buffer.length, start);
-    const text = buffer.subarray(0, length).toString("utf8");
-    return start > 0 ? text.slice(text.indexOf("\n") + 1) : text;
-  } finally { closeSync(fd); }
+  const text = readCachedRange(path, start, end);
+  return start > 0 ? text.slice(text.indexOf("\n") + 1) : text;
 }
 
 export interface QueuedQuestion { key: string; title: string; options: string[] }
@@ -1255,14 +1242,30 @@ export function codexTurnEnd(rollout: string): CodexTurnEnd {
   return end;
 }
 
+const lastTurnEnds = new Map<string, { signature: string; end: CodexTurnEnd }>();
+
 export async function codexLastTurnEnd(path: string, tailBytes = 256 * 1024): Promise<CodexTurnEnd> {
   const handle = await open(path, "r");
   try {
-    const { size } = await handle.stat();
+    const stat = await handle.stat({ bigint: true });
+    const signatureOf = (value: typeof stat) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}`;
+    const signature = signatureOf(stat);
+    const key = JSON.stringify([path, tailBytes]);
+    const previous = lastTurnEnds.get(key);
+    if (previous?.signature === signature) return previous.end;
+    const size = Number(stat.size);
     const start = Math.max(0, size - tailBytes);
     const buffer = Buffer.alloc(size - start);
-    await handle.read(buffer, 0, buffer.length, start);
-    return codexTurnEnd(buffer.toString("utf8"));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    const end = codexTurnEnd(buffer.subarray(0, bytesRead).toString("utf8"));
+    // Busy-status checks need the same answer until the rollout changes. Still
+    // open/stat on a hit so permission changes and file replacement take effect.
+    if (signatureOf(await handle.stat({ bigint: true })) === signature) {
+      lastTurnEnds.delete(key);
+      lastTurnEnds.set(key, { signature, end });
+      if (lastTurnEnds.size > 512) lastTurnEnds.delete(lastTurnEnds.keys().next().value!);
+    }
+    return end;
   } finally {
     await handle.close();
   }
@@ -3229,13 +3232,7 @@ function historyTailWithLead(path: string, budget: number, home: string): { text
   for (const segment of [{ path, end: statSync(path).size }, ...liveChain(path, home)]) {
     if (remaining <= 0) break;
     const start = Math.max(0, segment.end - remaining);
-    // refused where a read bound the path to another file (openBound), as readRange is
-    const fd = openBound(segment.path);
-    let read: string;
-    try {
-      const buffer = Buffer.alloc(Math.max(0, segment.end - start));
-      read = buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, start)).toString("utf8");
-    } finally { closeSync(fd); }
+    const read = readCachedRange(segment.path, start, segment.end);
     const cut = start > 0 ? read.indexOf("\n") : -1;
     if (start > 0) lead = cut < 0 ? read : read.slice(0, cut);
     chunks.unshift(start > 0 ? (cut < 0 ? "" : read.slice(cut + 1)) : read);

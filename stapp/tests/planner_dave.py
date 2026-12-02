@@ -65,6 +65,23 @@ class SharedPlanner(unittest.TestCase):
     def save(self, **args):
         return self.call("save", args)
 
+    def test_listing_polls_once_a_minute_but_refresh_and_writes_are_immediate(self):
+        with patch.object(adapter.time, "monotonic", return_value=100) as clock, \
+             patch.object(self.shared, "request", wraps=self.shared.request) as read:
+            self.call("list")
+            initial = read.call_count
+            clock.return_value = 159
+            self.call("list")
+            self.assertEqual(read.call_count, initial)
+            clock.return_value = 160
+            self.call("list")
+            self.assertGreater(read.call_count, initial)
+            initial = read.call_count
+            self.call("list", {"fresh": True})
+            self.assertGreater(read.call_count, initial)
+            task = self.save(kind="task", title="Immediate local edit")
+            self.assertIn(task["id"], [r["id"] for r in self.call("list")["records"]])
+
     def web_task(self, task_id):
         return self.shared.request("GET", "/api/tasks/" + task_id)
 

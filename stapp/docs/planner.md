@@ -11,6 +11,13 @@ creating, editing, completing or deleting in either interface affects the same
 resources. DAVe's session and cache databases are not an alternative content
 store. Radicale and DAVe's backend stay upstream.
 
+The faceplate may render every second, but planner listings reuse their result
+for 60 seconds. Explicit refreshes and successful local writes invalidate it
+immediately; edits made through another client appear within a minute. Radicale
+caches successful bcrypt logins for 60 seconds, avoiding a password hash check
+for every calendar request. The installer configures this in the private
+Radicale configuration under `[auth]`.
+
 Standard VTODO/VEVENT properties are authoritative in this mode; old
 `X-STAPP-DATA` properties are retained where supported but are no longer read.
 The default collection contains unassigned tasks and the existing calendar.
