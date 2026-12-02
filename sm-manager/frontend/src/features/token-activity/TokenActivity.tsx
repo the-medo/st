@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { usePoll } from "../../lib/api";
@@ -48,7 +48,7 @@ function History({ report }: { report: Activity }) {
         <div>
           <h1>Token activity</h1>
           <p>
-            All local projects <span>·</span> {report.timezone}
+            All projects <span>·</span> {report.timezone}
           </p>
         </div>
         <select
@@ -200,7 +200,7 @@ function History({ report }: { report: Activity }) {
         )}
       </section>
       <p className="token-footnote">
-        Totals include cached input and output tokens.
+        Local totals include cached input and output tokens. Days without a local Codex reading use the date and token total from your Codex account.
         {report.updated_at &&
           " Updated " +
             new Date(report.updated_at * 1000).toLocaleTimeString("en-GB", {
@@ -217,8 +217,16 @@ function History({ report }: { report: Activity }) {
 export default function TokenActivity({ returnTo }: { returnTo: string }) {
   const { data, error, refresh } = usePoll<Activity>(
     "/api/agent-token-activity",
-    15000,
+    60 * 60 * 1000,
+    true,
+    "when-stale",
   );
+  // On first install the initial response can arrive while the backfill is running.
+  useEffect(() => {
+    if (!data?.indexing || data.updated_at !== null) return;
+    const timer = setTimeout(refresh, 5000);
+    return () => clearTimeout(timer);
+  }, [data, refresh]);
   return (
     <article className="token-page">
       <Link to={returnTo} className="token-back">

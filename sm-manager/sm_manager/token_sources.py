@@ -2,11 +2,56 @@
 import json
 import sqlite3
 import subprocess
+import time
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from integrations.ovis.bridge.daemon_transport import DaemonConnection
+
 ZONE = ZoneInfo("Europe/Paris")
+
+
+def codex_account_days(socket_path):
+    """Fetch the same daily buckets as the Codex app using its signed-in local daemon."""
+    connection = DaemonConnection(socket_path)
+    try:
+        replies = iter(connection)
+        deadline = time.monotonic() + 15
+
+        def request(number, method, params=None):
+            message = {"id": number, "method": method}
+            if params is not None:
+                message["params"] = params
+            connection.write(json.dumps(message))
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Codex usage request timed out")
+                connection.socket.settimeout(remaining)
+                line = next(replies, None)
+                if line is None:
+                    raise ConnectionError("Codex disconnected")
+                reply = json.loads(line)
+                if reply.get("id") == number and "method" not in reply:
+                    if "error" in reply:
+                        raise ValueError(f"Codex rejected {method}")
+                    return reply["result"]
+
+        request(1, "initialize", {"clientInfo": {"name": "st_token_activity", "version": "1.0"}})
+        connection.write(json.dumps({"method": "initialized", "params": {}}))
+        buckets = request(2, "account/usage/read").get("dailyUsageBuckets")
+        if not isinstance(buckets, list):
+            raise ValueError("Codex did not return daily usage")
+        days = {}
+        for bucket in buckets:
+            day, tokens = bucket["startDate"], bucket["tokens"]
+            if date.fromisoformat(day).isoformat() != day or type(tokens) is not int or not 0 <= tokens < 2**63:
+                raise ValueError("Invalid Codex usage bucket")
+            days[day] = tokens
+        return days
+    finally:
+        connection.terminate()
 
 
 def record(identity, timestamp, tokens):

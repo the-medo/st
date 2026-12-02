@@ -38,8 +38,10 @@ data, not collected history. Review changes to the host transform when importing
 new upstream modules with browser-global use. Full native Ovis mobile/desktop,
 relay-hosted shell and root-level PWA integration are separate release gates.
 
-The Conversations sidebar links to `/agents/token-activity`. This host view
-follows the supplied year-calendar design and spans all local projects. The
-monitor indexes usage from Codex rollouts and archives, Claude Code responses,
-and Antigravity steps in `history.sqlite`. Token records survive the resource
-sample retention window and source log rotation. Days use Europe/Paris time.
+The Conversations footer links to `/agents/token-activity` beside the chat archive
+toggle. The monitor indexes Codex rollouts and archives, Claude Code responses,
+and Antigravity steps in `history.sqlite`. It refreshes hourly and retains token
+records after source log rotation. Local events use Europe/Paris time. For a day
+without a local Codex reading, S.T. uses the signed-in Codex app's daily bucket
+from `account/usage/read`, preserving its published date. S.T. saves these
+buckets independently so the history survives a temporary account outage.

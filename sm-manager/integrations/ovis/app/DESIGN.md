@@ -6873,7 +6873,7 @@ list; encoded image bytes never become activity text. No code or artwork was cop
 
 ## S.T. token activity
 
-The host supplies a Token activity link in the Conversations sidebar. Its separate
+The host places Token activity beside the chat archive toggle in the Conversations footer. Its separate
 view follows the owner's year-calendar reference because the daily comparison
 spans Codex, Claude Code and Antigravity across projects. The host keeps the
 current conversation mounted while the calendar is open.

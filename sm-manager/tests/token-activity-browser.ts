@@ -4,6 +4,12 @@ import type { Page } from "playwright-core";
 export async function verifyTokenActivity(page: Page) {
   const full = page.url();
   const link = page.getByRole("link", { name: "Token activity", exact: true });
+  const toggle = page.getByRole("button", { name: "Active chats", exact: true });
+  assert.equal((await toggle.innerText()).trim(), "");
+  assert.equal(await toggle.evaluate(el => el.parentElement?.tagName), "FOOTER");
+  assert.equal(await toggle.evaluate(el => el.nextElementSibling?.getAttribute("aria-label")), "Token activity");
+  await toggle.click();
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
   await link.click();
   const section = page.getByRole("region", { name: "Activity calendar" });
   await section.waitFor();

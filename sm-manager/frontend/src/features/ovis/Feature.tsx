@@ -53,8 +53,8 @@ export default function Feature({ workmode }: { workmode: boolean }) {
           <FileReader target={reader} />
         ) : (
           <App hostShortcuts={agentsShortcuts} hostArtifacts={agentsArtifacts}
-            sidebarLink={<Link className="st-token-link" to={withWorkmode("/agents/token-activity", workmode)}>
-              <ChartNoAxesColumnIncreasing size={16} aria-hidden="true" />Token activity
+            sidebarLink={<Link className="st-token-link" aria-label="Token activity" title="Token activity" to={withWorkmode("/agents/token-activity", workmode)}>
+              <ChartNoAxesColumnIncreasing size={16} aria-hidden="true" /><span>Token activity</span>
             </Link>} />
         )}
       </SettingsProvider>

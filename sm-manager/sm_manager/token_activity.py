@@ -9,7 +9,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from .token_sources import ZONE, database_steps, read_log, sources
+from .token_sources import ZONE, codex_account_days, database_steps, read_log, sources
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_token_events (
@@ -20,6 +20,9 @@ CREATE INDEX IF NOT EXISTS agent_token_days ON agent_token_events(day,agent,toke
 CREATE TABLE IF NOT EXISTS agent_token_files (
     path TEXT PRIMARY KEY, inode INTEGER, size INTEGER, modified INTEGER,
     marker TEXT, offset INTEGER, previous INTEGER
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS codex_account_days (
+    day TEXT PRIMARY KEY, tokens INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS agent_token_sync (id INTEGER PRIMARY KEY, finished INTEGER);
 """
@@ -46,6 +49,7 @@ class TokenActivity:
                       Path(config.get("claude_home") or os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"),
                       Path(config.get("antigravity_home") or os.getenv("ANTIGRAVITY_APP_DATA_DIR") or
                            Path.home() / ".gemini/antigravity-cli"))
+        self.codex_socket = os.getenv("ST_OVIS_CODEX_SOCKET") or self.roots[0] / "app-server-control/app-server-control.sock"
         self.stop = threading.Event()
         self.errors = []
         self.scanning = True
@@ -102,6 +106,14 @@ class TokenActivity:
                     except (OSError, sqlite3.Error, ValueError, IndexError, TypeError, KeyError, OverflowError):
                         logging.warning("Could not index a %s token history file", agent, exc_info=True)
                         failures.add(agent)
+                try:
+                    account_days = codex_account_days(self.codex_socket)
+                except (OSError, EOFError, ValueError, KeyError, TypeError):
+                    failures.add("Codex account")
+                    logging.warning("Could not refresh Codex account token history", exc_info=True)
+                else:
+                    with db:
+                        db.executemany("INSERT OR REPLACE INTO codex_account_days VALUES (?,?)", account_days.items())
                 with db:
                     db.execute("INSERT OR REPLACE INTO agent_token_sync VALUES (1,?)", (int(time.time()),))
         finally:
@@ -115,7 +127,7 @@ class TokenActivity:
             except (OSError, sqlite3.Error):
                 self.errors = ["history"]
                 logging.exception("Could not refresh token activity")
-            self.stop.wait(60)
+            self.stop.wait(60 * 60)
 
     def report(self):
         today = datetime.now(ZONE).date().isoformat()
@@ -125,6 +137,10 @@ class TokenActivity:
                     SELECT day, agent, SUM(tokens) FROM agent_token_events WHERE day<=?
                     GROUP BY day,agent ORDER BY day""", (today,)):
                 days.setdefault(day, {})[agent] = total
+            # Account buckets can span devices and have no timestamp for re-bucketing.
+            # Fill gaps by the published day. A local reading wins on overlap.
+            for day, tokens in db.execute("SELECT day,tokens FROM codex_account_days WHERE day<=? AND tokens>0", (today,)):
+                days.setdefault(day, {}).setdefault("codex", tokens)
             sync = db.execute("SELECT finished FROM agent_token_sync WHERE id=1").fetchone()
-        return {"days": days, "today": today, "timezone": ZONE.key,
+        return {"days": dict(sorted(days.items())), "today": today, "timezone": ZONE.key,
                 "updated_at": sync[0] if sync else None, "indexing": self.scanning, "errors": self.errors}

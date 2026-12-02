@@ -19,7 +19,7 @@ export function usePoll<T>(
   path: string | null,
   interval = 10000,
   active = true,
-  pollWhenHidden = false,
+  visibility: boolean | "when-stale" = false,
 ) {
   const [value, setValue] = useState<{
     path: string;
@@ -33,16 +33,18 @@ export function usePoll<T>(
     if (!path || !active) return;
     let stopped = false;
     let pending = false;
+    let lastSuccess = 0;
     const abort = new AbortController();
     const fetchNow = async () => {
-      if ((!pollWhenHidden && document.hidden) || pending || stopped) return;
+      if ((visibility !== true && document.hidden) || pending || stopped) return;
       pending = true;
       try {
         const data = await api<T>(path, {
           signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
         });
         if (!stopped) {
-          setValue({ path, data, at: Date.now() });
+          lastSuccess = Date.now();
+          setValue({ path, data, at: lastSuccess });
           setError("");
         }
       } catch (cause) {
@@ -56,15 +58,23 @@ export function usePoll<T>(
     };
     setError("");
     void fetchNow();
-    const timer = setInterval(() => void fetchNow(), interval);
-    document.addEventListener("visibilitychange", fetchNow);
+    let timer = setInterval(fetchNow, interval);
+    const onVisibilityChange = () => {
+      if (visibility === "when-stale") {
+        if (document.hidden || Date.now() - lastSuccess < interval) return;
+        clearInterval(timer);
+        timer = setInterval(fetchNow, interval);
+      }
+      void fetchNow();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       stopped = true;
       abort.abort();
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", fetchNow);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [path, interval, active, revision, pollWhenHidden]);
+  }, [path, interval, active, revision, visibility]);
   return {
     data: value?.path === path ? value.data : null,
     at: value?.at ?? 0,

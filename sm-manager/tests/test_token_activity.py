@@ -7,6 +7,7 @@ import unittest
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from sm_manager.token_activity import TokenActivity
 
@@ -17,6 +18,9 @@ class TokenHistoryTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         self.config = {key: root / key for key in ("data_dir", "codex_home", "claude_home", "antigravity_home")}
+        account = patch("sm_manager.token_activity.codex_account_days", return_value={})
+        self.account_days = account.start()
+        self.addCleanup(account.stop)
         self.history = TokenActivity(self.config)
         self.timestamp = "2026-03-29T22:30:00Z"  # March 30 after the Paris spring clock change.
 
@@ -51,6 +55,25 @@ class TokenHistoryTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), expected)
         shutil.rmtree(self.config["codex_home"])
         self.assertEqual(self.snapshot(), expected)
+
+    def test_account_backfill_keeps_local_days_and_survives_partial_responses_and_outages(self):
+        day = "2026-02-12"
+        self.account_days.return_value = {day: 12345, "2026-03-30": 120, "2026-04-04": 1}
+        self.file("codex_home", "sessions/a.jsonl").write_text(self.codex(100, 100))
+        self.assertEqual(self.snapshot(), {day: {"codex": 12345}, "2026-03-30": {"codex": 100},
+                                          "2026-04-04": {"codex": 1}})
+        self.account_days.return_value = {day: 12000}
+        self.history = TokenActivity(self.config)
+        self.assertEqual(self.snapshot()[day], {"codex": 12000})
+        self.account_days.side_effect = TimeoutError()
+        with self.assertLogs(level="WARNING"):
+            self.history.sync()
+        report = self.history.report()
+        self.assertEqual(report["days"]["2026-04-04"], {"codex": 1})
+        self.assertEqual(report["errors"], ["Codex account"])
+        self.file("codex_home", "sessions/february.jsonl").write_text(self.codex(15, 15, day + "T12:15:00Z"))
+        self.account_days.side_effect = None
+        self.assertEqual(self.snapshot()[day], {"codex": 15})
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd unavailable")
     def test_compressed_rollout_and_replaced_source(self):
