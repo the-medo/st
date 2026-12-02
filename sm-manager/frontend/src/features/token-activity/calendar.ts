@@ -14,6 +14,8 @@ export type Activity = {
 };
 export type CalendarMode = "Daily" | "Weekly" | "Cumulative";
 export type Day = Counts & { date: string };
+export type DateRange = { start: string; end: string };
+export type ActivityHover = DateRange & { source: "calendar" | "trend" | "cumulative" };
 export const sum = (counts: Partial<Counts>) =>
   (counts.codex ?? 0) + (counts.claude ?? 0) + (counts.antigravity ?? 0);
 
@@ -86,6 +88,16 @@ export function cumulativeDays(days: Day[]): Day[] {
     totals = add(totals, day);
     return { date: day.date, ...totals };
   });
+}
+
+// Keep the chosen window size while making an inspected calendar range visible.
+export function trendDays(days: Day[], length: number, inspected: DateRange | null) {
+  let start = Math.max(0, days.length - length);
+  if (inspected && days[start] && inspected.start < days[start]!.date) {
+    const end = days.findIndex(day => day.date === inspected.end);
+    if (end >= 0) start = Math.max(0, end + 1 - length);
+  }
+  return days.slice(start, start + length);
 }
 
 export function calendarCells(

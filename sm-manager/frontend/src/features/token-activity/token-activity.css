@@ -199,7 +199,7 @@
   aspect-ratio: auto;
   height: 56px;
 }
-.token-page .token-cell:is(:hover, :focus-visible) {
+.token-page .token-cell:is(:hover, :focus-visible, [data-highlighted="true"]) {
   outline: 2px solid var(--ink);
   outline-offset: -1px;
 }
@@ -366,12 +366,29 @@
 
 .token-plot-canvas { position: relative; }
 .token-plot-canvas svg { display: block; }
+.token-chart-tooltip { position: absolute; max-width: 100%; }
+.token-chart-crosshair {
+  stroke: var(--ink);
+  stroke-dasharray: 3 4;
+  opacity: .65;
+}
+.token-chart-band {
+  fill: var(--accent);
+  fill-opacity: .12;
+  stroke: var(--accent);
+  stroke-opacity: .45;
+}
 .token-running-total { color: var(--ink); }
-.token-chart-cursor {
+.token-page .token-chart-cursor {
   position: absolute;
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-sizing: border-box;
   opacity: 0;
   cursor: crosshair;
+  touch-action: pan-y;
 }
 .token-plot-canvas:has(.token-chart-cursor:focus-visible) {
   outline: 2px solid var(--accent);
