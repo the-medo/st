@@ -1,0 +1,13 @@
+[Unit]
+Description=S.T. Faceplate Steam Machine LED strip
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/lib/stapp/faceplate_leds.py serve
+EnvironmentFile=%h/.config/stapp/faceplate-leds.env
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target

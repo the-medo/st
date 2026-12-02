@@ -114,6 +114,17 @@ class Daemon(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=3) as response:
             return response.read(), response.headers
 
+    def test_led_selection_stream(self):
+        path = "/api/events?selection_only=true"
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            self.http(path)
+        self.assertEqual(denied.exception.code, 401)
+        display = json.loads(self.http("/api/display", "test-panel")[0])
+        request = urllib.request.Request(self.url + path, headers={"Authorization": "Bearer test-panel"})
+        with urllib.request.urlopen(request, timeout=3) as response:
+            event = next(line for line in response if line.startswith(b"data:"))
+        self.assertEqual(json.loads(event[5:]), {key: display[key] for key in ("view", "spec")})
+
     def test_shared_theme_survives_restart(self):
         def select(value, token="test-panel"):
             request = urllib.request.Request(

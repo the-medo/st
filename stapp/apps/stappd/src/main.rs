@@ -10,7 +10,7 @@ mod store;
 use anyhow::{bail, Context, Result};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path as Param, State},
+    extract::{DefaultBodyLimit, Path as Param, Query, State},
     http::{header, HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -276,14 +276,37 @@ async fn edit_record(
         EditResult::Conflict => Err((StatusCode::CONFLICT, "Record has changed".into())),
     }
 }
-async fn updates(State(a): State<App>, h: HeaderMap) -> Result<impl IntoResponse, HttpError> {
+#[derive(serde::Deserialize, Default)]
+struct EventOptions {
+    #[serde(default)]
+    selection_only: bool,
+}
+
+async fn updates(
+    State(a): State<App>,
+    Query(options): Query<EventOptions>,
+    h: HeaderMap,
+) -> Result<impl IntoResponse, HttpError> {
     use axum::response::sse::{Event, KeepAlive, Sse};
     auth(&a, &h)?;
-    let stream = async_stream::stream! {let mut last=String::new();loop{
-        let current=display_snapshot(&a).await.map(|s|s.to_string()).unwrap_or_default();
-        if !current.is_empty()&&current!=last{last=current.clone();yield Ok::<_,std::convert::Infallible>(Event::default().data(current));}
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }};
+    let stream = async_stream::stream! {
+        let mut last = String::new();
+        loop {
+            let snapshot = if options.selection_only {
+                a.store.lock().unwrap().view_selection()
+            } else {
+                display_snapshot(&a).await
+            };
+            if let Ok(value) = snapshot {
+                let current = value.to_string();
+                if current != last {
+                    yield Ok::<_, std::convert::Infallible>(Event::default().data(&current));
+                    last = current;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 async fn upload_frame(
