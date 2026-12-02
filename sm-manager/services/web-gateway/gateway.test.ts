@@ -34,6 +34,7 @@ test("cross-site links open app pages without allowing cross-site APIs or embedd
       "/github",
       "/agents",
       "/agents/chat/example",
+      "/agents/token-activity",
       "/agents/session/example",
       "/assistant",
       "/artifacts",
@@ -45,6 +46,7 @@ test("cross-site links open app pages without allowing cross-site APIs or embedd
       expect((await request(path)).status).toBe(200);
     for (const path of [
       "/api/snapshot",
+      "/api/agent-token-activity",
       "/api/night-mode",
       "/agents/api/medo/catalog",
       "/agents/ws",

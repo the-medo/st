@@ -1,5 +1,5 @@
 import { RecentConversations } from "../components/RecentConversations";
-import { isWorkmode } from "../lib/workmode";
+import { isWorkmode, withWorkmode } from "../lib/workmode";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { Home } from "../features/Home";
@@ -12,6 +12,7 @@ import { Agents } from "../features/ovis/Agents";
 import { ShortcutIndicator } from "../components/ShortcutIndicator";
 import { useSidebarShortcuts } from "./useSidebarShortcuts";
 import { MainNavigation, navigation } from "./MainNavigation";
+const TokenActivity = lazy(() => import("../features/token-activity/TokenActivity"));
 const Overview = lazy(() =>
   import("../features/Overview").then((m) => ({ default: m.Overview })),
 );
@@ -56,8 +57,9 @@ export function App() {
   const config = usePoll<UiConfig>("/api/ui-config", 60000);
   const { snapshot: monitor, projects } = useMonitor();
   const planner = location.pathname.startsWith("/planner/");
-  const agents =
-    location.pathname === "/agents" || location.pathname.startsWith("/agents/");
+  const tokenActivity = location.pathname === "/agents/token-activity";
+  const agents = !tokenActivity && (
+    location.pathname === "/agents" || location.pathname.startsWith("/agents/"));
   const notes =
     location.pathname === "/notes" || location.pathname.startsWith("/notes/");
   const [notesOpened, setNotesOpened] = useState(notes);
@@ -74,7 +76,7 @@ export function App() {
       : monitor.data.stale
         ? "Stale"
         : "Connected";
-  const title = agents
+  const title = tokenActivity ? "Token activity" : agents
     ? agentsTitle
     : notes
       ? "Notes"
@@ -134,13 +136,13 @@ export function App() {
             <Notice retry={config.refresh}>{config.error}</Notice>
           )}
           <Suspense fallback={<Notice>Loading page…</Notice>}>
-            {monitor.error && location.pathname !== "/" && (
+            {monitor.error && !tokenActivity && location.pathname !== "/" && (
               <Notice retry={monitor.refresh}>
                 {monitor.error}. Showing any last known readings.
               </Notice>
             )}
-            {monitor.data?.stale && <Notice>Monitor samples are stale.</Notice>}
-            {location.pathname !== "/" &&
+            {!tokenActivity && monitor.data?.stale && <Notice>Monitor samples are stale.</Notice>}
+            {!tokenActivity && location.pathname !== "/" &&
               monitor.data?.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
             <Routes>
               <Route
@@ -169,6 +171,7 @@ export function App() {
                 <Route key={String(path)} path={`/${path}`} element={element} />
               ))}
               <Route path="/planner/*" element={null} />
+              <Route path="/agents/token-activity" element={<TokenActivity returnTo={withWorkmode(agentsAddress.current, workmode)} />} />
               <Route path="/agents/*" element={null} />
               <Route path="/notes" element={null} />
               <Route path="/notes/*" element={null} />

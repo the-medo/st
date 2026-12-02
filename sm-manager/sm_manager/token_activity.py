@@ -1,0 +1,130 @@
+"""Durable token activity for the Agents calendar, independent of sample retention."""
+import hashlib
+import logging
+import os
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+from .token_sources import ZONE, database_steps, read_log, sources
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS agent_token_events (
+    agent TEXT NOT NULL, event TEXT NOT NULL, day TEXT NOT NULL, tokens INTEGER NOT NULL,
+    PRIMARY KEY (agent,event)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS agent_token_days ON agent_token_events(day,agent,tokens);
+CREATE TABLE IF NOT EXISTS agent_token_files (
+    path TEXT PRIMARY KEY, inode INTEGER, size INTEGER, modified INTEGER,
+    marker TEXT, offset INTEGER, previous INTEGER
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS agent_token_sync (id INTEGER PRIMARY KEY, finished INTEGER);
+"""
+
+UPSERT = """INSERT INTO agent_token_events VALUES (?,?,?,?)
+    ON CONFLICT(agent,event) DO UPDATE SET
+        day=MIN(day,excluded.day), tokens=MAX(tokens,excluded.tokens)
+    WHERE day>excluded.day OR tokens<excluded.tokens"""
+
+
+def log_marker(path, offset):
+    # A rewritten log can grow past the old offset without changing its inode.
+    start = max(0, offset - 256)
+    with path.open("rb") as stream:
+        stream.seek(start)
+        return hashlib.sha256(stream.read(offset - start)).hexdigest()
+
+
+class TokenActivity:
+    def __init__(self, config):
+        self.database = Path(config["data_dir"]) / "history.sqlite"
+        self.database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.roots = (Path(config["codex_home"]),
+                      Path(config.get("claude_home") or os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"),
+                      Path(config.get("antigravity_home") or os.getenv("ANTIGRAVITY_APP_DATA_DIR") or
+                           Path.home() / ".gemini/antigravity-cli"))
+        self.stop = threading.Event()
+        self.errors = []
+        self.scanning = True
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    def import_file(self, db, agent, path, stat):
+        marker = ""
+        if path.suffix == ".db":
+            try:
+                log = Path(str(path) + "-wal").stat()
+                marker = f"{log.st_ino}/{log.st_size}/{log.st_mtime_ns}"
+            except FileNotFoundError:
+                pass
+        signature = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        cursor = db.execute("SELECT inode,size,modified,marker,offset,previous FROM agent_token_files WHERE path=?",
+                            (str(path),)).fetchone()
+        if cursor and cursor[:3] == signature and (path.suffix != ".db" or marker == cursor[3]):
+            return
+        offset = previous = 0
+        if path.suffix == ".db":
+            rows = database_steps(path)
+        else:
+            if (cursor and path.suffix == ".jsonl" and cursor[0] == stat.st_ino
+                    and stat.st_size > cursor[1] and cursor[3] == log_marker(path, cursor[4])):
+                offset, previous = cursor[4:]
+            rows, offset, previous = read_log(agent, path, offset, previous)
+            if path.suffix == ".jsonl":
+                marker = log_marker(path, offset)
+        # Counters and their cursor advance atomically. Replaying a rotated or
+        # truncated file is safe, and removing a source never erases history.
+        with db:
+            db.executemany(UPSERT, ((agent, *row) for row in rows))
+            db.execute("INSERT OR REPLACE INTO agent_token_files VALUES (?,?,?,?,?,?,?)",
+                       (str(path), *signature, marker, offset, previous))
+
+    def sync(self):
+        failures = set()
+        self.scanning = True
+        try:
+            files = []
+            for agent, path in sources(*self.roots):
+                try:
+                    files.append((agent, path, path.stat()))
+                except FileNotFoundError:
+                    continue
+            with closing(sqlite3.connect(self.database, timeout=10)) as db:
+                for agent, path, stat in sorted(files, key=lambda item: -item[2].st_mtime_ns):
+                    if self.stop.is_set():
+                        return
+                    try:
+                        self.import_file(db, agent, path, stat)
+                    except (OSError, sqlite3.Error, ValueError, IndexError, TypeError, KeyError, OverflowError):
+                        logging.warning("Could not index a %s token history file", agent, exc_info=True)
+                        failures.add(agent)
+                with db:
+                    db.execute("INSERT OR REPLACE INTO agent_token_sync VALUES (1,?)", (int(time.time()),))
+        finally:
+            self.errors = sorted(failures)
+            self.scanning = False
+
+    def run(self):
+        while not self.stop.is_set():
+            try:
+                self.sync()
+            except (OSError, sqlite3.Error):
+                self.errors = ["history"]
+                logging.exception("Could not refresh token activity")
+            self.stop.wait(60)
+
+    def report(self):
+        today = datetime.now(ZONE).date().isoformat()
+        with closing(sqlite3.connect(self.database, timeout=3)) as db:
+            days = {}
+            for day, agent, total in db.execute("""
+                    SELECT day, agent, SUM(tokens) FROM agent_token_events WHERE day<=?
+                    GROUP BY day,agent ORDER BY day""", (today,)):
+                days.setdefault(day, {})[agent] = total
+            sync = db.execute("SELECT finished FROM agent_token_sync WHERE id=1").fetchone()
+        return {"days": days, "today": today, "timezone": ZONE.key,
+                "updated_at": sync[0] if sync else None, "indexing": self.scanning, "errors": self.errors}

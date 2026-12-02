@@ -37,3 +37,9 @@ real chat or a live terminal. Fixtures under `app/site/demo` are upstream demo
 data, not collected history. Review changes to the host transform when importing
 new upstream modules with browser-global use. Full native Ovis mobile/desktop,
 relay-hosted shell and root-level PWA integration are separate release gates.
+
+The Conversations sidebar links to `/agents/token-activity`. This host view
+follows the supplied year-calendar design and spans all local projects. The
+monitor indexes usage from Codex rollouts and archives, Claude Code responses,
+and Antigravity steps in `history.sqlite`. Token records survive the resource
+sample retention window and source log rotation. Days use Europe/Paris time.

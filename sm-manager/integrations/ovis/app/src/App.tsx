@@ -254,7 +254,7 @@ function Brand() {
   );
 }
 
-export function App({ hostShortcuts, hostArtifacts }: { hostShortcuts?: HostShortcuts; hostArtifacts?: HostArtifacts } = {}) {
+export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink?: ReactNode; hostShortcuts?: HostShortcuts; hostArtifacts?: HostArtifacts } = {}) {
   const t = useT();
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
   const { settings, resolvedTheme, resolvedEntry, hostAppearance, update: updateSettings } = useSettings();
@@ -1247,7 +1247,7 @@ export function App({ hostShortcuts, hostArtifacts }: { hostShortcuts?: HostShor
           <RenderBoundary resetKey={null} fallback={(retry) => <RegionCrash message={t("The sidebar can't be shown.")} retry={retry} />}>
             <CrashProbe region="sidebar" />
             {import.meta.env.VITE_MEDO_PROJECTS === "1" ? <MedoProjects selectedPaneId={newConversation ? null : selectedPaneId} hostShortcuts={hostShortcuts} selectedThreadId={newConversation ? null : savedThreadId} onCatalog={setCatalog} composing={newConversation !== null}
-              projectArtifacts={hostArtifacts?.projectLink}
+              projectArtifacts={hostArtifacts?.projectLink} sidebarLink={sidebarLink}
               onNew={(page) => { setNewConversation({ ...page, key: ++newConversationKey.current }); setDrawerOpen(false); setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}
               onRead={(chat) => { setNewConversation(null); setSavedThreadId(chat.id); setDrawerOpen(false); }}
               headerActions={stConversations ? (wideScreen ? (!sidebarCollapsed && sidebarToggle) : <button type="button" aria-label={t("Close workspace list")} title={t("Close workspace list")} onClick={() => setDrawerOpen(false)}><X size={18} /></button>) : undefined}

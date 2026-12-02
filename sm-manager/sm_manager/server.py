@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .collector import Collector, cleanup_plan
 from .air_quality import AirQuality
+from .token_activity import TokenActivity
 from .dbs import read_db_catalog
 from .history import RETENTION_HOURS
 from .github import GitHubDashboard
@@ -68,7 +69,7 @@ def read_faceplate_frame(path):
     return {"display": "SCR-SM1", "timestamp": timestamp, "image": image}
 
 
-def handler_for(collector, config, air_quality=None, night_control=night_request, github=None):
+def handler_for(collector, config, air_quality=None, night_control=night_request, github=None, token_activity=None):
     github = github if github is not None else GitHubDashboard(config)
     token = secrets.token_urlsafe(32)
     dave = DaveBridge(config["dave_port"], config["dave_credentials_path"]) if config.get("dave_port") else None
@@ -299,6 +300,10 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                     return self.respond(200, {**assistant.status(), "token": token})
                 if url.path == "/api/github":
                     return self.respond(200, github.get(force=parse_qs(url.query).get("refresh") == ["1"]))
+                if url.path == "/api/agent-token-activity":
+                    if token_activity is None:
+                        return self.respond(503, {"error": "Token activity collector unavailable"})
+                    return self.respond(200, token_activity.report())
                 if url.path == "/api/ui-config":
                     return self.respond(200, ui_config(config))
                 if url.path == "/api/air-quality":
@@ -416,9 +421,12 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
 def serve(config):
     collector = Collector(config)
     air_quality = AirQuality(config)
-    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler_for(collector, config, air_quality))
+    activity = TokenActivity(config)
+    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler_for(collector, config, air_quality, token_activity=activity))
     air_thread = threading.Thread(target=air_quality.run, name="air-quality", daemon=True)
     air_thread.start()
+    token_thread = threading.Thread(target=activity.run, name="agent-token-activity", daemon=True)
+    token_thread.start()
     thread = threading.Thread(target=collector.run, name="collector", daemon=True)
     thread.start()
     logging.info("SM Manager listening at http://127.0.0.1:%s", config["port"])
@@ -428,6 +436,8 @@ def serve(config):
         pass
     finally:
         server.server_close()
+        activity.stop.set()
+        token_thread.join(timeout=10)
         air_quality.stop_event.set()
         air_thread.join(timeout=15)
         if not air_thread.is_alive():
