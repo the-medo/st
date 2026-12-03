@@ -196,12 +196,28 @@ class Daemon(unittest.TestCase):
         self.assertEqual((state["theme"], state["view"]), ("dune", "clock"))
 
     def test_faceplate_link_from_another_site(self):
+        self.stop()
+        web = self.data / "web"
+        workshop = web / "droid-world" / "workshop" / "index.html"
+        workshop.parent.mkdir(parents=True)
+        (web / "index.html").write_text("<title>House map</title>")
+        workshop.write_text("<title>Model workshop</title>")
+        self.env["STAPP_WEB"] = str(web)
+        self.start()
+
         link = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
         path = "/?house=map"
-        request = urllib.request.Request(self.url + path, headers=link)
-        with urllib.request.urlopen(request, timeout=3) as response:
-            self.assertEqual(response.headers.get_content_type(), "text/html")
-            self.assertIn(b'id="app"', response.read())
+        gallery = "/droid-world/workshop/index.html"
+        for target, dest, title in [
+            (path, "document", b"House map"),
+            (path, "empty", b"House map"),
+            (gallery, "document", b"Model workshop"),
+        ]:
+            with self.subTest(target=target, dest=dest):
+                req = urllib.request.Request(self.url + target, headers=link | {"Sec-Fetch-Dest": dest})
+                with urllib.request.urlopen(req, timeout=3) as response:
+                    self.assertEqual(response.headers.get_content_type(), "text/html")
+                    self.assertIn(title, response.read())
 
         for target, method, headers in [
             (path, "GET", {"Sec-Fetch-Dest": "iframe"}),
@@ -209,6 +225,9 @@ class Daemon(unittest.TestCase):
             (path, "GET", {"Origin": "https://other.invalid"}),
             (path, "GET", {"Host": "other.invalid"}),
             (path, "POST", {}),
+            (gallery, "GET", {"Sec-Fetch-Dest": "iframe"}),
+            ("/droid-world/workshop/models.js", "GET", {}),
+            ("/droid-world/state.json", "GET", {"Sec-Fetch-Dest": "empty"}),
             ("/api/display", "GET", {}),
         ]:
             with self.subTest(target=target, method=method, headers=headers):

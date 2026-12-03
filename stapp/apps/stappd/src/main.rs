@@ -95,15 +95,19 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
     let loopback_host =
         host.split(':').next() == Some("127.0.0.1") || host.split(':').next() == Some("localhost");
     let trusted_notes_proxy = path.starts_with("/api/notes") && loopback_host && is_gateway(&a, h);
-    // A link from another site can open the static faceplate shell in its own tab.
-    let shell_navigation = req.method() == Method::GET
-        && path == "/"
+    let faceplate_shell = path == "/";
+    let preview_page = faceplate_shell || path == "/droid-world/workshop/index.html";
+    // Chromium forwards the shell navigation through its offline service worker
+    // with destination "empty". The request still has mode "navigate".
+    let preview_navigation = preview_page
+        && req.method() == Method::GET
         && h.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
-        && h.get("sec-fetch-dest").is_some_and(|v| v == "document");
+        && h.get("sec-fetch-dest")
+            .is_some_and(|v| v == "document" || (faceplate_shell && v == "empty"));
     if !trusted_notes_proxy
         && (!(host == a.origin.trim_start_matches("https://") || loopback_host)
             || origin.is_some_and(|o| o != a.origin)
-            || (h.get("sec-fetch-site").is_some_and(|v| v == "cross-site") && !shell_navigation))
+            || (h.get("sec-fetch-site").is_some_and(|v| v == "cross-site") && !preview_navigation))
     {
         return StatusCode::FORBIDDEN.into_response();
     }
