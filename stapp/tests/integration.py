@@ -118,7 +118,8 @@ class Daemon(unittest.TestCase):
         path = "/api/events?selection_only=true"
         with self.assertRaises(urllib.error.HTTPError) as denied:
             self.http(path)
-        self.assertEqual(denied.exception.code, 401)
+        with denied.exception as response:
+            self.assertEqual(response.code, 401)
         display = json.loads(self.http("/api/display", "test-panel")[0])
         request = urllib.request.Request(self.url + path, headers={"Authorization": "Bearer test-panel"})
         with urllib.request.urlopen(request, timeout=3) as response:
