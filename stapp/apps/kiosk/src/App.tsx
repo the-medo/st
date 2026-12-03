@@ -149,8 +149,12 @@ export default function App() {
   );
   useEffect(() => {
     const controller = new AbortController();
-    const events = new EventSource("/api/events");
+    const events = new EventSource("/api/events?attention=true");
     events.onmessage = (event) => apply(JSON.parse(event.data));
+    events.addEventListener("attention", event => {
+      const until = Number((event as MessageEvent).data);
+      if (Number.isFinite(until)) setPanel(previous => ({...previous, listeningUntil:until}));
+    });
     events.onerror = () => setOnline(false);
     void refresh(controller.signal);
     return () => {
@@ -231,6 +235,9 @@ export default function App() {
     const timer = setTimeout(() => expireAttention(n => n + 1), Math.max(0, Math.min(...pending) - Date.now()) + 1);
     return () => clearTimeout(timer);
   }, [panel.listeningUntil, panel.deliveryUntil, listening, delivery]);
+  useEffect(() => {
+    if (listening) document.getElementById("faceplate-toolbar")?.hidePopover();
+  }, [listening]);
   if ((listening || delivery) && panel.spec.model !== "robot") {
     return <main className="shell"><div className="console scene-layout"><section className="stage">
       <DroidHouse listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse} />
@@ -257,7 +264,7 @@ export default function App() {
           <section className="stage" aria-label={model === "robot" ? "3D robot" : "3D clock"}>
             {model === "robot"
               ? <DroidHouse listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse}
-                  onControls={() => document.getElementById("faceplate-toolbar")?.showPopover()} />
+                  onControls={() => !listening && document.getElementById("faceplate-toolbar")?.showPopover()} />
               : <ClockScene theme={theme} />}
             <button
               className={model === "robot" ? "scene-controls-toggle frame-controls-toggle" : "scene-controls-toggle"}
@@ -337,7 +344,7 @@ export default function App() {
         </footer>
       </div>
       <Dialog
-        open={menu !== null && menu !== "projects"}
+        open={!listening && menu !== null && menu !== "projects"}
         onClose={() => setMenu(null)}
         labelledBy="dialog-title"
         dismissOnBackdrop
@@ -402,7 +409,7 @@ export default function App() {
         )}
       </Dialog>
       <ProjectManager
-        open={menu === "projects"}
+        open={!listening && menu === "projects"}
         onClose={() => setMenu(null)}
         projects={panel.task_projects || []}
         online={online && panel.planner_status === "ok"}

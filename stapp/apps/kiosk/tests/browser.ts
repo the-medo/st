@@ -137,6 +137,11 @@ try {
   await page.goto(server.url.href, { waitUntil: "domcontentloaded" });
   await page.getByText("Connected", { exact: true }).waitFor();
   await page.getByText("Test event").waitFor();
+  events!.enqueue("event: attention\ndata: " + (Date.now() + 8000) + "\n\n");
+  await page.locator("iframe.property-frame").waitFor();
+  events!.enqueue("event: attention\ndata: 0\n\n");
+  await page.getByText("Test event").waitFor();
+
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= 800 && document.documentElement.scrollHeight <= 480,

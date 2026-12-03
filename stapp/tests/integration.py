@@ -114,6 +114,28 @@ class Daemon(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=3) as response:
             return response.read(), response.headers
 
+    def test_attention_stream_bypasses_slow_planner(self):
+        self.stop()
+        # The planner accepts connections but never produces its first calendar response.
+        with socket.socket(socket.AF_UNIX) as stalled:
+            path = str(self.data / "slow-planner.sock")
+            stalled.bind(path)
+            stalled.listen()
+            self.env["STAPP_PLANNER_SOCKET"] = path
+            self.start()
+            req = urllib.request.Request(self.url + "/api/events?attention=true",
+                                         headers={"Authorization":"Bearer test-panel"})
+            with urllib.request.urlopen(req, timeout=2) as events:
+                def attention():
+                    self.assertTrue(next(line for line in events if line.startswith(b"event:")).strip().endswith(b"attention"))
+                    return int(next(line for line in events if line.startswith(b"data:"))[5:])
+                self.assertEqual(attention(), 0)
+                token = str(uuid.uuid4())
+                self.assertTrue(self.rpc({"op":"wake","id":token}, "pc")["accepted"])
+                self.assertGreater(attention(), time.time()*1000)
+                self.rpc({"op":"release_wake","id":token}, "pc")
+                self.assertEqual(attention(), 0)
+
     def test_wake_shows_listening_until_capture_finishes(self):
         def until():
             return json.loads(self.http("/api/display", "test-panel")[0])["listeningUntil"]

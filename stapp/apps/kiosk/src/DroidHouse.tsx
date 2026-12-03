@@ -129,13 +129,15 @@ export function HousePreview() {
   useEffect(() => {
     if (draft) return;
     let timer: ReturnType<typeof setTimeout>;
-    const events = new EventSource("/api/events");
-    events.onmessage = event => {
-      const remaining = Number(JSON.parse(event.data).listeningUntil || 0) - Date.now();
+    const events = new EventSource("/api/events?attention=true");
+    function update(until: number) {
+      const remaining = until - Date.now();
       clearTimeout(timer);
       setListening(remaining > 0);
       if (remaining > 0) timer = setTimeout(() => setListening(false), remaining);
-    };
+    }
+    events.onmessage = event => update(Number(JSON.parse(event.data).listeningUntil || 0));
+    events.addEventListener("attention", event => update(Number((event as MessageEvent).data)));
     return () => { events.close(); clearTimeout(timer); };
   }, [draft]);
   return <main className="shell" data-theme="bluehour"><div className="console scene-layout">

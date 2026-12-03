@@ -376,6 +376,8 @@ async fn edit_record(
 struct EventOptions {
     #[serde(default)]
     selection_only: bool,
+    #[serde(default)]
+    attention: bool,
 }
 
 async fn updates(
@@ -387,23 +389,44 @@ async fn updates(
     auth(&a, &h)?;
     let stream = async_stream::stream! {
         let mut attention = a.attention.subscribe();
-        let mut last = String::new();
-        loop {
-            let snapshot = if options.selection_only {
-                a.store.lock().unwrap().view_selection()
-            } else {
-                display_snapshot(&a).await
-            };
-            if let Ok(value) = snapshot {
-                let current = value.to_string();
-                if current != last {
-                    yield Ok::<_, std::convert::Infallible>(Event::default().data(&current));
-                    last = current;
+        let snapshot_after = |delay: bool| {
+            let app = &a;
+            let selection_only = options.selection_only;
+            async move {
+                if delay { tokio::time::sleep(Duration::from_secs(1)).await; }
+                if selection_only {
+                    app.store.lock().unwrap().view_selection()
+                } else {
+                    display_snapshot(app).await
                 }
             }
+        };
+        let pending = snapshot_after(false);
+        tokio::pin!(pending);
+        let mut last = String::new();
+        let direct_attention = options.attention && !options.selection_only;
+        if direct_attention {
+            let deadline = attention.borrow_and_update().values().max().copied().unwrap_or(0);
+            yield Ok::<_, std::convert::Infallible>(Event::default().event("attention").data(deadline.to_string()));
+        }
+        loop {
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(1)) => {},
-                _ = attention.changed(), if !options.selection_only => {},
+                snapshot = &mut pending => {
+                    if let Ok(value) = snapshot {
+                        let current = value.to_string();
+                        if current != last {
+                            yield Ok(Event::default().data(&current));
+                            last = current;
+                        }
+                    }
+                    pending.set(snapshot_after(true));
+                }
+                changed = attention.changed(), if direct_attention => {
+                    if changed.is_err() { break; }
+                    // A planner or calendar request can still be in flight when the mic opens.
+                    let deadline = attention.borrow_and_update().values().max().copied().unwrap_or(0);
+                    yield Ok(Event::default().event("attention").data(deadline.to_string()));
+                }
             }
         }
     };
