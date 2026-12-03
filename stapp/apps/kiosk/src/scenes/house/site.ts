@@ -10,8 +10,13 @@ export type AreaModel = {
   setNight: (night: boolean) => void;
   dispose: () => void;
   setObjectState?: (id:string,state:string) => void;
-  update?: (activity: string, progress: number, cropSize: number, harvestOnDish: boolean) => void;
+  update?: (activity: string, progress: number, cropSize: number, harvestOnDish: boolean, animate?: boolean) => void;
   setConstruction?: (stage: number, total: number) => void;
+};
+
+export type LandscapeModel = Pick<AreaModel, "model" | "setNight" | "dispose"> & {
+  animateFrom?: string[];
+  update?: () => void;
 };
 
 export function addPart(kit: ReturnType<typeof createKit>, parent: Group, part: Omit<Part, "stage">) {

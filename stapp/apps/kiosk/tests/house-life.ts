@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Group, Vector3 } from "three";
 import { readJob } from "../src/propertyProtocol";
 import {
   createHouseWorld,
@@ -11,6 +12,7 @@ import {
 import { createPossession, possessionPose } from "../src/scenes/house/possessions";
 import { cameraPassage } from "../src/scenes/house/passage";
 import { createSite } from "../src/scenes/house/site";
+import { createShell } from "../src/scenes/house/shell";
 import {
   activityLabel,
   createPlan,
@@ -32,6 +34,26 @@ const near = (a: number, b: number, margin = 1e-6) =>
   assert.ok(Math.abs(a - b) <= margin, `${a} differs from ${b}`);
 const angleDistance = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const edge = (a: RoomId, b: RoomId) => [a, b].sort().join("/");
+// Every route crosses one physical assembly, at the same position from either room.
+const building = new Group();
+const shells = property.rooms.map(({id}) => {
+  const shell = createShell(id), origin = center(id);
+  shell.model.position.set(origin.x, 0, origin.z);
+  building.add(shell.model);
+  return shell;
+});
+for (const [a, b] of doors) {
+  const matches = building.getObjectsByProperty("name", "door:" + edge(a, b));
+  assert.equal(matches.length, 1, "Shared doorway " + edge(a, b));
+  const threshold = matches[0].getWorldPosition(new Vector3());
+  for (const [from, to] of [[a, b], [b, a]]) {
+    const door = doorTo(from, to), origin = center(from);
+    near(threshold.x, origin.x + door.x);
+    near(threshold.z, origin.z + door.z);
+  }
+}
+for (const shell of shells) shell.dispose();
+
 function worldDistance(a: Frame, b: Frame, locate = center) {
   const ca = locate(a.room),
     cb = locate(b.room);

@@ -80,14 +80,16 @@ async function compose(source, stage) {
     areas.push(id);
   }
   areas.sort();
+  const landscape = authored.has(join(src, "scenes/landscape.ts"));
   await writeFile(join(src, "scenes/house/area-models.ts"), [
-    'import type { AreaModel } from "./site";',
+    'import type { AreaModel, LandscapeModel } from "./site";',
+    landscape ? 'export { createLandscape } from "../landscape";' : 'export function createLandscape(): LandscapeModel | undefined { return undefined; }',
     ...areas.map((id, i) => `import { createArea as area${i} } from "../areas/${id}";`),
     "export const areaModels: Record<string, () => AreaModel> = {",
     ...areas.map((id, i) => `  ${JSON.stringify(id)}: area${i},`), "};",
   ].join("\n"));
   const sceneRoot = join(src, "scenes");
-  const entryModels = new Set([...requiredModels, ...areas.map(id => "areas/" + id + ".ts")].map(f => join(sceneRoot, f)));
+  const entryModels = new Set([...requiredModels, ...(landscape ? ["landscape.ts"] : []), ...areas.map(id => "areas/" + id + ".ts")].map(f => join(sceneRoot, f)));
   const api = new Set(["kit.ts", "plan.ts", "life.ts", "site.ts"].map(f => join(src, "scenes/house", f)));
   const plugin = {
     name: "authored-model-imports",

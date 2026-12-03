@@ -9,7 +9,7 @@ type Solid = { mesh: Mesh; transform: Matrix4; triangles?: Triangle[]; bounds: B
 type Moment = {epoch: number; activity: string; room: string; target?:string; item?: {id:string; held:boolean; flow:boolean; home?:number[]}};
 const footRadius = 0.30;
 
-function solids(...models: (Model | undefined)[]) {
+function solids(models: (Model | undefined)[], localFromWorld?: Matrix4) {
   const result: Solid[] = [];
   for (const piece of models) {
     if (!piece) continue;
@@ -25,6 +25,7 @@ function solids(...models: (Model | undefined)[]) {
         const transform = new Matrix4();
         if (object instanceof InstancedMesh) object.getMatrixAt(i,transform);
         transform.premultiply(object.matrixWorld);
+        if (localFromWorld) transform.premultiply(localFromWorld);
         const bounds: Box3 = geometry.boundingBox.clone().applyMatrix4(transform);
         if (bounds.isEmpty() || bounds.max.y < .19 || bounds.min.y > 2.85) continue;
         const center = bounds.getCenter(new Vector3()).toArray().map(n => n.toFixed(2)).join(", ");
@@ -89,7 +90,7 @@ export function measureContact(droid: Group, view: Fixtures, target: string) {
   if (!grip || !droid.visible) return null;
   const hand = grip.getWorldPosition(new Vector3()), point = new Vector3();
   let best = Infinity;
-  for (const solid of solids(view.authored,view.site,view.decor)) {
+  for (const solid of solids([view.authored,view.site,view.decor])) {
     if (!solid.names.includes(target) || solid.bounds.distanceToPoint(hand) > best) continue;
     for (const triangle of triangles(solid)) {
       best = Math.min(best,triangle.closestPointToPoint(hand,point).distanceTo(hand));
@@ -102,7 +103,8 @@ export function measureContact(droid: Group, view: Fixtures, target: string) {
 export function rehearseRoom(room: Room, view: Fixtures, world = defaultWorld) {
   const {plan:property,life:{cycleSeconds:lifeCycleSeconds,sample:sampleLife}}=world;
   const {doorTo,neighbors}=property;
-  const geometry = solids(view.site, view.authored, view.decor);
+  const {x, z} = property.center(room.id);
+  const geometry = solids([view.site, view.authored, view.decor], new Matrix4().makeTranslation(-x, 0, -z));
   for (const neighbor of neighbors(room.id)) {
     const door = doorTo(room.id, neighbor);
     for (let distance = 0; distance <= .28; distance += .08) {

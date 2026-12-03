@@ -1,9 +1,12 @@
 import {
+  Box3,
   CanvasTexture,
   Color,
   DirectionalLight,
+  Frustum,
   Group,
   HemisphereLight,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   PCFShadowMap,
@@ -11,6 +14,7 @@ import {
   Plane,
   PlaneGeometry,
   Scene,
+  Sphere,
   WebGLRenderer,
   Vector3,
 } from "three";
@@ -22,13 +26,17 @@ import { cameraPassage } from "./passage";
 import { createShell } from "./shell";
 import { lightsOff, property, roomById, roomDepth, type Grip, type Job, type Lighting, type RoomId } from "./plan";
 import { defaultWorld, type HouseWorld } from "./life";
-import { createSite, type AreaModel } from "./site";
-import { areaModels } from "./area-models";
+import { createSite, type AreaModel, type LandscapeModel } from "./site";
+import { areaModels, createLandscape } from "./area-models";
 import { createPossession } from "./possessions";
 import { rehearseRoom, measureContact } from "./rehearse";
 
 type View = {
   group: Group;
+  bounds: Box3;
+  animated?: boolean;
+  crop?: number;
+  harvest?: boolean;
   dark?: boolean;
   stage?: number;
   progress?: number;
@@ -80,10 +88,9 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
   const scene = new Scene();
   const backdrop = new Color();
   scene.background = backdrop;
-  const camera = new PerspectiveCamera(38, 1, 0.12, 60);
+  const camera = new PerspectiveCamera(38, 1, 0.12, 100);
   const fill = new HemisphereLight("#fff1da", "#afbfc5", 1.58);
   const sun = new DirectionalLight("#fff0d9", 2.4);
-  sun.position.set(-3.2, 5.4, 4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -5.5, right: 5.5, top: 5, bottom: -5, near: 0.1, far: 23 });
@@ -99,16 +106,38 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
   const resident = new Group();
   scene.add(resident);
   resident.add(droid.model, shadow.mesh);
+  const house = new Group();
+  scene.add(house);
+  const landscape: LandscapeModel | undefined = createLandscape();
+  if (landscape) house.add(landscape.model);
   const belongings = property.possessions.map((item) => ({ item, view: createPossession(item) }));
-  for (const { view } of belongings) resident.add(view.model, view.water);
-  const cache = new Map<RoomId, View>();
+  for (const {view} of belongings) house.add(view.water); // Drops are positioned in world coordinates.
+  const views = new Map<RoomId, View>();
+  for (const spec of property.rooms) {
+    const {id, kind} = spec;
+    const decor = kind === "reading" ? reading
+      : kind === "patio" || kind === "greenhouse" || kind === "garden" ? createOutdoors(kind)
+      : kind === "extension" ? undefined : createInterior(kind);
+    const group = new Group(), shell = createShell(id), site = createSite(spec);
+    const authored = Object.hasOwn(areaModels, id) ? areaModels[id]() : undefined;
+    const {x, z} = property.center(id);
+    group.position.set(x, 0, z);
+    group.add(shell.model, site.model);
+    if (decor) group.add(decor.model);
+    if (authored) group.add(authored.model);
+    house.add(group);
+    const bounds = new Box3().setFromObject(group).expandByScalar(0.35);
+    views.set(id, {group, bounds, shell, site, decor, authored});
+  }
   let lastEmptyFrame: string | null = null;
-  let active: RoomId | undefined, adjacent: RoomId | undefined, previousNight: boolean | undefined;
+  let previousNight: boolean | undefined;
+  const frustum = new Frustum(), projection = new Matrix4(), actor = new Sphere(new Vector3(), 1.65);
   let distance = 7.85;
   const frontCut = new Plane(new Vector3(0, 0, -1), 0);
   const cutPlanes = [frontCut], noCuts: Plane[] = [];
   let job: Job | null = null;
   let listening = false;
+  let followMotion = true;
   const eyes = new Vector3();
   const faceAnchor = droid.model.getObjectByName("face-focus");
   const portraitLight = new HemisphereLight("#fff1d9", "#93abbd", 1.8);
@@ -119,30 +148,8 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     covered = false;
   let animation = 0,
     timer = 0;
-  function roomView(id: RoomId) {
-    let view = cache.get(id);
-    if (!view) {
-      const kind = roomById[id].kind;
-      const decor =
-        kind === "reading"
-          ? reading
-          : kind === "patio" || kind === "greenhouse" || kind === "garden"
-            ? createOutdoors(kind)
-            : kind === "extension"
-              ? undefined
-              : createInterior(kind);
-      view = {
-        group: new Group(),
-        shell: createShell(id),
-        decor,
-        site: createSite(roomById[id]),
-        authored: Object.hasOwn(areaModels, id) ? areaModels[id]() : undefined,
-      };
-      view.group.add(view.shell.model, view.site.model);
-      if (decor) view.group.add(decor.model);
-      if (view.authored) view.group.add(view.authored.model);
-      cache.set(id, view);
-    }
+  type Life = ReturnType<typeof world.life.sample>;
+  function prepareRoom(id: RoomId, view: View, dark: boolean, life: Life, animate: boolean) {
     if (view.world !== world) {
       for (const fixture of world.plan.fixtures) {
         if (fixture.room !== id || !fixture.state) continue;
@@ -152,10 +159,6 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       view.world = world;
       renderer.shadowMap.needsUpdate = true;
     }
-    return view;
-  }
-  function prepareRoom(id: RoomId, dark: boolean, life: ReturnType<typeof world.life.sample>, x: number, z: number, neighbor?: RoomId, approach = 0) {
-    const view = roomView(id);
     if (dark !== view.dark) {
       view.shell.setNight(dark);
       view.decor?.setNight(dark);
@@ -176,66 +179,68 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       view.progress = progress;
       renderer.shadowMap.needsUpdate = true;
     }
-    view.shell.setDoors(x, z, neighbor, approach);
-    const activity = life.room === id ? life.activity : "empty";
-    view.authored?.update?.(activity, life.progress, life.cropSize, life.harvestOnDish);
-    view.decor?.update?.(activity, life.progress, life.cropSize, life.harvestOnDish);
-    return view;
+    // Update an unattended room once when its resident leaves or its persistent contents change.
+    const crop = roomById[id].kind === "greenhouse" ? life.cropSize : undefined;
+    const harvest = roomById[id].kind === "kitchen" ? life.harvestOnDish : undefined;
+    if (animate || view.animated !== animate || crop !== view.crop || harvest !== view.harvest) {
+      const activity = life.room === id ? life.activity : "empty";
+      view.authored?.update?.(activity, life.progress, life.cropSize, life.harvestOnDish, animate);
+      view.decor?.update?.(activity, life.progress, life.cropSize, life.harvestOnDish, animate);
+      view.animated = animate;
+      view.crop = crop;
+      view.harvest = harvest;
+    }
   }
   function draw(force = false) {
     const now = new Date(), epoch = now.getTime() / 1000;
     const life = world.life.sample(epoch, job);
-    const id = pinned && roomById[pinned] ? pinned : life.room;
+    const id = pinned ?? life.room, room = views.get(id)!;
     const pass = cameraPassage(world.plan, epoch, life, (time) => world.life.sample(time, job));
-    const other = id === life.room ? pass?.other : id === pass?.other ? life.room : undefined;
-    const offsetX = other && pass ? (id === life.room ? pass.dx : -pass.dx) : 0;
-    const offsetZ = other && pass ? (id === life.room ? pass.dz : -pass.dz) : 0;
-    const visible = id === life.room || other === life.room;
+    followMotion = listening || id === life.room || id === pass?.other;
+    const {x: cx, z: cz} = room.group.position;
+    const origin = views.get(life.room)!.group.position;
+    resident.position.copy(origin);
+    const x = origin.x + life.x, z = origin.z + life.z;
+    const blend = !pinned && pass ? pass.blend : 0;
+    const focusX = cx + (pass?.dx ?? 0) * blend, focusZ = cz + (pass?.dz ?? 0) * blend;
+    const lift = 4 * blend * (1 - blend);
+    camera.position.set(focusX, 2.98 + (distance - 7.85) * 0.07 + lift * (pass?.dz ? 4.8 : 1.8),
+      focusZ + distance + lift * 0.65);
+    camera.lookAt(focusX, 1.82 - lift * 0.5, focusZ - 0.36);
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // Cut the camera-facing edge at the same depth across all rooms, including during a crossing.
+    frontCut.constant = focusZ + roomDepth / 2 - 0.13;
+    renderer.clippingPlanes = listening ? noCuts : cutPlanes;
+    actor.center.set(x, 1.1, z);
+    const visible = listening || (frustum.intersectsSphere(actor) && z - actor.radius <= frontCut.constant);
     const dark = lightsOff(lighting, now);
-    const stage = life.construction?.target === id ? life.construction.stage : Infinity;
-    const room = roomView(id);
-    const ambient = room.decor?.ambientMotion || room.authored?.ambientMotion;
+    const movingLandscape = landscape?.animateFrom?.includes(id);
+    const ambient = room.decor?.ambientMotion || room.authored?.ambientMotion || movingLandscape;
     const emptyFrame = visible ? null : [
-      id, dark, ambient ? Math.floor(epoch * 4) : 0, Math.round(stage * 50), life.heldItem, id === "kitchen" && life.harvestOnDish,
-      id === "greenhouse" ? Math.round(life.cropSize * 100) : 0,
+      id, dark, ambient ? Math.floor(epoch * 4) : 0, life.construction?.target,
+      Math.round((life.construction?.stage ?? Infinity) * 50), life.heldItem, life.harvestOnDish,
+      Math.round(life.cropSize * 100), pass?.other,
     ].join("/");
     if (!force && emptyFrame !== null && lastEmptyFrame === emptyFrame) return;
     lastEmptyFrame = emptyFrame;
-    if (active !== id || adjacent !== other) {
-      for (const old of [active, adjacent]) if (old && old !== id && old !== other) {
-        const group = cache.get(old)!.group;
-        group.removeFromParent();
-        group.position.set(0, 0, 0);
-      }
-      active = id;
-      adjacent = other;
-      renderer.shadowMap.needsUpdate = true;
+    for (const [zone, view] of views) {
+      prepareRoom(zone, view, dark, life, zone === id);
+      const center = view.group.position;
+      const neighbor = zone === life.room ? pass?.other : zone === pass?.other ? life.room : undefined;
+      view.shell.setDoors(x - center.x, z - center.z, neighbor, pass?.blend);
+      view.group.visible = zone === id || (view.bounds.min.z <= frontCut.constant && frustum.intersectsBox(view.bounds));
     }
-    const actorX = visible && id !== life.room ? offsetX : 0;
-    const actorZ = visible && id !== life.room ? offsetZ : 0;
-    const x = visible ? life.x + actorX : Infinity, z = visible ? life.z + actorZ : Infinity;
-    function placeRoom(room: RoomId, dx: number, dz: number) {
-      const view = prepareRoom(room, dark, life, x - dx, z - dz, room === id ? other : id, pass?.blend);
-      view.group.position.set(dx, 0, dz);
-      if (!view.group.parent) scene.add(view.group);
-    }
-    placeRoom(id, 0, 0);
-    if (other) placeRoom(other, offsetX, offsetZ);
-
-    const blend = !pinned && pass ? pass.blend : 0;
-    const focusX = offsetX * blend, focusZ = offsetZ * blend;
-    // At a threshold both sides use the same world-space camera, even in a paused replay.
-    const lift = 4 * blend * (1 - blend);
-    camera.position.set(focusX, 2.58 + (distance - 7.85) * 0.07 + lift * (offsetZ ? 4.8 : 1.8),
-      focusZ + distance + lift * 0.65);
-    camera.lookAt(focusX, 1.82 - lift * 0.5, focusZ - 0.36);
-    sun.position.set(offsetX / 2 - 3.2, 5.4, offsetZ / 2 + 4);
-    sun.target.position.set(offsetX / 2, 0, offsetZ / 2);
-    // Slice the near wall and furniture as the camera travels through a north/south doorway.
-    frontCut.constant = focusZ + roomDepth / 2 + 0.12;
-    renderer.clippingPlanes = offsetZ ? cutPlanes : noCuts;
+    // Bake static shadows around the watched room or the shared threshold.
+    const sunX = cx + (pinned ? 0 : (pass?.dx ?? 0) / 2);
+    const sunZ = cz + (pinned ? 0 : (pass?.dz ?? 0) / 2);
+    if (sun.target.position.x !== sunX || sun.target.position.z !== sunZ) renderer.shadowMap.needsUpdate = true;
+    sun.position.set(sunX - 3.2, 7.4, sunZ - 4);
+    sun.target.position.set(sunX, 0, sunZ);
+    if (movingLandscape) landscape?.update?.();
     if (dark !== previousNight) {
       previousNight = dark;
+      landscape?.setNight(dark);
       // Low, cool skylight keeps silhouettes readable after the practical fixtures turn off.
       fill.color.set(dark ? "#b1c6ed" : "#fff1da");
       fill.groundColor.set(dark ? "#657397" : "#afbfc5");
@@ -244,7 +249,6 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       sun.intensity = dark ? 0.27 : 2.45;
       backdrop.set(dark ? "#131e32" : "#8399a0");
     }
-    resident.position.set(0, 0, 0);
     droid.model.visible = visible;
     shadow.mesh.visible = visible;
     let grip: Grip | undefined;
@@ -252,15 +256,13 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       const item = world.plan.possessions[index];
       const itemRoom = life.heldItem === item.id ? life.room : item.home.room;
       const itemStage = life.construction?.target === item.home.room ? life.construction.stage : Infinity;
-      const pose = view.draw(itemRoom === other ? other : id, life, itemStage, item);
-      if (view.model.visible && itemRoom !== life.room) {
-        view.model.position.x += (itemRoom === other ? offsetX : 0) - actorX;
-        view.model.position.z += (itemRoom === other ? offsetZ : 0) - actorZ;
-      }
+      const parent = views.get(itemRoom)!.group;
+      if (view.model.parent !== parent) parent.add(view.model);
+      const pose = view.draw(itemRoom, life, itemStage, item);
       if (pose.active) grip = pose.hand;
     }
-    const vanRoom = id === "front-yard" ? room : other === "front-yard" ? roomView(other) : undefined;
-    if (vanRoom?.authored?.delivery) {
+    const vanRoom = views.get("front-yard");
+    if (vanRoom?.group.visible && vanRoom.authored?.delivery) {
       const delivery = world.deliveries.filter(d => epoch >= d.startedAt).at(-1);
       const hand: Grip = [life.x + .49*Math.cos(life.yaw) + .43*Math.sin(life.yaw), 1.02,
         life.z + .43*Math.cos(life.yaw) - .49*Math.sin(life.yaw)];
@@ -271,40 +273,34 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     if (visible) {
       droid.model.position.set(life.x, 0, life.z);
       droid.model.rotation.y = life.yaw;
-      droid.animate(life.activity, life.seconds, life.progress, life.carryingHarvest, grip);
+      const worldGrip: Grip | undefined = grip && [origin.x + grip[0], grip[1], origin.z + grip[2]];
+      droid.animate(life.activity, life.seconds, life.progress, life.carryingHarvest, worldGrip);
       if (life.activity === "idle") droid.faceCamera(camera.position);
       shadow.mesh.position.set(life.x, 0.018, life.z);
     }
-    resident.position.set(actorX, 0, actorZ);
+    house.visible = !listening;
+    portraitLight.visible = listening;
     if (listening) {
       // Keep chair backs and nearby walls out of the portrait even at a tight field of view.
-      for (const zone of [active, adjacent]) if (zone) roomView(zone).group.visible = false;
       droid.model.rotation.y = 0;
       droid.animate("idle", epoch % 60, 0, false);
       droid.listen?.(epoch);
       if (faceAnchor) faceAnchor.getWorldPosition(eyes);
-      else eyes.set(life.x, 1.85, life.z + .32);
+      else eyes.set(x, 1.85, z + .32);
       const portraitDistance = Math.max(1.05, 1.02 / camera.aspect) / Math.tan(camera.fov * Math.PI / 360);
       camera.position.copy(eyes);
       camera.position.z += Math.max(1.85, portraitDistance * .68);
       camera.lookAt(eyes);
       droid.faceCamera(camera.position);
-      renderer.clippingPlanes = noCuts;
-      portraitLight.visible = true;
-      for (const {view} of belongings) view.model.visible = view.water.visible = false;
     }
     renderer.render(scene, camera);
-    if (listening) {
-      portraitLight.visible = false;
-      for (const zone of [active, adjacent]) if (zone) roomView(zone).group.visible = true;
-    }
   }
   // Cap the clock-driven motion on the always-on panel. A pinned empty room needs only a presence check.
   function frame() {
     if (document.hidden || covered) return;
     const start = performance.now();
     draw();
-    const period = droid.model.visible ? 1000 / 24 : 240;
+    const period = followMotion ? 1000 / 24 : 240;
     timer = window.setTimeout(
       () => {
         animation = requestAnimationFrame(frame);
@@ -334,41 +330,32 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
   resize();
   document.addEventListener("visibilitychange", wake);
   wake();
-  // Geometry probes use room-local coordinates, including when a second room is on screen.
-  function inspectLocal<T>(id: RoomId, inspect: (view: View) => T): T {
-    const view = roomView(id);
-    const { x, z } = view.group.position;
-    view.group.position.set(0, 0, 0);
-    try { return inspect(view); }
-    finally { view.group.position.set(x, 0, z); }
-  }
   return {
     rehearse(id: RoomId) {
-      return inspectLocal(id, view => rehearseRoom(roomById[id], view, world));
+      return rehearseRoom(roomById[id], views.get(id)!, world);
     },
     inspectContact(id: RoomId, target: string) {
       draw(true);
-      return inspectLocal(id, view => measureContact(droid.model, view, target));
+      return measureContact(droid.model, views.get(id)!, target);
     },
     inspectFixture(id: string) {
       const fixture = world.plan.fixtures.find((f) => f.id === id);
       if (!fixture) throw new Error("Unknown fixture " + id);
       if (!fixture.states?.length) return { room: fixture.room };
-      return inspectLocal(fixture.room, view => {
-        const part =
-          view.authored?.model.getObjectByName(id) ??
-          view.decor?.model.getObjectByName(id) ??
-          view.site.model.getObjectByName(id);
-        if (!part) throw new Error("Missing fixture model " + id);
-        part.updateWorldMatrix(true, false);
-        return {
-          state: fixture.state,
-          room: fixture.room,
-          visible: part.visible,
-          matrix: part.matrixWorld.toArray(),
-          rotation: part.rotation.toArray().slice(0, 3),
-        };
-      });
+      const view = views.get(fixture.room)!;
+      const part =
+        view.authored?.model.getObjectByName(id) ??
+        view.decor?.model.getObjectByName(id) ??
+        view.site.model.getObjectByName(id);
+      if (!part) throw new Error("Missing fixture model " + id);
+      part.updateWorldMatrix(true, false);
+      return {
+        state: fixture.state,
+        room: fixture.room,
+        visible: part.visible,
+        matrix: part.matrixWorld.toArray(),
+        rotation: part.rotation.toArray().slice(0, 3),
+      };
     },
     inspectItem(id: string) {
       draw(true);
@@ -395,7 +382,7 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
             ? hand.getWorldPosition(new Vector3()).distanceTo(origin)
             : null,
         flow: view.water.visible && view.water.children.length > 0,
-        position: origin.toArray(),
+        position: view.model.position.toArray(),
       };
     },
     configure(
@@ -406,7 +393,7 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       nextWorld = world,
       attentive = false,
     ) {
-      if (world !== nextWorld) lastEmptyFrame = null;
+      lastEmptyFrame = null;
       listening = attentive;
       world = nextWorld;
       job = currentJob;
@@ -421,12 +408,13 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       cancelAnimationFrame(animation);
       document.removeEventListener("visibilitychange", wake);
       observer.disconnect();
-      for (const { shell, decor, site, authored } of cache.values()) {
+      for (const { shell, decor, site, authored } of views.values()) {
         site.dispose();
         authored?.dispose();
         shell.dispose();
         if (decor !== reading) decor?.dispose();
       }
+      landscape?.dispose();
       reading.dispose();
       droid.dispose();
       for (const { view } of belongings) view.dispose();
