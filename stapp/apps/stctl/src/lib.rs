@@ -181,7 +181,15 @@ enum DroidOp {
         #[arg(long)]
         id: Option<String>,
     },
-    /// Get a job's progress, or the latest job when no ID is supplied.
+    /// Send feedback to the active build, or to a specific job.
+    Steer {
+        prompt: String,
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Get an independent replay URL for a recorded build.
+    Replay { id: Option<String> },
+    /// Get the active job's progress, or the latest job when idle.
     Status { id: Option<String> },
     /// Build a preview of the workspace or a specific draft.
     Preview { id: Option<String> },
@@ -198,6 +206,14 @@ impl DroidOp {
                 let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                 return json!({"op":"tools", "name":"droid_query", "args":{"prompt":prompt, "id":id}});
             }
+            Self::Steer { prompt, id } => {
+                let mut args = json!({"prompt":prompt});
+                if let Some(id) = id {
+                    args["id"] = json!(id);
+                }
+                return json!({"op":"tools", "name":"droid_steer", "key": uuid::Uuid::new_v4().to_string(), "args":args});
+            }
+            Self::Replay { id } => ("droid_replay", id),
             Self::Status { id } => ("droid_status", id),
             Self::Preview { id } => ("droid_preview", id),
             Self::Publish { id } => ("droid_publish", id),

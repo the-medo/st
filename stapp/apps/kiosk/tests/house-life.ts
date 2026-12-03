@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readJob } from "../src/propertyProtocol";
 import { createLife, cropPhases, fallbackStages, lifeCycleSeconds, sampleLife } from "../src/scenes/house/life";
+import { createPossession, possessionPose } from "../src/scenes/house/possessions";
 import { createSite } from "../src/scenes/house/site";
 import {
   activityLabel,
@@ -117,7 +119,7 @@ for (let t = step; t <= lifeCycleSeconds + step; t += step) {
 assert.deepEqual(
   [...activities].sort(),
   Object.keys(activityLabel)
-    .filter((activity) => activity !== "building")
+    .filter((activity) => !["building", "fetching", "returning", "watering"].includes(activity))
     .sort(),
 );
 assert.deepEqual([...crossings].sort(), doors.map(([a, b]) => edge(a, b)).sort());
@@ -288,6 +290,195 @@ site.setConstruction(Infinity);
 assert.ok(components.every((part) => part.visible));
 assert.ok(!site.model.children[1].visible, "Temporary trestles clear after assembly");
 site.dispose();
+const tool = {
+  id: "can",
+  name: "Test can",
+  home: { room: "shed", position: [-0.98, 1.606, -1.56], yaw: 0, station: { x: -0.4, z: -1.05, yaw: Math.PI } },
+  use: {
+    room: "greenhouse",
+    station: { x: -2, z: 0.65, yaw: 2.64 },
+    activity: "watering",
+    label: "Watering vegetables",
+    seconds: 10,
+  },
+  outlet: [0.42, 0.14, 0],
+  parts: [{ shape: "cylinder", position: [0.12, -0.1, 0], size: [0.3, 0.4, 0.3], color: "#517f77" }],
+} satisfies import("../src/scenes/house/plan").Possession;
+const furnished = createPlan({ version: 1, rooms: expanded.rooms, doors: expanded.doors, possessions: [tool] });
+const errands = createLife(furnished);
+const visibleTool = createPossession(tool);
+const routeRooms = new Set<string>();
+let pickup = 0,
+  drop = 0,
+  pours = 0;
+let lastItem = possessionPose(tool, errands.sample(0));
+let carryingGarden = 0;
+const interval = 0.0625;
+function itemDistance(a: ReturnType<typeof possessionPose>, b: typeof a) {
+  const ca = furnished.center(a.room),
+    cb = furnished.center(b.room);
+  return Math.hypot(
+    ca.x + a.position[0] - cb.x - b.position[0],
+    a.position[1] - b.position[1],
+    ca.z + a.position[2] - cb.z - b.position[2],
+  );
+}
+for (let t = 0; t < errands.cycleSeconds + interval; t += interval) {
+  const frame = errands.sample(t);
+  const item = possessionPose(tool, frame);
+  if (item.held) {
+    routeRooms.add(item.room);
+    if (frame.room === "garden" && !carryingGarden) carryingGarden = t;
+  } else assert.deepEqual(item.position, tool.home.position);
+  if (item.held !== lastItem.held) {
+    assert.equal(item.room, "shed");
+    assert.equal(frame.activity, item.held ? "fetching" : "returning");
+    assert.ok(itemDistance(item, lastItem) < 0.015);
+    if (item.held) pickup++;
+    else drop++;
+  }
+  if (frame.activity === "watering") {
+    assert.equal(item.room, "greenhouse");
+    assert.ok(item.held);
+    if (item.flow) pours++;
+  }
+  visibleTool.draw("shed", frame, Infinity);
+  assert.equal(visibleTool.model.visible, item.room === "shed");
+  visibleTool.draw("greenhouse", frame, Infinity);
+  assert.equal(visibleTool.model.visible, item.room === "greenhouse");
+  assert.equal(visibleTool.water.visible, item.flow);
+  lastItem = item;
+}
+visibleTool.dispose();
+assert.deepEqual([...routeRooms], ["shed", "garden", "greenhouse"]);
+assert.equal(pickup, 1);
+assert.equal(drop, 1);
+assert.ok(pours > 30);
+
+const interruptedJob: Job = { id: "interrupted", phase: "designing", startedAt: carryingGarden };
+const reference = createLife(furnished);
+let stowed = false,
+  atDesk = false;
+for (let t = carryingGarden; t < carryingGarden + budget; t += interval) {
+  const f = errands.sample(t, interruptedJob);
+  const item = possessionPose(tool, f);
+  assert.deepEqual(reference.sample(t, interruptedJob), f);
+  if (!item.held) {
+    stowed = true;
+    assert.equal(item.room, "shed");
+  }
+  if (f.activity === "working") {
+    assert.ok(stowed);
+    atDesk = true;
+  }
+}
+assert.ok(atDesk);
+const fetchingEpoch = Array.from({ length: Math.ceil(errands.cycleSeconds) }, (_, i) => i).find(
+  (t) => errands.sample(t).activity === "fetching",
+)!;
+for (const t of [fetchingEpoch + 0.13, carryingGarden + 0.31]) {
+  const before = possessionPose(tool, errands.sample(t));
+  const resumed = possessionPose(tool, createLife(furnished).sample(t, { ...interruptedJob, startedAt: t }));
+  near(itemDistance(before, resumed), 0);
+}
+// The completion timer can land during a normal carrying trip. Before that
+// exact frame ST recovers the item from its real shelf and walks to meet the trip.
+const clearsWhileCarrying = carryingGarden + 3 * errands.cycleSeconds;
+const redepart = clearsWhileCarrying - 2 * budget - duration - 10;
+const rejoinJob: Job = {
+  id: "return-to-errand",
+  phase: "building",
+  target: shed.id,
+  startedAt: redepart - 95,
+  buildAt: redepart,
+  clearAt: clearsWhileCarrying,
+};
+let earlier = possessionPose(tool, errands.sample(redepart, rejoinJob)),
+  recovered = false;
+for (let t = redepart + interval; t <= clearsWhileCarrying + interval; t += interval) {
+  const f = errands.sample(t, t < clearsWhileCarrying ? rejoinJob : null);
+  const position = possessionPose(tool, f);
+  if (position.held !== earlier.held) {
+    assert.equal(position.room, tool.home.room);
+    assert.ok(itemDistance(position, earlier) < 0.02);
+    recovered ||= position.held;
+  }
+  assert.ok(itemDistance(position, earlier) < 0.6, "The can jumped during the job's final handoff");
+  earlier = position;
+}
+assert.ok(recovered);
+assert.deepEqual(errands.sample(clearsWhileCarrying, rejoinJob), errands.sample(clearsWhileCarrying));
+const returnWindow = 2 * budget + 10;
+const requirement = {
+  id: "abandoned",
+  phase: "returning",
+  startedAt: 120,
+  returnAt: 122,
+  clearAt: 122 + returnWindow,
+} as const;
+assert.deepEqual(readJob(requirement), requirement);
+for (const patch of [
+  { returnAt: undefined },
+  { returnAt: NaN },
+  { returnAt: 119 },
+  { clearAt: undefined },
+  { clearAt: 121 },
+])
+  assert.equal(readJob({ ...requirement, ...patch }), null);
+function firstAfter(start: number, job: Job, match: (f: Frame) => boolean) {
+  for (let t = start; t < start + errands.cycleSeconds; t += interval) if (match(errands.sample(t, job))) return t;
+  throw new Error("Missing return test stage");
+}
+const stowing = firstAfter(carryingGarden, interruptedJob, (f) => f.handling?.action === "return");
+const normalFetch = fetchingEpoch;
+const normalPour = firstAfter(
+  0,
+  { id: "future", phase: "designing", startedAt: 1e6 },
+  (f) => f.activity === "watering",
+);
+const joinWhileHolding = carryingGarden + 3 * errands.cycleSeconds;
+for (const [start, fail] of [
+  [carryingGarden, carryingGarden + 0.625], // interrupted on the path back with the can
+  [carryingGarden, stowing + 0.75],
+  [carryingGarden, stowing + 2.25], // both sides of the physical release
+  [normalFetch, normalFetch + 0.375],
+  [normalPour, normalPour + 0.625], // routine gesture still in progress
+  [2, 3],
+  [4, 80], // walking to the desk, then fully at the desk
+  [joinWhileHolding - returnWindow - 40, joinWhileHolding - returnWindow], // must reacquire before rejoin
+  [
+    normalFetch + 2 * errands.cycleSeconds - returnWindow - 40,
+    normalFetch + 2 * errands.cycleSeconds - returnWindow + 2.125,
+  ],
+]) {
+  const design: Job = { id: "interrupted", phase: "designing", startedAt: start };
+  const recovery: Job = { ...design, phase: "returning", returnAt: fail, clearAt: fail + returnWindow };
+  assert.deepEqual(errands.sample(fail - 0.001, recovery), errands.sample(fail - 0.001, design));
+  let prev = errands.sample(fail - interval, design),
+    prevItem = possessionPose(tool, prev);
+  for (let t = fail; t <= recovery.clearAt! + interval; t += interval) {
+    const f = errands.sample(t, t < recovery.clearAt! ? recovery : null);
+    const item = possessionPose(tool, f);
+    assert.ok(
+      worldDistance(prev, f, furnished.center) <= 2.651 * interval,
+      `Resident jumped after failure at ${t - fail}`,
+    );
+    assert.ok(
+      itemDistance(prevItem, item) < 0.35 + angleDistance(prev.yaw, f.yaw) * 0.85,
+      `Item jumped on the return route at ${t - fail}`,
+    );
+    if (prev.room !== f.room) assert.ok(furnished.neighbors(prev.room).includes(f.room));
+    if (item.held !== prevItem.held) {
+      assert.equal(item.room, tool.home.room);
+      assert.ok(itemDistance(prevItem, item) < 0.015);
+    }
+    prev = f;
+    prevItem = item;
+  }
+  for (const t of [fail, fail + 0.25, fail + returnWindow / 2, recovery.clearAt! - 0.005, recovery.clearAt!])
+    assert.deepEqual(createLife(furnished).sample(t, { ...recovery }), errands.sample(t, recovery));
+  assert.deepEqual(errands.sample(recovery.clearAt!, recovery), errands.sample(recovery.clearAt!));
+}
 console.log(
-  "House routine, crop delivery, connected expansion, staged assembly and job/refresh continuity passed.",
+  "House routes, construction stages, carried possessions, physical watering and reload continuity passed.",
 );

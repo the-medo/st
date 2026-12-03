@@ -65,6 +65,8 @@ class Lifecycle(unittest.TestCase):
         )
         build.chmod(0o700)
         self.original = self.p.rpc({"op": "publish"})["revision"]
+        self.p.steering_window = 0
+        self.p.propose = lambda job, work: "I’ll put a potting bench inside my shed."
         self.p.run_agent = self.design
 
     def design(self, job, draft):
@@ -143,6 +145,72 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "newer changes"):
             self.p.rpc({"op": "publish", "id": job["id"]})
 
+    def test_steer_during_render_revises_draft_and_replay_survives_undo(self):
+        j = self.p.rpc({"op": "query", "prompt": "Build a shed", "device": "room"})
+        steer = {
+            "op": "steer",
+            "prompt": "Add a skylight",
+            "device": "room",
+            "request_key": "voice/room/2",
+        }
+        self.p.rpc(dict(steer, prompt="Use cedar", request_key="voice/room/1"))
+        with self.assertRaisesRegex(ValueError, "No queued or designing"):
+            self.p.rpc(dict(steer, device="pc"))
+        seen = []
+
+        def author(job, draft):
+            self.design(job, draft)
+            self.assertEqual(
+                self.p.rpc({"op": "status", "id": j["id"]})["proposal"], job["proposal"]
+            )
+            seen.append([e["text"] for e in job["steering"]])
+            (draft / "directions.txt").write_text("\n".join(seen[-1]))
+
+        prepare = self.p.prepare
+
+        def validate(tree):
+            release = prepare(tree)
+            self.p.rpc(steer)
+            return release
+
+        self.p.run_agent = author
+        self.p.prepare = validate
+        self.p.tick()
+        self.assertEqual(seen, [["Use cedar"], ["Use cedar", "Add a skylight"]])
+        self.assertIn("Add a skylight", (self.src / "directions.txt").read_text())
+        self.assertEqual(self.p.rpc(steer)["status"], "building")
+        with self.assertRaisesRegex(ValueError, "No queued or designing"):
+            self.p.rpc(dict(steer, request_key="late"))
+        self.p.undo()
+        public = (self.p.public / "state.json").read_bytes()
+        descriptor = self.p.public / "replays" / (j["id"] + ".json")
+        descriptor.unlink()  # Upgrading a household with archived builds backfills on demand.
+        replay = self.p.rpc({"op": "replay", "device": "room"})
+        self.assertEqual(self.p.rpc({"op": "replay", "device": "pc"}), replay)
+        self.assertTrue(replay["url"].endswith("&replay=" + j["id"]))
+        self.assertEqual(service.read(descriptor)["revision"], replay["revision"])
+        self.assertEqual(service.read(descriptor)["baseRevision"], self.original)
+        self.assertNotIn("prompt", service.read(descriptor)["job"])
+        self.assertEqual(public, (self.p.public / "state.json").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Unknown droid job"):
+            self.p.rpc({"op": "replay", "device": "pc", "id": j["id"]})
+
+    def test_rehearsal_failure_gets_one_repair_pass(self):
+        self.p.query({"prompt": "Build a shed"})
+        attempts = []
+
+        def author(job, draft):
+            attempts.append(job["repair"])
+            self.design(job, draft)
+            if not job["repair"]:
+                (draft / "build.json").unlink()
+
+        self.p.run_agent = author
+        self.p.tick()
+        self.assertEqual(self.p.rpc({"op": "status"})["status"], "building")
+        self.assertEqual(len(attempts), 2)
+        self.assertIn("build.json", attempts[1])
+
     def test_invalid_layout_and_render_errors_keep_working_release(self):
         data = fixture()
         data["doors"].pop()
@@ -166,6 +234,26 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(
             service.read(self.p.public / "state.json")["revision"], second["revision"]
         )
+
+    def test_interrupted_design_has_a_durable_return_and_failed_receipt(self):
+        j = self.p.query({"prompt": "Make a desk"})
+        with self.p.locked() as s:
+            s["jobs"][j["id"]].update(
+                status="designing", startedAt=100, baseRevision=self.original
+            )
+            self.p.commit(s)
+        later = service.Property()
+        with patch.object(service.time, "time", return_value=200):
+            later.tick()
+        state = service.read(self.p.public / "state.json")
+        transition = state["job"]
+        self.assertEqual(transition["phase"], "returning")
+        self.assertEqual(transition["returnAt"], 200)
+        self.assertEqual(later.rpc({"op": "status"})["status"], "failed")
+        self.assertEqual(state["revision"], self.original)
+        with patch.object(service.time, "time", return_value=transition["clearAt"]):
+            later.tick()
+        self.assertIsNone(service.read(self.p.public / "state.json")["job"])
 
     def test_device_scoped_jobs_and_voice_retries(self):
         a = self.p.rpc(

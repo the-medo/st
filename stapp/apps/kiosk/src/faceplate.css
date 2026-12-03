@@ -230,3 +230,10 @@ dialog::backdrop { background: #08090ab8; backdrop-filter: blur(6px); }
 .frame-controls-toggle { width: 44px; height: 44px; inset: auto 8px 8px auto; }
 .frame-controls-toggle:focus-visible { background: var(--base); }
 .frame-controls-toggle:focus-visible::after { content: '☰'; }
+
+.console.replay-layout { grid-template-rows: minmax(0,1fr) auto; }
+.replay-controls { display: flex; align-items: center; gap: 8px; padding: 3px 12px; background: #232923; color: #f7f4e9; }
+.replay-controls button { display: grid; place-items: center; padding: 0; width: 44px; height: 44px; color: inherit; background: transparent; border: 0; }
+.replay-position { display: grid; flex: 1; min-width: 46px; gap: 3px; font-size: 11px; }
+.replay-position input { width: 100%; margin: 0; height: 22px; accent-color: #e8ba79; }
+.replay-controls output { font: 12px var(--numerals); font-variant-numeric: tabular-nums; white-space: nowrap; }

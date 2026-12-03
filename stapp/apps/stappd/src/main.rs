@@ -1,5 +1,6 @@
 mod assistant;
 mod droid;
+mod droid_proposals;
 mod enex;
 mod notes;
 mod notes_http;
@@ -42,6 +43,7 @@ pub(crate) struct App {
     owner: String,
     origin: String,
     panel_key: String,
+    proposal_ready: Arc<tokio::sync::Notify>,
     gateway_token: String,
     claims: Arc<Mutex<HashMap<String, (Instant, String)>>>,
     planner: Option<planner::Client>,
@@ -115,7 +117,7 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
             });
     let property = parts.next() == Some("droid-world");
     let resource = parts.next();
-    let release = property && resource == Some("releases");
+    let release = property && matches!(resource, Some("releases" | "replay-release"));
     let property_state = property && resource == Some("state.json") && parts.next().is_none();
     let embedded = path.starts_with("/api/asset/app/");
     let is_attachment = path.starts_with("/api/notes/attachments/");
@@ -129,7 +131,9 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
             .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     }
     if release {
-        if resp.status().is_success() || resp.status() == StatusCode::NOT_MODIFIED {
+        if resource == Some("releases")
+            && (resp.status().is_success() || resp.status() == StatusCode::NOT_MODIFIED)
+        {
             resp.headers_mut().insert(
                 header::CACHE_CONTROL,
                 "private, max-age=31536000, immutable".parse().unwrap(),
@@ -147,6 +151,32 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
 async fn snapshot(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, HttpError> {
     auth(&a, &h)?;
     Ok(Json(display_snapshot(&a).await.map_err(err)?))
+}
+async fn replay_release(
+    Param(revision): Param<String>,
+) -> Result<axum::response::Html<String>, StatusCode> {
+    if revision.len() != 24 || !revision.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let path = droid::web_root()
+        .join("droid-world/releases")
+        .join(revision)
+        .join("index.html");
+    let mut html = tokio::fs::read_to_string(path)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let head = html
+        .find("</head>")
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    html.insert_str(
+        head,
+        concat!(
+            "<script>",
+            include_str!("../../kiosk/scripts/replay-clock.js"),
+            "</script>"
+        ),
+    );
+    Ok(axum::response::Html(html))
 }
 async fn display_snapshot(a: &App) -> Result<Value> {
     let mut value = a.store.lock().unwrap().snapshot()?;
@@ -655,8 +685,10 @@ async fn main() -> Result<()> {
         origin: env::var("STAPP_ORIGIN").unwrap_or_default(),
         data,
         claims: Default::default(),
+        proposal_ready: Default::default(),
         planner: planner::Client::from_env(),
     };
+    tokio::spawn(droid_proposals::deliver(app.clone()));
     let ipc = app.clone();
     tokio::spawn(async move {
         while let Ok((s, _)) = sock.accept().await {
@@ -680,6 +712,10 @@ async fn main() -> Result<()> {
         .route("/api/events", get(updates))
         .route("/api/frame", get(frame).post(upload_frame))
         .route("/api/asset/{kind}/{name}", get(asset))
+        .route(
+            "/droid-world/replay-release/{revision}/index.html",
+            get(replay_release),
+        )
         .fallback_service(ServeDir::new(web))
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024));
     let routes = Router::new()

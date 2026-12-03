@@ -66,6 +66,12 @@ export function PropertyHouse({ settings, onChange, job, startOnMap = false }: P
         const house = await createHouse(container);
         if (cancelled) return house.dispose();
         engine.current = house;
+        if (new URLSearchParams(location.search).has("rehearse")) {
+          // Local Chromium validation calls this inside the opaque document.
+          Object.defineProperty(window, "__stContact", {configurable:true, value:(id:string,target:string) => house.inspectContact(id,target)});
+          Object.defineProperty(window, "__stInspectItem", {configurable:true, value:(id: string) => house.inspectItem(id)});
+          Object.defineProperty(window, "__stRehearse", {configurable:true, value:(id: string) => house.rehearse(id)});
+        }
         const opts = liveOptions.current;
         house.configure(opts.pinned, opts.lighting, opts.mapOpen, opts.job);
         setReady(true);

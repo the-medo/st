@@ -76,6 +76,20 @@ class Routing(unittest.TestCase):
         r=output(json.dumps({'display_text':'Full result','speech_text':'``` private logs ```','status':'completed'}))
         self.assertNotIn('private',r['speech_text']);self.assertEqual(r['display_text'],'Full result')
 
+    def test_short_design_followup_context_is_scoped_to_its_device(self):
+        from agent import current_design
+        path=self.root/'droid-world';path.mkdir()
+        active={'id':'synthetic','phase':'designing'}
+        (path/'state.json').write_text(json.dumps({'job':active}))
+        with patch.dict(os.environ, STAPP_WEB=str(self.root)):
+            denied=Mock(side_effect=ValueError('Unknown droid job'))
+            self.assertIsNone(current_design(denied))
+            own=Mock(return_value={'id':'synthetic','status':'designing','prompt':'private'})
+            self.assertEqual(current_design(own),'synthetic')
+            (path/'state.json').write_text(json.dumps({'job':None}))
+            self.assertIsNone(current_design(own))
+            own.assert_called_once_with('droid_status', {'id':'synthetic'}, 'house-context')
+
 
 class Events(integration.Daemon):
     def test_phone_has_its_own_durable_request_and_spoken_reply(self):

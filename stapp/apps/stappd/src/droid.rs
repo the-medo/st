@@ -42,7 +42,8 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
         .context("Expected droid arguments")?;
     let allowed: &[&str] = match op {
         "query" => &["prompt", "id", "reply_language"],
-        "status" | "preview" | "publish" => &["id"],
+        "steer" => &["prompt", "id"],
+        "status" | "replay" | "preview" | "publish" => &["id"],
         "undo" => &[],
         _ => bail!("Unknown droid operation"),
     };
@@ -63,7 +64,7 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
     let original_request: Option<String> = {
         let store = app.store.lock().unwrap();
         store.authorize_tool(device, request)?;
-        if let Some(job) = job.filter(|_| op == "query") {
+        if let Some(job) = job.filter(|_| matches!(op, "query" | "steer")) {
             Some(
                 store
                     .db
@@ -83,36 +84,63 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
                 .context("Invalid droid job ID")
         })
         .transpose()?;
-    if op == "query" {
+    if let Some(id) = id {
+        message["id"] = json!(id.to_string());
+    }
+    if matches!(op, "query" | "steer") {
         let prompt = match &original_request {
             Some(transcript) => transcript.as_str(),
             None => field(&request["args"], "prompt")?,
         };
         ensure!(prompt.chars().count() <= 16000, "Droid request too long");
+        message["prompt"] = json!(prompt);
+    }
+    if op == "query" {
         let build_id = if let Some(job) = job {
             ensure!(id.is_none(), "The voice request supplies the droid job ID");
             Uuid::parse_str(job)?
         } else {
             id.unwrap_or_else(Uuid::new_v4)
         };
-        message["prompt"] = json!(prompt);
         message["id"] = json!(build_id.to_string());
         if job.is_some() {
             message["request_key"] = json!(format!("voice/{device}/{build_id}"));
+            app.store.lock().unwrap().db.execute(
+                "INSERT OR IGNORE INTO droid_proposals(job) VALUES(?1)",
+                [build_id.to_string()],
+            )?;
+            app.proposal_ready.notify_one();
         }
-    } else if let Some(id) = id {
-        message["id"] = json!(id.to_string());
+    }
+    if op == "steer" {
+        let key = if let Some(job) = job {
+            format!("voice/steer/{device}/{job}")
+        } else {
+            let submission = request
+                .get("key")
+                .map(|_| {
+                    Uuid::parse_str(field(request, "key")?)
+                        .context("Invalid steering submission ID")
+                })
+                .transpose()?
+                .unwrap_or_else(Uuid::new_v4);
+            format!("{device}/steer/{submission}")
+        };
+        message["request_key"] = json!(key);
     }
     let result = helper(&message).await?;
     ensure!(result.is_object(), "Invalid droid response");
     if op == "query" {
         ensure!(result["id"] == message["id"], "Unexpected droid job ID");
         field(&result, "status")?;
-    } else if op == "status" {
+    } else if matches!(op, "status" | "steer") {
         field(&result, "status")?;
     } else {
         field(&result, "revision")?;
         field(&result, "url")?;
+    }
+    if op == "replay" {
+        Uuid::parse_str(field(&result, "id")?)?;
     }
     if job.is_some() && op == "query" {
         let language = args
@@ -131,7 +159,9 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
     Ok(result)
 }
 
-async fn helper(message: &Value) -> Result<Value> {
+pub(super) async fn helper(message: &Value) -> Result<Value> {
+    // A status response can contain the original request and 32 Unicode steering messages.
+    const MAX_REPLY: usize = 512 * 1024;
     let path = std::env::var_os("STAPP_DROID_HELPER")
         .map(PathBuf::from)
         .unwrap_or(std::env::current_exe()?.with_file_name("droid_property.py"));
@@ -154,10 +184,10 @@ async fn helper(message: &Value) -> Result<Value> {
             .stdout
             .take()
             .context("Missing droid helper output")?
-            .take(131073)
+            .take(MAX_REPLY as u64 + 1)
             .read_to_end(&mut data)
             .await?;
-        ensure!(data.len() <= 131072, "Droid helper response too large");
+        ensure!(data.len() <= MAX_REPLY, "Droid helper response too large");
         let status = child.wait().await?;
         let reply: Value =
             serde_json::from_slice(&data).context("Invalid droid helper response")?;

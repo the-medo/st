@@ -62,6 +62,10 @@ the editable workspace, or return to the previous published revision.
 st droid query "Put a telescope on your patio"
 st droid status
 st droid status JOB_UUID
+st droid steer "Use a glass roof for the greenhouse"
+st droid steer "Use a glass roof" --id JOB_UUID
+st droid replay
+st droid replay JOB_UUID
 st droid preview
 st droid preview JOB_UUID
 st droid publish
@@ -73,8 +77,19 @@ A query returns its job ID immediately. For a retryable submission, pass the
 same `--id UUID` and prompt on each attempt. Preview and publish return a URL
 and revision. These commands leave the selected faceplate screen alone.
 
-Voice requests can enqueue work and check progress. Replies go to the
-originating device. For remote owner commands, use `ssh HOST st droid status`
+Use `steer` while a build is queued or designing. `status` prefers an active
+job and shows its initial proposal and accepted directions. S.T. proceeds
+automatically. Directions received during rehearsal trigger another design
+pass. Each proposed house must pass the browser’s room, walking-route and
+interaction checks before construction appears on the faceplate.
+
+`replay` returns a link to the latest recorded construction in the shared
+house. You can pause, scrub, or select **Build** to jump to the first stage.
+Each recording uses the house revisions from that build, even after an undo.
+
+Voice requests can enqueue work, steer a design, check progress and request a
+replay. S.T. sends the builder’s first proposal to the device that requested
+the change. Voice job lookups and feedback use that device’s jobs. For remote owner commands, use `ssh HOST st droid status`
 with an owner SSH session.
 
 The host keeps the editable house in `droid-property/source/` in the primary S.T. checkout. All worktrees use that same property. Git ignores the whole directory. Back up `droid-property/` to retain the editable models, saved revisions and in-progress work when moving hosts.

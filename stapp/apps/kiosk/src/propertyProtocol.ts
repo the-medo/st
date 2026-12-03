@@ -2,7 +2,7 @@
 export const propertyProtocol = "st.faceplate.property.v1";
 export type HouseSettings = { camera: string; lighting: "auto" | "day" | "night" };
 export type PropertyJob = {
-  id: string; phase: "designing" | "building"; startedAt: number; buildAt?: number; clearAt?: number;
+  id: string; phase: "designing" | "building" | "returning"; startedAt: number; buildAt?: number; returnAt?: number; clearAt?: number;
   target?: string; baseRevision?: string; newRoom?: boolean; newRooms?: string[];
 };
 export const defaultHouse: HouseSettings = { camera: "follow", lighting: "auto" };
@@ -19,9 +19,13 @@ export function lightingMode(value: unknown): value is HouseSettings["lighting"]
 export function readJob(value: unknown): PropertyJob | null {
   if (!value || typeof value !== "object") return null;
   const job = value as Partial<PropertyJob>;
-  if (typeof job.id !== "string" || (job.phase !== "designing" && job.phase !== "building") ||
+  if (typeof job.id !== "string" || (job.phase !== "designing" && job.phase !== "building" && job.phase !== "returning") ||
       typeof job.startedAt !== "number" || !Number.isFinite(job.startedAt)) return null;
+  if (job.phase === "returning" && (typeof job.returnAt !== "number" || !Number.isFinite(job.returnAt) ||
+      typeof job.clearAt !== "number" || !Number.isFinite(job.clearAt) ||
+      job.returnAt < job.startedAt || job.clearAt <= job.returnAt)) return null;
   return { id: job.id, phase: job.phase, startedAt: job.startedAt,
+    ...(job.phase === "returning" ? {returnAt: job.returnAt} : {}),
     ...(typeof job.buildAt === "number" && Number.isFinite(job.buildAt) ? {buildAt: job.buildAt} : {}),
     ...(typeof job.clearAt === "number" && Number.isFinite(job.clearAt) ? {clearAt: job.clearAt} : {}),
     ...(typeof job.newRoom === "boolean" ? {newRoom: job.newRoom} : {}),

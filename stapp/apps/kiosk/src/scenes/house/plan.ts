@@ -1,16 +1,7 @@
 import manifest from "./manifest";
 
 export type RoomId = string;
-export type Job = {
-  id: string;
-  phase: "designing" | "building";
-  startedAt: number;
-  buildAt?: number;
-  clearAt?: number;
-  target?: string;
-  newRooms?: string[];
-  newRoom?: boolean;
-};
+export type { PropertyJob as Job } from "../../propertyProtocol";
 export type DroidActivity =
   | "idle"
   | "walking"
@@ -24,7 +15,10 @@ export type DroidActivity =
   | "harvesting"
   | "charging"
   | "building"
-  | "using";
+  | "using"
+  | "fetching"
+  | "returning"
+  | "watering";
 export type Lighting = "auto" | "day" | "night";
 export type HouseSettings = { camera: RoomId | "follow"; lighting: Lighting };
 export const defaultHouse: HouseSettings = { camera: "follow", lighting: "auto" };
@@ -34,9 +28,14 @@ export type RoomKind =
 export type Purpose = Point & {
   yaw: number;
   label: string;
-  activity: Exclude<DroidActivity, "walking" | "running" | "building" | "idle">;
+  activity: Exclude<
+    DroidActivity,
+    "walking" | "running" | "building" | "idle" | "fetching" | "returning" | "watering"
+  >;
+  target?: string;
 };
 export type Part = {
+  id?: string;
   shape: "box" | "cylinder" | "sphere";
   position: [number, number, number];
   size: [number, number, number];
@@ -60,12 +59,22 @@ export type Room = {
   parts?: Part[];
   stages?: { label: string; seconds: number }[];
 };
-export type Property = { version: 1; rooms: Room[]; doors: [RoomId, RoomId][] };
+export type Grip = [number, number, number];
+export type ToolStation = Point & { yaw: number };
+export type Possession = {
+  id: string;
+  name: string;
+  parts: Omit<Part, "stage">[];
+  home: { room: RoomId; position: Grip; yaw: number; station: ToolStation; stage?: number };
+  use?: { room: RoomId; station: ToolStation; activity: "using" | "watering"; label: string; seconds: number };
+  outlet?: Grip;
+};
+export type Property = { version: 1; rooms: Room[]; doors: [RoomId, RoomId][]; possessions?: Possession[] };
 export const roomWidth = 8,
   roomDepth = 6,
   doorWidth = 2.22;
 
-export function createPlan({ rooms, doors }: Property) {
+export function createPlan({ rooms, doors, possessions = [] }: Property) {
   const roomById = Object.fromEntries(rooms.map((room) => [room.id, room])) as Record<RoomId, Room>;
   const adjacent = new Map(rooms.map((room) => [room.id, [] as RoomId[]]));
   for (const [a, b] of doors) {
@@ -84,13 +93,16 @@ export function createPlan({ rooms, doors }: Property) {
       b = center(to);
     return { x: (b.x - a.x) / 2, z: (b.z - a.z) / 2 };
   }
-  return { rooms, roomById, doors, neighbors, center, doorTo };
+  return { rooms, roomById, doors, neighbors, center, doorTo, possessions };
 }
 export type Plan = ReturnType<typeof createPlan>;
 export const property = createPlan(manifest as Property);
 export const { rooms, roomById, doors, neighbors, center, doorTo } = property;
 export const activityLabel: Record<DroidActivity, string> = {
   idle: "Looking around",
+  fetching: "Picking up a tool",
+  returning: "Putting a tool away",
+  watering: "Watering the plants",
   using: "Exploring",
   building: "Building",
   walking: "Walking",

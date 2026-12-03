@@ -11,16 +11,19 @@ import {
   PlaneGeometry,
   Scene,
   WebGLRenderer,
+  Vector3,
 } from "three";
 import { createDroid } from "../robot";
 import { createRobotFurnishings } from "../robotFurnishings";
 import { createInterior } from "./interiors";
 import { createOutdoors } from "./outdoors";
 import { createShell } from "./shell";
-import { lightsOff, roomById, type Job, type Lighting, type RoomId } from "./plan";
+import { lightsOff, property, roomById, type Grip, type Job, type Lighting, type RoomId } from "./plan";
 import { sampleLife } from "./life";
 import { createSite, type AreaModel } from "./site";
 import { areaModels } from "./area-models";
+import { createPossession } from "./possessions";
+import { rehearseRoom, measureContact } from "./rehearse";
 
 type View = {
   shell: ReturnType<typeof createShell>;
@@ -87,6 +90,8 @@ export async function createHouse(host: HTMLElement) {
   });
   const shadow = contactShadow();
   scene.add(droid.model, shadow.mesh);
+  const belongings = property.possessions.map((item) => ({ item, view: createPossession(item) }));
+  for (const { view } of belongings) scene.add(view.model, view.water);
   const cache = new Map<RoomId, View>();
   let lastEmptyFrame: string | null = null;
   let active: RoomId | undefined, previousNight: boolean | undefined, previousStage: number | undefined;
@@ -149,6 +154,7 @@ export async function createHouse(host: HTMLElement) {
           id,
           dark,
           Math.round(stage * 50),
+          life.heldItem,
           id === "kitchen" && life.harvestOnDish,
           id === "greenhouse" ? Math.round(life.cropSize * 100) : 0,
         ].join("/");
@@ -186,10 +192,15 @@ export async function createHouse(host: HTMLElement) {
     shell.setDoors(present ? life.x : Infinity, present ? life.z : Infinity);
     authored?.update?.(present ? life.activity : "empty", life.progress, life.cropSize, life.harvestOnDish);
     decor?.update?.(present ? life.activity : "empty", life.progress, life.cropSize, life.harvestOnDish);
+    let grip: Grip | undefined;
+    for (const { item, view } of belongings) {
+      const pose = view.draw(id, life, id === item.home.room ? stage : Infinity);
+      if (pose.active) grip = pose.hand;
+    }
     if (present) {
       droid.model.position.set(life.x, 0, life.z);
       droid.model.rotation.y = life.yaw;
-      droid.animate(life.activity, life.seconds, life.progress, life.carryingHarvest);
+      droid.animate(life.activity, life.seconds, life.progress, life.carryingHarvest, grip);
       if (life.activity === "idle") droid.faceCamera(camera.position);
       shadow.mesh.position.set(life.x, 0.018, life.z);
     }
@@ -233,6 +244,31 @@ export async function createHouse(host: HTMLElement) {
   document.addEventListener("visibilitychange", wake);
   wake();
   return {
+    rehearse(id: RoomId) {
+      return rehearseRoom(roomById[id], show(id));
+    },
+    inspectContact(id: RoomId, target: string) {
+      draw(true);
+      return measureContact(droid.model, show(id), target);
+    },
+    inspectItem(id: string) {
+      draw(true);
+      const entry = belongings.find(({ item }) => item.id === id);
+      if (!entry) throw new Error("Unknown possession " + id);
+      const view = entry.view;
+      const origin = view.model.getWorldPosition(new Vector3());
+      const hand = droid.model.getObjectByName("tool-grip");
+      return {
+        visible: view.model.visible,
+        count: scene.getObjectsByProperty("name", id).length,
+        gripDistance:
+          hand && droid.model.visible && view.model.visible
+            ? hand.getWorldPosition(new Vector3()).distanceTo(origin)
+            : null,
+        flow: view.water.visible && view.water.children.length > 0,
+        position: origin.toArray(),
+      };
+    },
     configure(target: RoomId | null, mode: Lighting, mapOpen: boolean, currentJob: Job | null = null) {
       job = currentJob;
       pinned = target;
@@ -254,6 +290,7 @@ export async function createHouse(host: HTMLElement) {
       }
       reading.dispose();
       droid.dispose();
+      for (const { view } of belongings) view.dispose();
       shadow.dispose();
       sun.shadow.dispose();
       renderer.dispose();

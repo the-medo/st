@@ -130,6 +130,7 @@ fn deliver(
                     if matches!(
                         kind,
                         "acknowledged"
+                            | "droid_proposal"
                             | "question"
                             | "completed"
                             | "failed"

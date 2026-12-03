@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-03-v5-droid-house",
+  "catalog_version": "2026-12-03-v6-droid-replay",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
@@ -96,14 +96,16 @@
     },
     {
       "id": "droid_house",
-      "description": "Build or decorate rooms in ST the droid’s virtual home, or check progress on a requested change to his home.",
+      "description": "Build or decorate ST the droid’s virtual home, steer or check construction in progress, or show a replay of what he built.",
       "status": "existing",
       "manuals": [
         "stapp/assistant/manuals/droid_house.md"
       ],
       "tools": [
         "droid_query",
-        "droid_status"
+        "droid_steer",
+        "droid_status",
+        "droid_replay"
       ],
       "acknowledgement": "I’ll check the droid’s house."
     },

@@ -5,13 +5,23 @@ import {
   type Job,
   type Plan,
   type Point,
+  type Possession,
   type Room,
   type RoomId,
 } from "./plan";
 
 type Gait = "walking" | "running";
 type Pose = Point & { room: RoomId; yaw: number };
-type Frame = Pose & { activity: DroidActivity; seconds: number; progress: number; label?: string };
+export type Handling = { item: string; action: "take" | "use" | "return" };
+type Frame = Pose & {
+  activity: DroidActivity;
+  seconds: number;
+  duration: number;
+  progress: number;
+  label?: string;
+  heldItem?: string;
+  handling?: Handling;
+};
 type Sample = Frame & {
   /** Radish in the greenhouse bed, from empty (0) to full-grown (1). */
   cropSize: number;
@@ -45,7 +55,14 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 function station(room: Room): Station {
   const purpose = room.purpose;
   if (purpose) return { room: room.id, spot: purpose, approach: { x: purpose.x, z: 0.72 }, yaw: purpose.yaw };
-  return stations.find((s) => s.room === room.id) ?? { room: room.id, spot: aisle(room.id), approach: aisle(room.id), yaw: 0 };
+  return (
+    stations.find((s) => s.room === room.id) ?? {
+      room: room.id,
+      spot: aisle(room.id),
+      approach: aisle(room.id),
+      yaw: 0,
+    }
+  );
 }
 
 type Segment = {
@@ -60,6 +77,8 @@ type Segment = {
   activityStart: number;
   activityEnd: number;
   label?: string;
+  heldItem?: string;
+  handling?: Handling;
 };
 
 function route(plan: Plan, from: RoomId, to: RoomId): RoomId[] {
@@ -78,7 +97,7 @@ function route(plan: Plan, from: RoomId, to: RoomId): RoomId[] {
 }
 
 function aisle(room: RoomId): Point {
-  return { x: 0, z: room === "patio" ? 1.36 : 0.36 };
+  return { x: 0, z: room === "patio" ? 1.36 : room === "greenhouse" ? 0.82 : 0.36 };
 }
 function toThreshold(plan: Plan, room: RoomId, next: RoomId): Point[] {
   const door = plan.doorTo(room, next);
@@ -88,7 +107,7 @@ function toThreshold(plan: Plan, room: RoomId, next: RoomId): Point[] {
     return [{ x: side * 3.27, z: 1.36 }, inset, door];
   }
   // The door into the garden skirts the front of the greenhouse's raised bed.
-  if (room === "greenhouse" && side < 0) return [{ x: -3.58, z: 0.65 }, inset, door];
+  if (room === "greenhouse" && side < 0) return [{ x: -3.69, z: 0.82 }, { x: -3.77, z: 0.18 }, door];
   if (room === "charging" && door.z < 0) return [{ x: 0.3, z: -1.38 }, inset, door];
   return [inset, door];
 }
@@ -98,8 +117,12 @@ function toThreshold(plan: Plan, room: RoomId, next: RoomId): Point[] {
 function aisleToPoint(plan: Plan, pose: Pose): Point[] {
   const hub = aisle(pose.room);
   const seat = station(plan.roomById[pose.room]);
+  const toolStations = plan.possessions
+    .flatMap((item) => [item.home, ...(item.use ? [item.use] : [])])
+    .filter((place) => place.room === pose.room);
   const branches = [
     [seat.approach, seat.spot],
+    ...toolStations.map((place) => [{ x: place.station.x, z: 0.72 }, place.station]),
     ...plan.neighbors(pose.room).map((id) => toThreshold(plan, pose.room, id)),
   ];
   let bestDistance = Infinity;
@@ -124,13 +147,20 @@ function aisleToPoint(plan: Plan, pose: Pose): Point[] {
   return best.filter((p, i) => !i || distance(p, best[i - 1]) > 1e-8);
 }
 
-function writer(plan: Plan, origin: Pose) {
+function writer(plan: Plan, origin: Pose, heldItem?: string) {
   const segments: Segment[] = [];
   let room = origin.room,
     point: Point = origin,
     yaw = origin.yaw,
     time = 0;
-  function add(activity: DroidActivity, duration: number, to = point, toYaw = yaw, label?: string) {
+  function add(
+    activity: DroidActivity,
+    duration: number,
+    to = point,
+    toYaw = yaw,
+    label?: string,
+    handling?: Handling,
+  ) {
     if (duration <= 0) return;
     const prev = segments[segments.length - 1],
       end = time + duration;
@@ -147,6 +177,8 @@ function writer(plan: Plan, origin: Pose) {
       activityStart,
       activityEnd: end,
       label,
+      heldItem,
+      handling,
     });
     point = to;
     yaw = toYaw;
@@ -179,6 +211,20 @@ function writer(plan: Plan, origin: Pose) {
   function hold(activity: DroidActivity, seconds: number, label?: string) {
     add(activity, seconds, point, yaw, label);
   }
+  function handle(item: Possession, action: Handling["action"]) {
+    if (action === "use") {
+      const use = item.use!;
+      add(use.activity, use.seconds, point, yaw, use.label, { item: item.id, action });
+      return;
+    }
+    const take = action === "take";
+    const activity = take ? "fetching" : "returning";
+    const label = (take ? "Picking up " : "Putting away ") + item.name.toLowerCase();
+    // Two halves share one gesture clock. Ownership changes when the hand closes or opens.
+    add(activity, 2, point, yaw, label, { item: item.id, action });
+    heldItem = take ? item.id : undefined;
+    add(activity, 2, point, yaw, label, { item: item.id, action });
+  }
   function finish() {
     for (let i = segments.length - 2; i >= 0; i--) {
       if (segments[i].activityStart === segments[i + 1].activityStart)
@@ -189,6 +235,7 @@ function writer(plan: Plan, origin: Pose) {
   return {
     visit,
     hold,
+    handle,
     finish,
     get time() {
       return time;
@@ -213,10 +260,13 @@ function sampleTrack(track: Segment[], t: number): Frame {
     room: s.room,
     activity: s.activity,
     label: s.label,
+    heldItem: s.heldItem,
+    handling: s.handling,
     x: s.from.x + (s.to.x - s.from.x) * f,
     z: s.from.z + (s.to.z - s.from.z) * f,
     yaw: s.fromYaw + Math.atan2(Math.sin(angle), Math.cos(angle)) * turn * turn * (3 - 2 * turn),
     seconds: t - s.activityStart,
+    duration: s.activityEnd - s.activityStart,
     progress: (t - s.activityStart) / (s.activityEnd - s.activityStart),
   };
 }
@@ -242,7 +292,16 @@ function ordinaryLife(plan: Plan) {
   for (const r of plan.rooms) {
     if (r.purpose) stop(station(r), r.purpose.activity, 12, "walking", r.purpose.label);
   }
-  if (plan.rooms.some((r) => r.purpose)) w.visit(at(reading));
+  for (const item of plan.possessions) {
+    if (!item.use) continue;
+    w.visit({ room: item.home.room, ...item.home.station });
+    w.handle(item, "take");
+    w.visit({ room: item.use.room, ...item.use.station });
+    w.handle(item, "use");
+    w.visit({ room: item.home.room, ...item.home.station });
+    w.handle(item, "return");
+  }
+  if (plan.rooms.some((r) => r.purpose) || plan.possessions.some((item) => item.use)) w.visit(at(reading));
   const track = w.finish();
   function eventTime(activity: DroidActivity, phase: number) {
     const s = track.find((s) => s.activity === activity)!;
@@ -273,13 +332,118 @@ export const fallbackStages = [
   { label: "Installing fittings", seconds: 4 },
   { label: "Checking the finished work", seconds: 4 },
 ];
-function workSchedule(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, job: Job) {
+function designWalk(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, startedAt: number) {
   // The host keeps the original revision on screen throughout the design walk.
   // The build revision starts from the desk, even after an agent has rerouted an older room.
-  const origin = ordinary.sample(job.startedAt);
-  const inbound = writer(plan, origin);
+  const interrupted = ordinary.sample(startedAt);
+  // Finish the handoff or pour before rerouting. A carried possession is physically
+  // put back at its home before ST leaves to design, even if a screen slept through it.
+  const remaining = interrupted.handling ? interrupted.duration - interrupted.seconds : 0;
+  const departAt = startedAt + remaining;
+  const origin = ordinary.sample(departAt);
+  const inbound = writer(plan, origin, origin.heldItem);
+  const held = plan.possessions.find((item) => item.id === origin.heldItem);
+  if (held) {
+    inbound.visit({ room: held.home.room, ...held.home.station }, "running");
+    inbound.handle(held, "return");
+  }
   inbound.visit(at(desk), "running");
   const walkToDesk = inbound.finish();
+  const crop = { cropSize: origin.cropSize, harvestOnDish: origin.harvestOnDish, carryingHarvest: false };
+  function sample(epoch: number): Sample {
+    if (epoch < departAt) return ordinary.sample(epoch);
+    const elapsed = epoch - departAt;
+    if (elapsed < inbound.time) return { ...sampleTrack(walkToDesk, elapsed), ...crop };
+    const seconds = elapsed - inbound.time;
+    return {
+      ...at(desk),
+      activity: "working",
+      label: "Designing at the desk",
+      seconds,
+      duration: 12,
+      progress: (seconds % 12) / 12,
+      ...crop,
+    };
+  }
+  return { sample, departAt, crop };
+}
+
+function leaveForRoutine(
+  plan: Plan,
+  w: ReturnType<typeof writer>,
+  current: string | undefined,
+  target: Pose & { heldItem?: string },
+) {
+  if (current !== target.heldItem) {
+    for (const [id, action] of [
+      [current, "return"],
+      [target.heldItem, "take"],
+    ] as const) {
+      const item = plan.possessions.find((i) => i.id === id);
+      if (item) {
+        w.visit({ room: item.home.room, ...item.home.station }, "running");
+        w.handle(item, action);
+      }
+    }
+  }
+  w.visit(target, "running");
+}
+
+function interruptedReturn(
+  plan: Plan,
+  ordinary: ReturnType<typeof ordinaryLife>,
+  design: ReturnType<typeof designWalk>,
+  returnAt: number,
+  clearAt: number,
+) {
+  // A failure before the first diversion can leave the original errand in progress.
+  if (returnAt <= design.departAt)
+    return (epoch: number) => (epoch < returnAt ? design.sample(epoch) : ordinary.sample(epoch));
+  const failure = design.sample(returnAt);
+  // Finish opening the hand at the shelf if work failed during the design trip's stowing gesture.
+  const resumeAt = returnAt + (failure.handling ? failure.duration - failure.seconds : 0);
+  const origin = design.sample(resumeAt);
+  const closing = ordinary.sample(clearAt);
+  // Intercept the beginning of a normal handoff so its second half is reached with the right grip.
+  const handoffStart = clearAt - closing.seconds;
+  const joinAt =
+    closing.handling && handoffStart > resumeAt + 12 + 6 * plan.rooms.length ? handoffStart - 0.0625 : clearAt;
+  const target = ordinary.sample(joinAt);
+  let homeward = writer(plan, origin, origin.heldItem);
+  // Put any tool away, spend the spare time in the reading room, then fetch the tool
+  // needed at the point where the clock-driven ordinary route will be passing.
+  leaveForRoutine(plan, homeward, origin.heldItem, at(reading));
+  const onward = writer(plan, at(reading));
+  leaveForRoutine(plan, onward, undefined, target);
+  const blend = joinAt === clearAt && closing.handling?.action === "use" ? 1 : 0;
+  let spare = joinAt - resumeAt - homeward.time - onward.time - blend;
+  if (spare >= 0) {
+    homeward.hold("reading", spare, "Reading a book");
+    leaveForRoutine(plan, homeward, undefined, target);
+  } else {
+    // When the home and use stations are far apart, skip the stop to read.
+    homeward = writer(plan, origin, origin.heldItem);
+    leaveForRoutine(plan, homeward, origin.heldItem, target);
+    spare = joinAt - resumeAt - homeward.time - blend;
+    homeward.hold("idle", spare, "Looking around");
+  }
+  const track = homeward.finish();
+  return (epoch: number): Sample => {
+    if (epoch < resumeAt) return design.sample(epoch);
+    if (epoch >= joinAt) return ordinary.sample(epoch);
+    if (blend && epoch >= joinAt - blend) {
+      const ordinaryFrame = ordinary.sample(epoch);
+      return { ...ordinaryFrame, progress: (ordinaryFrame.progress * (epoch - joinAt + blend)) / blend };
+    }
+    return { ...sampleTrack(track, epoch - resumeAt), ...design.crop };
+  };
+}
+
+function workSchedule(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, job: Job) {
+  const design = designWalk(plan, ordinary, job.startedAt);
+  if (job.phase === "designing") return design.sample;
+  if (job.phase === "returning" && job.returnAt !== undefined && job.clearAt !== undefined)
+    return interruptedReturn(plan, ordinary, design, job.returnAt, job.clearAt);
   const target = job.target && plan.roomById[job.target];
   const budget = 12 + 6 * plan.rooms.length;
   const buildAt = job.buildAt ?? Infinity;
@@ -287,6 +451,7 @@ function workSchedule(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, job
   const stages = target && target.stages?.length ? target.stages : fallbackStages;
   const ends = starts + stages.reduce((total, stage) => total + stage.seconds, 0);
   const clears = job.clearAt ?? ends + 10 + budget;
+  let joinAt = clears;
   let work: Segment[] = [];
   if (job.phase === "building" && target && Number.isFinite(buildAt)) {
     const site = at(station(target));
@@ -295,30 +460,24 @@ function workSchedule(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, job
     assembly.hold("building", budget - assembly.time, "Preparing the site");
     for (const stage of stages) assembly.hold("building", stage.seconds, stage.label);
     // Meet the regular route exactly where it will be when the backend clears the job.
-    const rejoin = ordinary.sample(clears);
+    const closing = ordinary.sample(clears);
+    if (closing.handling && clears - closing.seconds > ends + budget * 0.6)
+      joinAt = clears - closing.seconds - 0.125;
+    const rejoin = ordinary.sample(joinAt);
     const homeward = writer(plan, site);
-    homeward.visit(rejoin, "running");
+    leaveForRoutine(plan, homeward, undefined, rejoin);
     assembly.hold(
       target.purpose?.activity ?? "using",
-      clears - buildAt - homeward.time - assembly.time,
+      joinAt - buildAt - homeward.time - assembly.time,
       target.purpose?.label ?? "Trying the finished work",
     );
-    assembly.visit(rejoin, "running");
+    leaveForRoutine(plan, assembly, undefined, rejoin);
     work = assembly.finish();
   }
   return (epoch: number): Sample => {
-    if (epoch < job.startedAt) return ordinary.sample(epoch);
-    if (work.length && epoch >= clears) return ordinary.sample(epoch);
-    const elapsed = epoch - job.startedAt;
-    let frame: Frame = {
-      ...at(desk),
-      activity: "working",
-      label: "Designing at the desk",
-      seconds: Math.max(0, elapsed - inbound.time),
-      progress: (Math.max(0, elapsed - inbound.time) % 12) / 12,
-    };
-    if (work.length && epoch >= buildAt) frame = sampleTrack(work, epoch - buildAt);
-    else if (elapsed < inbound.time) frame = sampleTrack(walkToDesk, elapsed);
+    if (!work.length || epoch < buildAt) return design.sample(epoch);
+    if (epoch >= joinAt) return ordinary.sample(epoch);
+    const frame = sampleTrack(work, epoch - buildAt);
     let construction: Sample["construction"];
     if (work.length && target && epoch < ends) {
       let sinceStart = Math.max(0, epoch - starts),
@@ -336,9 +495,7 @@ function workSchedule(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, job
     return {
       ...frame,
       construction,
-      cropSize: origin.cropSize,
-      harvestOnDish: origin.harvestOnDish,
-      carryingHarvest: false,
+      ...design.crop,
     };
   };
 }

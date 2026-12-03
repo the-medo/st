@@ -41,6 +41,58 @@ def triple(value):
     return isinstance(value, list) and len(value) == 3 and all(number(v) for v in value)
 
 
+def validate_part(part, key):
+    require(
+        isinstance(part, dict)
+        and part.get("shape") in ("box", "cylinder", "sphere")
+        and color(part.get("color")),
+        f"Invalid model part: {key}",
+    )
+    require(
+        triple(part.get("position"))
+        and triple(part.get("size"))
+        and min(part["size"]) > 0
+        and triple(part.get("rotation", [0, 0, 0])),
+        f"Invalid part transform: {key}",
+    )
+    require(type(part.get("emissive", False)) is bool, f"Invalid emissive setting: {key}")
+    if "id" in part:
+        require(isinstance(part["id"], str) and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", part["id"]),
+                f"Invalid model part id: {key}")
+
+
+def validate_possessions(items, rooms):
+    require(isinstance(items, list), "Possessions must be a list")
+    seen = set()
+    for item in items:
+        require(isinstance(item, dict), "Each possession must be an object")
+        key = item.get("id")
+        require(isinstance(key, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", key) and key not in seen,
+                "Invalid or duplicate possession id")
+        seen.add(key)
+        require(words(item.get("name")), f"Name the possession: {key}")
+        home = item.get("home")
+        use = item.get("use")
+        for place in [home] + ([use] if use is not None else []):
+            require(isinstance(place, dict) and isinstance(place.get("room"), str) and place["room"] in rooms,
+                    f"Unknown possession room: {key}")
+            pose = place.get("station")
+            require(isinstance(pose, dict) and all(number(pose.get(axis)) for axis in ("x", "z", "yaw"))
+                    and abs(pose["x"]) < 4 and abs(pose["z"]) < 3, f"Invalid possession station: {key}")
+        require(triple(home.get("position")) and number(home.get("yaw")), f"Invalid home grip: {key}")
+        if "stage" in home:
+            stages = rooms[home["room"]].get("stages", [])
+            require(type(home["stage"]) is int and 0 <= home["stage"] < len(stages), f"Invalid home stage: {key}")
+        if use is not None:
+            require(use.get("activity") in ("using", "watering") and words(use.get("label"))
+                    and number(use.get("seconds")) and use["seconds"] > 0, f"Invalid possession use: {key}")
+        if "outlet" in item or (use and use.get("activity") == "watering"):
+            require(triple(item.get("outlet")), f"Missing or invalid outlet: {key}")
+        require(isinstance(item.get("parts"), list) and item["parts"], f"Model the possession: {key}")
+        for part in item["parts"]:
+            validate_part(part, key)
+
+
 def load_manifest(source):
     data = json.loads((Path(source) / "property.json").read_text())
     require(
@@ -86,6 +138,9 @@ def load_manifest(source):
                 and purpose.get("activity") in ACTIONS,
                 f"Missing or invalid purpose: {key}",
             )
+            if "target" in purpose:
+                require(isinstance(purpose["target"], str) and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", purpose["target"]),
+                        f"Invalid purpose target: {key}")
             require(
                 all(number(purpose.get(k)) for k in ("x", "z", "yaw"))
                 and abs(purpose["x"]) < 4
@@ -108,26 +163,10 @@ def load_manifest(source):
                 f"Invalid construction stage: {key}",
             )
         for part in parts:
-            require(
-                isinstance(part, dict)
-                and part.get("shape") in ("box", "cylinder", "sphere")
-                and color(part.get("color")),
-                f"Invalid model part: {key}",
-            )
-            require(
-                triple(part.get("position"))
-                and triple(part.get("size"))
-                and min(part["size"]) > 0
-                and triple(part.get("rotation", [0, 0, 0])),
-                f"Invalid part transform: {key}",
-            )
+            validate_part(part, key)
             require(
                 type(part.get("stage")) is int and 0 <= part["stage"] < len(stages),
                 f"Unknown part stage: {key}",
-            )
-            require(
-                type(part.get("emissive", False)) is bool,
-                f"Invalid emissive setting: {key}",
             )
     require(CORE <= places.keys(), "The existing six activity stations are required")
     require(
@@ -158,4 +197,5 @@ def load_manifest(source):
             visited.add(k)
             pending.extend(graph[k] - visited)
     require(visited == set(places), "Every room needs a walking route to the workroom")
+    validate_possessions(data.get("possessions", []), {r["id"]: r for r in rooms})
     return data

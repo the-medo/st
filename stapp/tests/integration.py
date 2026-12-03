@@ -262,6 +262,15 @@ class Daemon(unittest.TestCase):
                 self.assertEqual(headers["Content-Security-Policy"], csp)
                 self.assertIn("immutable", headers["Cache-Control"])
         self.assertEqual(self.http("/droid-world/state.json")[1]["Cache-Control"], "no-store")
+        revision = "a" * 24
+        archived = world / "releases" / revision
+        archived.mkdir()
+        (archived / "index.html").write_text("<html><head></head><body>original release</body></html>")
+        playback, playback_headers = self.http(f"/droid-world/replay-release/{revision}/index.html")
+        self.assertEqual(playback_headers["Content-Security-Policy"], csp)
+        self.assertIn(b"window.Date", playback)
+        self.assertIn(b"original release", playback)
+        self.assertNotIn(b"window.Date", self.http(f"/droid-world/releases/{revision}/index.html")[0])
         self.assertNotEqual(self.http("/")[1]["Content-Security-Policy"], csp)
         state.write_text(json.dumps({"revision": "next", "rooms": ["library"]}))
         with self.assertRaises(ValueError):
@@ -335,6 +344,61 @@ class Daemon(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.rpc(request, "room")
         self.assertEqual(self.rpc({"op":"inbox"}, "pc"), [])
+
+    def test_droid_steering_replay_and_proposal_delivery(self):
+        self.stop()
+        self.env["STAPP_DROID_HELPER"] = str(root / "tests/fixtures/droid_rpc.py")
+        self.start()
+        def cli(*args):
+            return json.loads(subprocess.check_output([root / "target/release/st", "droid", *args],
+                                                      env=self.env, text=True, timeout=5))
+        def requests():
+            return [json.loads(line) for line in (self.data / "helper-requests.jsonl").read_text().splitlines()]
+        self.ask("room","Build a bright studio")
+        build = self.rpc({"op":"claim_job"}, "owner")
+        def tool(job, name, args):
+            return {"op":"tools", "name":name, "args":args, "job":job["id"], "claim":job["claim"], "key":"attempt"}
+        self.rpc(tool(build,"droid_query",{}), "room")
+        self.event(build,"completed","Received.")
+        self.stop()
+        proposal = "I’ll put a drafting desk beneath a north-facing window."
+        (self.data / "builder-plan").write_text(proposal)
+        self.start()
+        for attempt in range(90):
+            notices = [event for event in self.rpc({"op":"inbox"},"room") if event["kind"] == "droid_proposal"]
+            if notices:
+                break
+            time.sleep(.1)
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["id"], build["id"])
+        self.assertEqual(notices[0]["payload"]["speech_text"], proposal)
+        self.assertEqual(self.rpc({"op":"inbox"},"phone"), [])
+        self.stop()
+        self.start()
+        self.assertEqual(len([e for e in self.rpc({"op":"inbox"},"room") if e["kind"] == "droid_proposal"]), 1)
+
+        cli("steer", "Use oak", "--id", build["id"])
+        first = requests()[-1]
+        cli("steer", "Use oak", "--id", build["id"])
+        second = requests()[-1]
+        self.assertEqual(first["prompt"], "Use oak")
+        self.assertEqual(first["id"], build["id"])
+        self.assertNotEqual(first["request_key"], second["request_key"])
+        self.assertEqual(cli("replay", build["id"])["id"], build["id"])
+        self.assertTrue(cli("replay")["url"].endswith("0033"))
+        self.ask("room","Please change the design to cedar.")
+        steer = self.rpc({"op":"claim_job"}, "owner")
+        action = tool(steer, "droid_steer", {"id":build["id"]})
+        self.rpc(action, "room")
+        self.rpc(dict(action, key="new-model-call-id", args={"id":build["id"],"prompt":"Invented plans"}),"room")
+        first, second = requests()[-2:]
+        self.assertEqual(first, second)
+        self.assertEqual(second["prompt"], "Please change the design to cedar.")
+        self.assertEqual(second["request_key"], f"voice/steer/room/{steer['id']}")
+        with self.assertRaises(ValueError):
+            self.rpc(action,"pc")
+        self.assertEqual(self.rpc(tool(steer,"droid_replay",{}), "room")["revision"],"abc")
+        self.assertEqual(self.tool("list_views")["view"], "home")
 
     def edit(self, record_id, patch, token="test-panel"):
         req = urllib.request.Request(

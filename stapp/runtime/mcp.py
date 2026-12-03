@@ -135,7 +135,9 @@ TOOLS = [
     ),
     tool("droid_query", "Send this request's exact original transcript to the virtual home builder. The returned job ID confirms enrollment. Work continues in the background.", [],
          reply_language={"type": "string", "description": "Language of the user's request, e.g. en or cs, for the spoken enrollment receipt."}),
-    tool("droid_status", "Check progress on a droid home change. Omit the job ID for the latest request.", [], id=S),
+    tool("droid_steer", "Send the user's exact words as feedback to an existing droid home build. Omit the job ID for the active build on this device.", [], id=S),
+    tool("droid_replay", "Get an independent link to replay what ST built. Omit the job ID for the most recent recording.", [], id=S),
+    tool("droid_status", "Check progress on a droid home change. Omit the job ID for the current build, or the latest when idle.", [], id=S),
     tool("list_projects", "List registered projects and execution hosts.", []),
     tool(
         "start_project_task",

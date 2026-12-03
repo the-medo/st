@@ -1,3 +1,4 @@
+import type { Playback } from "./HouseReplay";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cameraId, defaultHouse, lightingMode, propertyProtocol, readJob, revisionId,
@@ -10,6 +11,7 @@ type Props = {
   startOnMap?: boolean;
   draft?: string | null;
   onControls?: () => void;
+  playback?: Playback;
 };
 
 type World = { revision: string | null; job: PropertyJob | null };
@@ -20,15 +22,21 @@ function cachedWorld(): World {
   return { revision: revisionId(revision) ? revision : null, job: null };
 }
 
-export function DroidHouse({ settings, onChange, onControls, draft, startOnMap = false }: Props) {
+export function DroidHouse({ settings, onChange, onControls, draft, playback, startOnMap = false }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [world, setWorld] = useState(cachedWorld);
   const [unavailable, setUnavailable] = useState(false);
-  const revision = draft == null ? world.revision : revisionId(draft) ? draft : null;
-  const job = draft == null ? world.job : null;
+  const before = playback && playback.epoch < playback.record.job.buildAt;
+  const revision = playback ? (before ? playback.record.baseRevision : playback.record.revision)
+    : draft == null ? world.revision : revisionId(draft) ? draft : null;
+  const job = playback ? (before ? {id:playback.record.job.id, phase:"designing", startedAt:playback.record.job.startedAt}
+    : playback.record.job) : draft == null ? world.job : null;
+  const replaying = !!playback;
+  const clock = useRef(playback);
+  clock.current = playback;
 
   useEffect(() => {
-    if (draft != null) return;
+    if (draft != null || replaying) return;
     let cancelled = false, timer: ReturnType<typeof setTimeout>;
     const abort = new AbortController();
     async function poll() {
@@ -58,12 +66,18 @@ export function DroidHouse({ settings, onChange, onControls, draft, startOnMap =
     }
     void poll();
     return () => { cancelled = true; clearTimeout(timer); abort.abort(); };
-  }, [draft]);
+  }, [draft, replaying]);
 
   // A sandboxed document has an opaque origin, so the exact WindowProxy authenticates the channel.
   const sync = useCallback(() => {
+    if (clock.current) iframe.current?.contentWindow?.postMessage({
+      protocol:propertyProtocol, type:"clock", epoch:clock.current.epoch, playing:clock.current.playing,
+    }, "*");
     iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job}, "*");
   }, [settings.camera, settings.lighting, job]);
+  useEffect(() => {
+    if (playback) sync();
+  }, [playback?.epoch, playback?.playing, sync]);
   useEffect(() => {
     function receive(event: MessageEvent) {
       if (!iframe.current || event.source !== iframe.current.contentWindow || event.origin !== "null") return;
@@ -82,9 +96,11 @@ export function DroidHouse({ settings, onChange, onControls, draft, startOnMap =
   if (!revision) return <div className="scene"><p role="status" className="house-fallback">
     {draft != null ? "This house revision is unavailable." : unavailable ? "The house is offline." : "Preparing S.T.’s house…"}
   </p></div>;
+  const src = playback ? `/droid-world/replay-release/${revision}/index.html?at=${before ? playback.record.job.startedAt : playback.record.job.buildAt}`
+    : `/droid-world/releases/${revision}/index.html${startOnMap ? "#map" : ""}`;
   return <iframe ref={iframe} key={revision} className="property-frame" title="S.T.’s house"
     sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={sync}
-    src={`/droid-world/releases/${revision}/index.html${startOnMap ? "#map" : ""}`} />;
+    src={src} />;
 }
 
 export function HousePreview() {

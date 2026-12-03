@@ -1,11 +1,14 @@
 import { createRoot } from "react-dom/client";
+import { HouseReplay } from "./HouseReplay";
 import App from "./App";
 import { HousePreview } from "./DroidHouse";
 import "@st/theme/theme.css";
 import "./faceplate.css";
 
-const housePreview = new URLSearchParams(location.search).get("house") === "map";
-createRoot(document.getElementById("app")!).render(housePreview ? <HousePreview /> : <App />);
+const query = new URLSearchParams(location.search);
+const replay = query.get("replay");
+const preview = query.get("house") === "map";
+createRoot(document.getElementById("app")!).render(preview && replay ? <HouseReplay id={replay}/> : preview ? <HousePreview /> : <App />);
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }

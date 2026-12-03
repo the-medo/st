@@ -1,6 +1,6 @@
 import { CylinderGeometry, Group, PointLight, SphereGeometry, Vector3 } from "three";
 import { createKit } from "./kit";
-import type { Room } from "./plan";
+import type { Part, Room } from "./plan";
 
 export type AreaModel = {
   model: Group;
@@ -10,6 +10,24 @@ export type AreaModel = {
   setConstruction?: (stage: number, total: number) => void;
 };
 
+export function addPart(kit: ReturnType<typeof createKit>, parent: Group, part: Omit<Part, "stage">) {
+  const paint = kit.paint(part.color);
+  const [w, h, d] = part.size;
+  const mesh =
+    part.shape === "box"
+      ? kit.box(parent, paint, ...part.position, w, h, d, Math.min(0.035, w / 7, h / 7, d / 7))
+      : kit.mesh(
+          parent,
+          part.shape === "sphere" ? new SphereGeometry(0.5, 24, 16) : new CylinderGeometry(0.5, 0.5, 1, 24),
+          paint,
+          ...part.position,
+        );
+  mesh.name = part.id ?? "";
+  if (part.shape !== "box") mesh.scale.set(w, h, d);
+  if (part.rotation) mesh.rotation.set(...part.rotation);
+  return { mesh, paint };
+}
+
 /** Property geometry and temporary construction equipment use room-local coordinates. */
 export function createSite(room: Room) {
   const kit = createKit();
@@ -17,19 +35,8 @@ export function createSite(room: Room) {
     works = kit.group();
   const lights: { paint: ReturnType<typeof kit.paint>; light?: PointLight; stage: number }[] = [];
   const parts = (room.parts ?? []).map((part) => {
-    const paint = kit.paint(part.color);
-    const [w, h, d] = part.size;
-    const mesh =
-      part.shape === "box"
-        ? kit.box(base, paint, ...part.position, w, h, d, Math.min(0.035, w / 7, h / 7, d / 7))
-        : kit.mesh(
-            base,
-            part.shape === "sphere" ? new SphereGeometry(0.5, 24, 16) : new CylinderGeometry(0.5, 0.5, 1, 24),
-            paint,
-            ...part.position,
-          );
-    if (part.shape !== "box") mesh.scale.set(w, h, d);
-    if (part.rotation) mesh.rotation.set(...part.rotation);
+    const { mesh, paint } = addPart(kit, base, part);
+    const h = part.size[1];
     if (part.emissive) {
       // Only a few practical fixtures need shadowless point lights on a small faceplate.
       const light = lights.length < 3 ? new PointLight(part.color, 6, 6.5) : undefined;

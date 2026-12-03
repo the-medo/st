@@ -6,6 +6,10 @@ import { propertyCSP } from "../scripts/validate-property.mjs";
 import { testProperty } from "./property-fixture";
 
 const property = await testProperty();
+const replayId = "e37da215-2f4d-4756-bce1-55804c9253d2";
+const history = {stageAt:100240, revision:"fixture-two",baseRevision:"fixture-one",job:{id:replayId,phase:"building",
+  startedAt:100000,buildAt:100180,clearAt:100390,target:"toolroom",newRoom:true,newRooms:["toolroom"]}};
+const clockShim = await Bun.file(new URL("../scripts/replay-clock.js",import.meta.url)).text();
 const world: {revision: string; job: PropertyJob | null} = {revision: "fixture-one", job: null};
 
 // Exercise the production bundle and its service worker without using household data.
@@ -33,6 +37,11 @@ const server = Bun.serve({
   idleTimeout: 0,
   async fetch(req) {
     const path = new URL(req.url).pathname;
+    if (path === "/droid-world/replays/"+replayId+".json") return Response.json(history);
+    if (/^\/droid-world\/replay-release\/fixture-(one|two)\/index\.html$/.test(path)) {
+      return new Response(property.html.replace("</head>",()=>"<script>"+clockShim+"</script></head>"),
+        {headers: {"Content-Type":"text/html","Content-Security-Policy":propertyCSP}});
+    }
     if (path === "/droid-world/state.json") return Response.json(world, {headers: {"Cache-Control": "no-store"}});
     if (/^\/droid-world\/releases\/fixture-(one|two)\/index\.html$/.test(path)) {
       return new Response(property.html, {headers: {"Content-Type": "text/html", "Content-Security-Policy": propertyCSP, "Cache-Control":"private, max-age=31536000, immutable"}});
@@ -214,6 +223,21 @@ try {
       await draft.getByRole("button", {name:"Watch Toolroom"}).tap();
       await draft.locator('.scene[data-room="toolroom"] .scene-description').waitFor({state:"attached"});
       assert.equal(await preview.locator("iframe").getAttribute("src"), "/droid-world/releases/fixture-two/index.html#map");
+      assert.deepEqual(panel.house, {camera:"greenhouse", lighting:"day"});
+      await preview.goto(server.url.href + "?house=map&replay="+replayId);
+      await preview.getByRole("button",{name:"Pause replay"}).click();
+      await draft.locator(".scene-description").waitFor({state:"attached"});
+      assert.match(await preview.locator("iframe").getAttribute("src") ?? "", /replay-release\/fixture-one/);
+      const slider = preview.getByRole("slider",{name:"Replay position"});
+      const paused = await slider.inputValue();
+      await preview.getByRole("button",{name:"Jump to building"}).click();
+      await preview.locator('iframe[src*="/replay-release/fixture-two/"]').waitFor();
+      assert.equal(Number(await slider.inputValue()),240);
+      await slider.fill("244");
+      await draft.locator('.scene[data-resident-room="toolroom"][data-activity="building"]').waitFor();
+      await preview.getByRole("button",{name:"Restart replay"}).click();
+      await preview.locator('iframe[src*="/replay-release/fixture-one/"]').waitFor();
+      assert.ok(Number(await slider.inputValue()) < Number(paused)+2);
       assert.deepEqual(panel.house, {camera:"greenhouse", lighting:"day"});
       await preview.close();
       // Events from other WindowProxy instances cannot modify the shared panel.

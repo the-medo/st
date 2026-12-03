@@ -1,0 +1,14 @@
+{"id": "feedback-01", "transcript": "Change the current design for your droid house to a round reading room.", "expected_route": "droid_house", "language": "en", "tag": "steer"}
+{"id": "feedback-02", "transcript": "While you build that room in your virtual home, use warm wood for the walls.", "expected_route": "droid_house", "language": "en", "tag": "steer"}
+{"id": "feedback-03", "transcript": "Show me a replay of what you built in your virtual home.", "expected_route": "droid_house", "language": "en", "tag": "replay"}
+{"id": "feedback-04", "transcript": "Can I see the droid’s last house build again?", "expected_route": "droid_house", "language": "en", "tag": "replay"}
+{"id": "feedback-05", "transcript": "Show me the last holiday photograph.", "expected_route": "photos", "language": "en", "tag": "confusable"}
+{"id": "feedback-06", "transcript": "Why are replay files small in video games?", "expected_route": "other", "language": "en", "tag": "out_of_scope"}
+{"id": "feedback-07", "transcript": "Změň návrh rozestavěné čítárny ve svém virtuálním domku na kulatou místnost.", "expected_route": "droid_house", "language": "cs", "tag": "steer"}
+{"id": "feedback-08", "transcript": "Na stěny té místnosti co teď ve svém domečku stavíš použij světlé dřevo.", "expected_route": "droid_house", "language": "cs", "tag": "steer"}
+{"id": "feedback-09", "transcript": "Ukaž mi záznam jak sis ve svém domečku postavil skleník.", "expected_route": "droid_house", "language": "cs", "tag": "replay"}
+{"id": "feedback-10", "transcript": "Můžu se znova podívat co si droid v domečku postavil?", "expected_route": "droid_house", "language": "cs", "tag": "replay"}
+{"id": "feedback-11", "transcript": "Ukaž mi poslední fotku z dovolené.", "expected_route": "photos", "language": "cs", "tag": "confusable"}
+{"id": "feedback-12", "transcript": "Proč jsou záznamy ve videohrách tak malé?", "expected_route": "other", "language": "cs", "tag": "out_of_scope"}
+{"id": "feedback-13", "transcript": "Show me what you built.", "expected_route": "droid_house", "language": "en", "tag": "short_replay"}
+{"id": "feedback-14", "transcript": "Ukaž mi, co jsi postavil.", "expected_route": "droid_house", "language": "cs", "tag": "short_replay"}

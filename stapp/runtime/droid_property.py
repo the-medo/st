@@ -76,6 +76,8 @@ def exchange(a, b):
 
 
 class Property:
+    steering_window = 20
+
     def __init__(self):
         cfg_path = Path(
             os.getenv("STAPP_DROID_CONFIG", Path.home() / ".config/stapp/droid.json")
@@ -178,23 +180,11 @@ class Property:
             ),
             None,
         )
-        public_job = None
+        public_job = state.get("returning")
         if active:
-            public_job = {
-                k: active[k]
-                for k in (
-                    "id",
-                    "startedAt",
-                    "buildAt",
-                    "clearAt",
-                    "target",
-                    "newRoom",
-                    "newRooms",
-                    "baseRevision",
-                )
-                if k in active
-            }
-            public_job["phase"] = active["status"]
+            public_job = self.animation(active, active["status"])
+            if active["status"] == "building":
+                self.save_replay(active)
         rooms = (
             [r["id"] for r in read(self.snapshot(rev) / "property.json")["rooms"]]
             if rev
@@ -216,9 +206,105 @@ class Property:
         if device != "owner":
             jobs = {k: v for k, v in jobs.items() if v.get("device", "owner") == device}
         if not ident:
-            return list(jobs.values())[-1] if jobs else None
+            latest = list(reversed(jobs.values()))
+            return next(
+                (j for j in latest if j["status"] in ("designing", "building")),
+                next(
+                    (j for j in latest if j["status"] == "queued"),
+                    latest[0] if latest else None,
+                ),
+            )
         require(ident in jobs, f"Unknown droid job: {ident}")
         return jobs[ident]
+
+    @staticmethod
+    def animation(job, phase):
+        keys = (
+            "id",
+            "startedAt",
+            "buildAt",
+            "clearAt",
+            "target",
+            "newRoom",
+            "newRooms",
+            "baseRevision",
+        )
+        return {**{k: job[k] for k in keys if k in job}, "phase": phase}
+
+    def save_replay(self, job):
+        path = self.public / "replays" / (job["id"] + ".json")
+        rooms = read(self.snapshot(job["release"]) / "property.json")["rooms"]
+        record = {
+            "revision": job["release"],
+            "baseRevision": job["baseRevision"],
+            "stageAt": job.get("stageAt", job["buildAt"] + self.travel_time(rooms)),
+            "job": self.animation(job, "building"),
+        }
+        if not path.exists() or read(path) != record:
+            write(path, record)
+
+    @staticmethod
+    def travel_time(rooms):
+        return 12 + 6 * len(rooms)
+
+    def replay(self, req):
+        with self.locked() as s:
+            if req.get("id"):
+                job = self.job(s, req["id"], req.get("device", "owner"))
+            else:
+                # The latest published construction is visible to the whole household.
+                job = next(
+                    (j for j in reversed(s["jobs"].values()) if j.get("release")),
+                    None,
+                )
+            require(
+                job and job.get("release"), "No recorded construction for this request"
+            )
+            self.save_replay(job)
+            return {
+                "id": job["id"],
+                "target": job["target"],
+                "revision": job["release"],
+                "url": self.link(job["release"])["url"] + "&replay=" + job["id"],
+            }
+
+    def steer(self, req):
+        text = req.get("prompt")
+        require(
+            isinstance(text, str) and 0 < len(text.strip()) <= 2000,
+            "Supply a design change (up to 2000 characters)",
+        )
+        device, key = req.get("device", "owner"), req.get("request_key")
+        with self.locked() as s:
+            jobs = [
+                j
+                for j in s["jobs"].values()
+                if device == "owner" or j.get("device") == device
+            ]
+            if req.get("id"):
+                jobs = [self.job(s, req["id"], device)]
+            if key:
+                for j in jobs:
+                    if any(
+                        e.get("key") == key and e.get("device") == device
+                        for e in j.get("steering", [])
+                    ):
+                        return j
+            active = next((j for j in jobs if j["status"] == "designing"), None)
+            job = active or next(
+                (j for j in reversed(jobs) if j["status"] == "queued"), None
+            )
+            require(
+                job,
+                "No queued or designing project to steer. Start a new request to change a finished build.",
+            )
+            events = job.setdefault("steering", [])
+            require(len(events) < 32, "This job already has 32 design changes")
+            events.append(
+                {"text": text.strip(), "at": time.time(), "device": device, "key": key}
+            )
+            self.commit(s)
+            return job
 
     def draft(self, ident):
         return self.data / "drafts" / ident / "source"
@@ -324,6 +410,7 @@ class Property:
         ):
             s["history"].append(prior)
         s["revision"] = rev
+        s.pop("returning", None)
 
     def edit(self, req):
         op, ident = req["op"], req.get("id")
@@ -371,6 +458,7 @@ class Property:
                 if j["status"] == "building":
                     j.update(status="undone", finishedAt=time.time())
             s["revision"] = s["history"].pop()
+            s.pop("returning", None)
             self.commit(s, current)
             return self.link(s["revision"])
 
@@ -389,13 +477,24 @@ class Property:
             "summary",
             "target",
             "error",
+            "proposal",
+            "proposalAt",
         )
-        return {key: job[key] for key in fields if key in job}
+        report = {key: job[key] for key in fields if key in job}
+        if job.get("steering"):
+            report["steering"] = [
+                {"text": e["text"], "at": e["at"]} for e in job["steering"]
+            ]
+        return report
 
     def rpc(self, req):
         op = req["op"]
         if op == "query":
             return self.job_report(self.query(req))
+        if op == "steer":
+            return self.job_report(self.steer(req))
+        if op == "replay":
+            return self.replay(req)
         if op in ("preview", "publish"):
             return self.edit(req)
         if op == "undo":
@@ -411,7 +510,7 @@ class Property:
                     result["draft"] = str(self.draft(job["id"]))
             return result
 
-    def run_agent(self, job, work):
+    def invoke_agent(self, job, work, prompt, *, answer=None):
         # Do not pass runtime credentials or the host's integrations to the authoring subprocess.
         env = {
             k: v
@@ -431,14 +530,6 @@ class Property:
                 "XDG_RUNTIME_DIR",
             }
         }
-        prompt = (
-            "You are S.T., the resident of this miniature property. Your current directory is your private editable draft. "
-            "Carry out the owner's request. Use the existing property and give the result a place in your daily life. "
-            "The publisher will validate and render your work. Finish by writing build.json.\n\n"
-            + self.skill.read_text()
-            + "\n\nOwner's request:\n"
-            + job["prompt"]
-        )
         cmd = [
             self.codex,
             "exec",
@@ -447,17 +538,21 @@ class Property:
             "--skip-git-repo-check",
             "--ephemeral",
             "--sandbox",
-            "workspace-write",
+            "read-only" if answer else "workspace-write",
             "-m",
             job["model"],
             "-c",
-            'model_reasoning_effort="medium"',
+            'model_reasoning_effort="low"'
+            if answer
+            else 'model_reasoning_effort="medium"',
             "-C",
             str(work),
-            "-",
         ]
+        if answer:
+            cmd.extend(["--output-last-message", str(answer)])
+        cmd.append("-")
         log = self.draft(job["id"]).parent / "agent.log"
-        with log.open("wb") as stream:
+        with log.open("ab") as stream:
             p = subprocess.run(
                 cmd,
                 input=prompt.encode(),
@@ -466,7 +561,7 @@ class Property:
                 stderr=subprocess.STDOUT,
                 env=env,
                 cwd=work,
-                timeout=1800,
+                timeout=180 if answer else 1800,
             )
         if p.returncode:
             lines = log.read_text(errors="replace").splitlines()
@@ -475,6 +570,54 @@ class Property:
                 f"exit {p.returncode}",
             )
             raise RuntimeError("The property agent failed: " + message)
+
+    @staticmethod
+    def brief(job):
+        requests = [job["prompt"], *(e["text"] for e in job.get("steering", []))]
+        return "\n".join(f"{i}. {item}" for i, item in enumerate(requests, 1))
+
+    def propose(self, job, work):
+        data = load_manifest(work)
+        layout = [
+            {"id": r["id"], "name": r["name"], "col": r["col"], "row": r["row"]}
+            for r in data["rooms"]
+        ]
+        prompt = (
+            "You are S.T., the droid who lives in this miniature house. Give the owner a concrete plan "
+            "for the request below. Mention the location and what you will build or do there. Speak in the "
+            "owner's language, in first person, in one or two short sentences, at most 400 characters. "
+            "Return just the spoken plan. Use this map, with increasing columns east and rows south. "
+            "For a new room use an adjacent free cell. Work from the supplied data.\n"
+            + json.dumps({"rooms": layout, "doors": data["doors"]}, ensure_ascii=False)
+            + "\nOwner's requests, latest takes precedence:\n"
+            + self.brief(job)
+        )
+        answer = self.draft(job["id"]).parent / "proposal.txt"
+        self.invoke_agent(job, work, prompt, answer=answer)
+        proposal = " ".join(answer.read_text().split())
+        require(
+            0 < len(proposal) <= 1200,
+            "The builder did not provide a short spoken design proposal",
+        )
+        return proposal
+
+    def run_agent(self, job, work):
+        prompt = (
+            "You are S.T., the resident of this miniature property. Your current directory is your private editable draft. "
+            "Make the requested changes in this draft, preserving prior work that still fits. Give the result a place in your daily life. "
+            "The publisher will rehearse and render your work. Finish by writing build.json.\n\n"
+            + self.skill.read_text()
+            + "\n\nInitial proposal:\n"
+            + job["proposal"]
+            + "\n\nOwner's requests in order. Later directions override the proposal and earlier requests:\n"
+            + self.brief(job)
+        )
+        if job.get("repair"):
+            prompt += (
+                "\nYour draft failed its pre-publication check. Resolve the cause in the existing draft:\n"
+                + job["repair"]
+            )
+        self.invoke_agent(job, work, prompt)
 
     def design(self, ident):
         draft = self.draft(ident)
@@ -499,9 +642,41 @@ class Property:
             marker = draft.parent / "work-path.json"
             write(marker, str(work))
             try:
-                self.run_agent(job, work)
+                proposal = self.propose(job, work)
+                with self.locked() as s:
+                    s["jobs"][ident].update(proposal=proposal, proposalAt=time.time())
+                    self.commit(s)
+                # The agent can design immediately. Reserve time to react to even a very fast build.
+                offer_until = time.monotonic() + self.steering_window
+                repair = None
+                while True:
+                    with self.locked() as s:
+                        job = dict(s["jobs"][ident], repair=repair)
+                    self.run_agent(job, work)
+                    with self.locked() as s:
+                        if job.get("steering") != s["jobs"][ident].get("steering"):
+                            repair = None
+                            continue
+                    try:
+                        result = self.check_build(work, job)
+                    except (ValueError, KeyError, TypeError, FileNotFoundError) as exc:
+                        if repair:
+                            raise
+                        repair = str(exc)[:3500]
+                        continue
+                    time.sleep(max(0, offer_until - time.monotonic()))
+                    # Check once more under the publication lock. An accepted direction can never miss the cut.
+                    with self.locked() as s:
+                        if job.get("steering") != s["jobs"][ident].get("steering"):
+                            repair = None
+                            continue
+                        self.save_work(draft)
+                        self.start_construction(s, job, *result)
+                        break
             finally:
                 self.save_work(draft)
+
+    def check_build(self, draft, job):
         require(
             fingerprint(draft, content_only=True) != job["baseContent"],
             "Agent produced no property changes",
@@ -518,35 +693,36 @@ class Property:
             "build.json needs a room target and summary",
         )
         rev, _, _ = self.prepare(draft)
-        with self.locked() as s:
-            j = s["jobs"][ident]
-            require(
-                s["revision"] == job["baseRevision"]
-                and fingerprint(self.src) == job["base"],
-                "Newer property edits arrived during design. The draft is saved for merging.",
-            )
-            old = {
-                r["id"]
-                for r in read(self.snapshot(s["revision"]) / "property.json")["rooms"]
-            }
-            added = sorted(set(rooms) - old)
-            travel = 12 + 6 * len(rooms)
-            build_at = max(time.time(), j["startedAt"] + travel)
-            duration = (
-                sum(st["seconds"] for st in rooms[target].get("stages", [])) or 16
-            )
-            j.update(
-                status="building",
-                target=target,
-                summary=report["summary"][:1500],
-                newRooms=added,
-                newRoom=target in added,
-                buildAt=build_at,
-                clearAt=build_at + 2 * travel + duration + 10,
-                release=rev,
-            )
-            self.publish(s, rev)
-            self.commit(s, job["base"])
+        return rev, rooms, target, report["summary"][:1500]
+
+    def start_construction(self, s, job, rev, rooms, target, summary):
+        j = s["jobs"][job["id"]]
+        require(
+            s["revision"] == job["baseRevision"]
+            and fingerprint(self.src) == job["base"],
+            "Newer property edits arrived during design. The draft is saved for merging.",
+        )
+        old = {
+            r["id"]
+            for r in read(self.snapshot(s["revision"]) / "property.json")["rooms"]
+        }
+        added = sorted(set(rooms) - old)
+        travel = self.travel_time(rooms)
+        build_at = max(time.time(), j["startedAt"] + travel)
+        duration = sum(st["seconds"] for st in rooms[target].get("stages", [])) or 16
+        j.update(
+            status="building",
+            target=target,
+            summary=summary,
+            newRooms=added,
+            newRoom=target in added,
+            buildAt=build_at,
+            stageAt=build_at + travel,
+            clearAt=build_at + 2 * travel + duration + 10,
+            release=rev,
+        )
+        self.publish(s, rev)
+        self.commit(s, job["base"])
 
     def save_work(self, draft):
         marker = draft.parent / "work-path.json"
@@ -559,8 +735,27 @@ class Property:
                     exchange(draft, staged)
             marker.unlink()
 
+    def fail_design(self, state, job, message):
+        now = time.time()
+        if job["status"] == "designing" and job["baseRevision"] == state["revision"]:
+            rooms = read(self.snapshot(state["revision"]) / "property.json")["rooms"]
+            state["returning"] = {
+                "id": job["id"],
+                "phase": "returning",
+                "startedAt": job["startedAt"],
+                "returnAt": now,
+                "clearAt": now + 2 * self.travel_time(rooms) + 10,
+            }
+        job.update(status="failed", error=message, finishedAt=now)
+        self.commit(state)
+
     def tick(self):
         with self.locked() as s:
+            if returning := s.get("returning"):
+                if time.time() < returning["clearAt"]:
+                    return
+                del s["returning"]
+                self.commit(s)
             for j in s["jobs"].values():
                 if j["status"] == "building":
                     if time.time() < j["clearAt"]:
@@ -574,12 +769,12 @@ class Property:
                         print(
                             "Could not recover draft:", exc, file=sys.stderr, flush=True
                         )
-                    j.update(
-                        status="failed",
-                        error="Builder service restarted during design. The previous release is still live.",
-                        finishedAt=time.time(),
+                    self.fail_design(
+                        s,
+                        j,
+                        "Builder service restarted during design. The previous release is still live.",
                     )
-                    self.commit(s)
+                    return
             queued = next(
                 (j["id"] for j in s["jobs"].values() if j["status"] == "queued"), None
             )
@@ -597,10 +792,7 @@ class Property:
                 with self.locked() as s:
                     j = s["jobs"][queued]
                     if j["status"] in ("queued", "designing"):
-                        j.update(
-                            status="failed", error=str(exc), finishedAt=time.time()
-                        )
-                        self.commit(s)
+                        self.fail_design(s, j, str(exc))
 
     def serve(self):
         with (self.data / "worker.lock").open("a") as f:

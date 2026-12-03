@@ -3,6 +3,7 @@ package com.themedo.st.widgets
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -88,19 +89,50 @@ class VoiceActivity : Activity() {
 
     private fun poll(id: String, record: JSONObject) {
         show("S.T. is working on “" + record.value("text") + "”.", "Stop") { cancel(id, record) }
+        var showingReceipt = false
         fun check() {
             task({ conn.voice("status", id) }, { reply ->
                 val status = reply.value("status")
-                if (status in setOf("queued", "running")) handler.postDelayed({ check() }, 2500)
-                else {
-                    val events = reply.getJSONArray("events")
-                    val kind = if (status == "waiting") "question" else status
-                    val event = (events.length()-1 downTo 0).map { events.getJSONObject(it) }.firstOrNull { it.value("kind") == kind }
-                    val message = event?.value("text")?.ifEmpty { null } ?: status
-                    clear(record)
-                    speech = event?.optJSONObject("payload")?.value("speech_text")?.ifEmpty { null } ?: message.take(500)
-                    speakWhenReady()
-                    if (status == "waiting") show(message, "Reply") { tts?.stop(); listen() } else show(message)
+                if (status in setOf("queued", "running")) {
+                    handler.postDelayed({ check() }, 2500)
+                    return@task
+                }
+                val events = reply.getJSONArray("events")
+                val newestFirst = (events.length()-1 downTo 0).map { events.getJSONObject(it) }
+                val kind = if (status == "waiting") "question" else status
+                val result = newestFirst.firstOrNull { it.value("kind") == kind }
+                val proposal = newestFirst.firstOrNull { it.value("kind") in setOf("droid_proposal", "droid_proposal_closed") }
+                val message = result?.value("text")?.ifEmpty { null } ?: status
+                val payload = result?.optJSONObject("payload")
+                if (status == "completed" && payload?.has("droid_job") == true && proposal == null) {
+                    if (!showingReceipt) {
+                        show(message, onClose = { clear(record) })
+                        showingReceipt = true
+                        if (!record.optBoolean("receiptSpoken")) {
+                            record.put("receiptSpoken", true)
+                            preferences(this).edit().putString("voice-request", record.toString()).commit()
+                            say(payload.value("speech_text").ifEmpty { message })
+                        }
+                    }
+                    handler.postDelayed({ check() }, 2500)
+                    return@task
+                }
+                clear(record)
+                if (proposal?.value("kind") == "droid_proposal") {
+                    show(proposal.value("text"))
+                    say(proposal.optJSONObject("payload")?.value("speech_text") ?: proposal.value("text"))
+                } else {
+                    val replay = payload?.optJSONObject("droid_replay")?.value("url")?.let(Uri::parse)
+                    when {
+                        replay?.scheme == "https" && !replay.host.isNullOrEmpty() && replay.userInfo == null ->
+                            show(message, "Open replay") {
+                                runCatching { startActivity(Intent(Intent.ACTION_VIEW, replay)) }
+                                    .onFailure { show(message) }
+                            }
+                        status == "waiting" -> show(message, "Reply") { tts?.stop(); listen() }
+                        else -> show(message)
+                    }
+                    if (!record.optBoolean("receiptSpoken")) say(payload?.value("speech_text")?.ifEmpty { null } ?: message.take(500))
                 }
             }, { retry(record) })
         }
@@ -119,14 +151,18 @@ class VoiceActivity : Activity() {
         if (prefs.getString("voice-request", null)?.let { JSONObject(it).value("id") } == record.value("id"))
             prefs.edit().remove("voice-request").commit()
     }
+    private fun say(text: String) {
+        speech = text
+        speakWhenReady()
+    }
     private fun speakWhenReady() {
         val text = speech ?: return
         if (ttsReady) { speech = null; tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "st-reply") }
     }
-    private fun show(message: String, action: String? = null, click: () -> Unit = {}) {
+    private fun show(message: String, action: String? = null, onClose: () -> Unit = {}, click: () -> Unit = {}) {
         dialog?.dismiss()
         val builder = AlertDialog.Builder(this).setTitle("S.T.").setMessage(message)
-            .setNegativeButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }
+            .setNegativeButton("Close") { _, _ -> onClose(); finish() }.setOnCancelListener { onClose(); finish() }
         if (action != null) builder.setPositiveButton(action) { _, _ -> click() }
         dialog = builder.show()
     }
