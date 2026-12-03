@@ -114,6 +114,15 @@ class Daemon(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=3) as response:
             return response.read(), response.headers
 
+    def test_wake_shows_listening_until_capture_finishes(self):
+        def until():
+            return json.loads(self.http("/api/display", "test-panel")[0])["listeningUntil"]
+        self.assertEqual(until(), 0)
+        self.assertTrue(self.rpc({"op":"wake","id":str(uuid.uuid4())}, "pc")["accepted"])
+        self.assertGreater(until(), time.time()*1000)
+        self.rpc({"op":"voice_sync","report":{"state":"transcribing"},"acks":[]}, "pc")
+        self.assertEqual(until(), 0)
+
     def test_led_selection_stream(self):
         path = "/api/events?selection_only=true"
         with self.assertRaises(urllib.error.HTTPError) as denied:

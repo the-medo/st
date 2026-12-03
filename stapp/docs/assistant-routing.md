@@ -262,3 +262,5 @@ light request previously accepted as virtual. After tuning on these examples,
 raw and effective routes matched all 46 labels (English 23/23, Czech 23/23).
 There were zero uncertain fallbacks and zero accepted errors. Median latency
 was 294 ms and p95 was 545 ms. This was classifier-only development testing.
+
+The virtual-delivery corpus in `experiments/laya/droid-deliveries.jsonl` covers six English and four Czech requests, including ordinary kettle orders and explicit real shopping. Clef Flash selected all ten expected routes both before and after the confidence filter, with zero fallbacks. Median and p95 request latency were 311 ms and 1515 ms in the local benchmark against the hosted classifier.

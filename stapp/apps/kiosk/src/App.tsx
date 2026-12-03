@@ -221,6 +221,21 @@ export default function App() {
     setNotice("Previewing theme offline.");
     setMenu(null);
   }
+  const [, expireAttention] = useState(0);
+  const now = Date.now();
+  const listening = (panel.listeningUntil ?? 0) > now;
+  const delivery = (panel.deliveryUntil ?? 0) > now;
+  useEffect(() => {
+    const pending = [panel.listeningUntil, panel.deliveryUntil].filter((t): t is number => !!t && t > Date.now());
+    if (!pending.length) return;
+    const timer = setTimeout(() => expireAttention(n => n + 1), Math.max(0, Math.min(...pending) - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [panel.listeningUntil, panel.deliveryUntil, listening, delivery]);
+  if ((listening || delivery) && panel.spec.model !== "robot") {
+    return <main className="shell"><div className="console scene-layout"><section className="stage">
+      <DroidHouse listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse} />
+    </section></div></main>;
+  }
   const dashboard = panel.spec.kind === "dashboard";
   const scene = panel.spec.kind === "scene";
   const model = panel.spec.model === "robot" ? "robot" : "clock";
@@ -241,7 +256,7 @@ export default function App() {
         {scene && (
           <section className="stage" aria-label={model === "robot" ? "3D robot" : "3D clock"}>
             {model === "robot"
-              ? <DroidHouse settings={panel.house ?? defaultHouse} onChange={chooseHouse}
+              ? <DroidHouse listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse}
                   onControls={() => document.getElementById("faceplate-toolbar")?.showPopover()} />
               : <ClockScene theme={theme} />}
             <button

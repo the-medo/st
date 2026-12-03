@@ -46,3 +46,10 @@ export function readJob(value: unknown): PropertyJob | null {
     ...(revisionId(job.baseRevision) ? {baseRevision: job.baseRevision} : {}),
     ...(cameraId(job.target) ? {target: job.target} : {}) };
 }
+
+export type Delivery = {id: string; item: string; name: string; startedAt: number; arrivesAt: number; unloadedAt: number; clearAt: number};
+export function readDeliveries(raw: unknown): Delivery[] {
+  return Array.isArray(raw) ? raw.filter((v): v is Delivery => v && typeof v.id === "string" &&
+    cameraId(v.item) && typeof v.name === "string" && [v.startedAt,v.arrivesAt,v.unloadedAt,v.clearAt].every(Number.isFinite) &&
+    v.startedAt < v.arrivesAt && v.arrivesAt < v.unloadedAt && v.unloadedAt < v.clearAt) : [];
+}

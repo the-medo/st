@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-03-v7-droid-objects",
+  "catalog_version": "2026-12-03-v10-droid-delivery",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
-  "instructions": "What action does the user want? Select the best assistant capability, or other if none fits.",
+  "instructions": "What action does the user want? Select the best assistant capability, or other if none fits. Bare object orders are for the droid. An order for \"your house\" addresses the droid.",
   "provisional_policy": {
     "minimum_probability": 0.65,
     "minimum_margin": 0.2,
@@ -96,7 +96,7 @@
     },
     {
       "id": "droid_house",
-      "description": "Inside ST’s simulated droid house: control virtual props, design rooms, steer construction, check progress or replay what he built.",
+      "description": "Order a kettle, order something for yourself or your house, objednej konvici. Virtual deliveries by electric van (elektrická dodávka), droid belongings, building, steering and replay.",
       "status": "existing",
       "manuals": [
         "stapp/assistant/manuals/droid_house.md"
@@ -107,7 +107,9 @@
         "droid_status",
         "droid_replay",
         "droid_objects",
-        "droid_set_object"
+        "droid_set_object",
+        "droid_catalogue",
+        "droid_order"
       ],
       "acknowledgement": "I’ll check the droid’s house."
     },
@@ -143,7 +145,7 @@
     },
     {
       "id": "shopping",
-      "description": "Find products to buy or manage a grocery cart.",
+      "description": "Real-world grocery shopping, carts, retailers, or buying real products for the user with money.",
       "status": "existing-partial",
       "manuals": [
         "stapp/assistant/manuals/shopping.md"

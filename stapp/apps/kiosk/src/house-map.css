@@ -124,3 +124,5 @@ dialog.house-map-dialog {
   .house-map-header { min-height: 47px; }
   .house-map-footer { min-height: 50px; }
 }
+
+.delivery-countdown { position:absolute; top:10px; left:12px; z-index:2; padding:.45rem .8rem; border-radius:.6rem; color:#fff9e9; background:#172a27ed; font:600 16px system-ui; font-variant-numeric:tabular-nums; }

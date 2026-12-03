@@ -8,6 +8,7 @@ export type TaskProject = {
   id: string; title: string; color: string; visible_on_screen: boolean; version: string; deleted?: boolean;
 };
 export type Panel = {
+  listeningUntil?: number; deliveryUntil?: number;
   view: string; revision: number; theme?: string; spec: {kind:string; widgets?:string[]; asset?:string; model?:string};
   records: Entry[]; room_reply?: string; views: string[];
   planner_status?: 'ok' | 'unavailable';

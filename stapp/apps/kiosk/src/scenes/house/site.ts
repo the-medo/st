@@ -6,6 +6,7 @@ export type AreaModel = {
   model: Group;
   /** Keep visible ambient motion ticking at the empty room's lower frame rate. */
   ambientMotion?: boolean;
+  delivery?: (item:string, elapsed:number, lift:number, drop:number, hand:[number,number,number]) => [number,number,number] | undefined;
   setNight: (night: boolean) => void;
   dispose: () => void;
   setObjectState?: (id:string,state:string) => void;

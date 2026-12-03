@@ -233,7 +233,7 @@ def execute(job,decision,catalog,emit):
                 object_edit = None
                 try:
                     tool_name = p['arguments']['name'] if p['tool'] == 'call_capability_tool' else p['tool']
-                    if tool_name in ('droid_query','droid_status','droid_steer','droid_replay','droid_objects','droid_set_object'):
+                    if tool_name in ('droid_order','droid_catalogue','droid_query','droid_status','droid_steer','droid_replay','droid_objects','droid_set_object'):
                         house_tools_attempted.add(tool_name)
                     if tool_name == 'droid_set_object':
                         args = p['arguments']['arguments'] if p['tool'] == 'call_capability_tool' else p['arguments']

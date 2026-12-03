@@ -133,6 +133,8 @@ TOOLS = [
         name=S,
         html=S,
     ),
+    tool("droid_catalogue", "List virtual house products with stable IDs and recent delivery receipts.", []),
+    tool("droid_order", "Dispatch an electric van with one catalogue item for the virtual house. The receipt gives its ETA. No money changes hands.", ["item"], item=S),
     tool("droid_query", "Send this request's exact original transcript to the virtual home builder. The returned job ID confirms enrollment. Work continues in the background.", [],
          reply_language={"type": "string", "description": "Language of the user's request, e.g. en or cs, for the spoken enrollment receipt."}),
     tool("droid_objects", "List interactive objects in ST the droid's virtual home, or inspect one exact object ID. Includes allowed states, placements and version.", [], object=S),

@@ -46,6 +46,7 @@ pub(crate) struct App {
     proposal_ready: Arc<tokio::sync::Notify>,
     gateway_token: String,
     claims: Arc<Mutex<HashMap<String, (Instant, String)>>>,
+    attention: tokio::sync::watch::Sender<HashMap<String, u64>>,
     planner: Option<planner::Client>,
 }
 pub(crate) type HttpError = (StatusCode, String);
@@ -178,6 +179,26 @@ async fn replay_release(
     );
     Ok(axum::response::Html(html))
 }
+fn epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+fn listen_state(a: &App, device: &str, listening: bool) {
+    if !matches!(device, "room" | "pc") {
+        return;
+    }
+    a.attention.send_if_modified(|leases| {
+        if listening {
+            leases.insert(device.to_owned(), epoch_ms() + 8_000);
+            true
+        } else {
+            leases.remove(device).is_some()
+        }
+    });
+}
+
 async fn display_snapshot(a: &App) -> Result<Value> {
     let mut value = a.store.lock().unwrap().snapshot()?;
     if let Some(client) = &a.planner {
@@ -205,6 +226,10 @@ async fn display_snapshot(a: &App) -> Result<Value> {
         );
         value["task_projects"] = remote["projects"].clone();
         value["planner_status"] = remote["status"].clone();
+    }
+    value["listeningUntil"] = json!(a.attention.borrow().values().max().copied().unwrap_or(0));
+    if let Some(until) = droid::delivery_focus_until(epoch_ms() as f64 / 1000.) {
+        value["deliveryUntil"] = json!(until * 1000.);
     }
     Ok(value)
 }
@@ -361,6 +386,7 @@ async fn updates(
     use axum::response::sse::{Event, KeepAlive, Sse};
     auth(&a, &h)?;
     let stream = async_stream::stream! {
+        let mut attention = a.attention.subscribe();
         let mut last = String::new();
         loop {
             let snapshot = if options.selection_only {
@@ -375,7 +401,10 @@ async fn updates(
                     last = current;
                 }
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+                _ = attention.changed(), if !options.selection_only => {},
+            }
         }
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
@@ -572,7 +601,11 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
     }
     if v["op"] == "release_wake" {
         let key = format!("{device}/{}", field(v, "id")?);
-        a.claims.lock().unwrap().retain(|_, (_, id)| id != &key);
+        let mut claims = a.claims.lock().unwrap();
+        if claims.values().any(|(_, id)| id == &key) {
+            claims.retain(|_, (_, id)| id != &key);
+            listen_state(a, device, false);
+        }
         return Ok(json!(true));
     }
     if v["op"] == "wake" {
@@ -590,7 +623,11 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
             .entry(group.to_string())
             .or_insert((now, format!("{device}/{token}")))
             .1;
-        return Ok(json!({"accepted":winner==&format!("{device}/{token}")}));
+        let accepted = winner == &format!("{device}/{token}");
+        if accepted {
+            listen_state(a, device, true);
+        }
+        return Ok(json!({"accepted":accepted}));
     }
     if v["op"] == "ask" && v.get("wake").is_some() {
         let key = format!("{device}/{}", field(v, "wake")?);
@@ -607,6 +644,7 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
         );
         let reply = store.call(device, v)?;
         claims.retain(|_, (_, id)| id != &key);
+        listen_state(a, device, false);
         return Ok(reply);
     }
     if v["op"] == "import_photo" {
@@ -622,7 +660,15 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
         fs::rename(temp, dir.join(format!("{name}.jpg")))?;
         return a.store.lock().unwrap().call(device,&json!({"op":"tools","name":"save_view","args":{"name":name,"spec":{"kind":"photo","asset":name}}}));
     }
-    a.store.lock().unwrap().call(device, v)
+    let result = a.store.lock().unwrap().call(device, v)?;
+    if v["op"] == "voice_sync" {
+        listen_state(
+            a,
+            device,
+            v["report"]["state"] == "listening" && v["report"]["muted"] != true,
+        );
+    }
+    Ok(result)
 }
 async fn connection(a: App, s: UnixStream) -> Result<()> {
     let (read, mut write) = s.into_split();
@@ -685,6 +731,7 @@ async fn main() -> Result<()> {
         origin: env::var("STAPP_ORIGIN").unwrap_or_default(),
         data,
         claims: Default::default(),
+        attention: tokio::sync::watch::channel(HashMap::new()).0,
         proposal_ready: Default::default(),
         planner: planner::Client::from_env(),
     };

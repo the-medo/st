@@ -16,6 +16,7 @@ import time
 import uuid
 from pathlib import Path
 
+import droid_delivery
 import droid_memory as memory
 from droid_manifest import load_manifest, require
 from droid_objects import object_catalog
@@ -204,11 +205,14 @@ class Property:
                 self.save_replay(active)
         manifest, catalog = self.definitions(rev)
         rooms = [r["id"] for r in manifest["rooms"]]
+        deliveries, last_delivery = droid_delivery.projection(state, time.time())
         write(
             self.public / "state.json",
             {
                 "revision": rev,
                 "rooms": rooms,
+                "deliveries": deliveries,
+                "lastDelivery": last_delivery,
                 "job": public_job,
                 **memory.display_objects(
                     state, catalog, active, self.definitions, time.time()
@@ -618,6 +622,8 @@ class Property:
 
     def rpc(self, req):
         op = req["op"]
+        if op in ("order", "catalogue"):
+            return droid_delivery.order(self, req)
         if op == "objects":
             return self.read_objects(req)
         if op == "set_object":

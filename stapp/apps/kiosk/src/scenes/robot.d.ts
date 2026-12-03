@@ -11,6 +11,7 @@ export function createDroid(): {
     carryingHarvest?: boolean,
     toolGrip?: Grip,
   ): void;
+  listen?(seconds: number): void;
   faceCamera(camera: Vector3): void;
   dispose(): void;
 };

@@ -126,7 +126,7 @@ try {
     // Observe the actual sandbox message, including on an offline reload of the embedded release.
     if (parent !== window) addEventListener("message", e => {
       if (e.source === parent && e.data?.type === "context") {
-        document.documentElement.dataset.savedWindow = e.data.objects?.window?.state ?? "unset";
+        if (document.documentElement) document.documentElement.dataset.savedWindow = e.data.objects?.window?.state ?? "unset";
       }
     });
   });

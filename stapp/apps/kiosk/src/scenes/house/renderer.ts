@@ -108,6 +108,12 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
   const frontCut = new Plane(new Vector3(0, 0, -1), 0);
   const cutPlanes = [frontCut], noCuts: Plane[] = [];
   let job: Job | null = null;
+  let listening = false;
+  const eyes = new Vector3();
+  const faceAnchor = droid.model.getObjectByName("face-focus");
+  const portraitLight = new HemisphereLight("#fff1d9", "#93abbd", 1.8);
+  scene.add(portraitLight);
+  portraitLight.visible = false;
   let pinned: RoomId | null = null,
     lighting: Lighting = "auto",
     covered = false;
@@ -253,6 +259,15 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       }
       if (pose.active) grip = pose.hand;
     }
+    const vanRoom = id === "front-yard" ? room : other === "front-yard" ? roomView(other) : undefined;
+    if (vanRoom?.authored?.delivery) {
+      const delivery = world.deliveries.filter(d => epoch >= d.startedAt).at(-1);
+      const hand: Grip = [life.x + .49*Math.cos(life.yaw) + .43*Math.sin(life.yaw), 1.02,
+        life.z + .43*Math.cos(life.yaw) - .49*Math.sin(life.yaw)];
+      const target = vanRoom.authored.delivery(delivery?.item ?? "", delivery ? epoch - delivery.startedAt : 0,
+        life.parcel?.lift ?? 1, life.parcel?.drop ?? 1, hand);
+      if (target && life.room === "front-yard" && !listening) grip = target;
+    }
     if (visible) {
       droid.model.position.set(life.x, 0, life.z);
       droid.model.rotation.y = life.yaw;
@@ -261,7 +276,28 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       shadow.mesh.position.set(life.x, 0.018, life.z);
     }
     resident.position.set(actorX, 0, actorZ);
+    if (listening) {
+      // Keep chair backs and nearby walls out of the portrait even at a tight field of view.
+      for (const zone of [active, adjacent]) if (zone) roomView(zone).group.visible = false;
+      droid.model.rotation.y = 0;
+      droid.animate("idle", epoch % 60, 0, false);
+      droid.listen?.(epoch);
+      if (faceAnchor) faceAnchor.getWorldPosition(eyes);
+      else eyes.set(life.x, 1.85, life.z + .32);
+      const portraitDistance = Math.max(1.05, 1.02 / camera.aspect) / Math.tan(camera.fov * Math.PI / 360);
+      camera.position.copy(eyes);
+      camera.position.z += Math.max(1.85, portraitDistance * .68);
+      camera.lookAt(eyes);
+      droid.faceCamera(camera.position);
+      renderer.clippingPlanes = noCuts;
+      portraitLight.visible = true;
+      for (const {view} of belongings) view.model.visible = view.water.visible = false;
+    }
     renderer.render(scene, camera);
+    if (listening) {
+      portraitLight.visible = false;
+      for (const zone of [active, adjacent]) if (zone) roomView(zone).group.visible = true;
+    }
   }
   // Cap the clock-driven motion on the always-on panel. A pinned empty room needs only a presence check.
   function frame() {
@@ -368,8 +404,10 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       mapOpen: boolean,
       currentJob: Job | null = null,
       nextWorld = world,
+      attentive = false,
     ) {
       if (world !== nextWorld) lastEmptyFrame = null;
+      listening = attentive;
       world = nextWorld;
       job = currentJob;
       pinned = target;

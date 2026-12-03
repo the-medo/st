@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapIcon } from "lucide-react";
 import { HouseMap } from "./HouseMap";
-import {emptyMemory,type ObjectMemory} from "./propertyProtocol";
+import {emptyMemory,type ObjectMemory,type Delivery} from "./propertyProtocol";
 import { activityLabel, lightsOff, roomById, type HouseSettings, type Job } from "./scenes/house/plan";
 import { createHouseWorld } from "./scenes/house/life";
 import type { createHouse } from "./scenes/house/renderer";
@@ -11,20 +11,24 @@ type Props = {
   onChange: (patch: Partial<HouseSettings>) => void;
   startOnMap?: boolean;
   job: Job | null;
-  objects?:ObjectMemory;
+  objects?:ObjectMemory; listening?:boolean; deliveries?: Delivery[];
 };
 
 
-export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, startOnMap = false }: Props) {
-  const world = useMemo(()=>createHouseWorld(objects),[objects]);
+export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, listening=false, deliveries, startOnMap = false }: Props) {
+  const world = useMemo(()=>createHouseWorld(objects, undefined, deliveries),[objects, deliveries]);
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Awaited<ReturnType<typeof createHouse>> | null>(null);
   const [mapOpen, setMapOpen] = useState(startOnMap);
   const [resident, setResident] = useState(() => world.life.sample(Date.now() / 1000, job));
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
-  const pinned = settings.camera === "follow" || !Object.hasOwn(roomById, settings.camera) ? null : settings.camera;
-  const liveOptions = useRef({ pinned, lighting: settings.lighting, mapOpen, job, world });
+  const epoch = Date.now()/1000;
+  const order = deliveries?.find(d => epoch >= d.startedAt && epoch < d.unloadedAt + 10);
+  const attending = listening || !!order;
+  const showMap = mapOpen && !attending;
+  const pinned = attending || settings.camera === "follow" || !Object.hasOwn(roomById, settings.camera) ? null : settings.camera;
+  const liveOptions = useRef({ pinned, lighting: settings.lighting, mapOpen:showMap, job, world, listening });
   const room = pinned ?? resident.room;
   const here = room === resident.room;
   const caption = here
@@ -32,9 +36,9 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
     : `S.T. is in the ${roomById[resident.room].name.toLowerCase()}`;
 
   useEffect(() => {
-    liveOptions.current = { pinned, lighting: settings.lighting, mapOpen, job, world };
-    engine.current?.configure(pinned, settings.lighting, mapOpen, job, world);
-  }, [pinned, settings.lighting, mapOpen, job, world]);
+    liveOptions.current = { pinned, lighting: settings.lighting, mapOpen:showMap, job, world, listening };
+    engine.current?.configure(pinned, settings.lighting, showMap, job, world, listening);
+  }, [pinned, settings.lighting, showMap, job, world, listening]);
 
   // The resident's route is a function of time. Reopening the house immediately finds him again.
   useEffect(() => {
@@ -42,7 +46,7 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
     function tick() {
       const next = world.life.sample(Date.now() / 1000, job);
       setResident((previous) =>
-        mapOpen || previous.activity !== next.activity || previous.room !== next.room || previous.label !== next.label ? next : previous,
+        deliveries?.some(d => Date.now()/1000 >= d.startedAt-1 && Date.now()/1000 <= d.clearAt+1) || mapOpen || previous.activity !== next.activity || previous.room !== next.room || previous.label !== next.label ? next : previous,
       );
     }
     function visibility() {
@@ -58,7 +62,7 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [mapOpen, job, world]);
+  }, [mapOpen, job, world, deliveries]);
 
   useEffect(() => {
     const container = host.current!;
@@ -77,7 +81,7 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
           Object.defineProperty(window, "__stRehearse", {configurable:true, value:(id: string) => house.rehearse(id)});
         }
         const opts = liveOptions.current;
-        house.configure(opts.pinned, opts.lighting, opts.mapOpen, opts.job, opts.world);
+        house.configure(opts.pinned, opts.lighting, opts.mapOpen, opts.job, opts.world, opts.listening);
         setReady(true);
       })
       .catch(() => {
@@ -95,6 +99,7 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
       <div
         ref={host}
         className="scene"
+        data-listening={listening}
         data-room={room}
         data-resident-room={resident.room}
         data-activity={resident.activity}
@@ -109,7 +114,9 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
           <p className="house-fallback">3D rendering is unavailable. Follow S.T. on the house map.</p>
         )}
       </div>
-      <button
+      {order && !listening && <output className="delivery-countdown" aria-live="off">{order.name} · {epoch < order.arrivesAt
+        ? "Van in " + Math.ceil(order.arrivesAt - epoch) + "s" : epoch < order.unloadedAt ? "Van at the door" : "Delivered"}</output>}
+      {!listening && <button
         className="house-map-launch"
         aria-label="Open house map"
         aria-haspopup="dialog"
@@ -120,9 +127,9 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, st
           <strong>{roomById[room].name}</strong>
           <small>{caption}</small>
         </span>
-      </button>
+      </button>}
       <HouseMap
-        open={mapOpen}
+        open={showMap}
         onClose={() => setMapOpen(false)}
         resident={resident}
         pinned={pinned}

@@ -233,6 +233,28 @@ class Lifecycle(unittest.TestCase):
         self.p.propose = lambda job, work: "I’ll put a potting bench inside my shed."
         self.p.run_agent = self.design
 
+    def test_delivery_queue_retries_and_persistence(self):
+        manifest = fixture()
+        manifest["rooms"].append(dict(manifest["rooms"][-1],id="front-yard",kind="garden",col=6))
+        manifest["doors"].append(["front-yard","charging"])
+        manifest["deliveryItems"] = {"enamel-kettle":"Enamel kettle"}
+        service.write(self.src / "property.json", manifest)
+        self.p.rpc({"op":"publish"})
+        import uuid
+        def order():
+            return {"op":"order","id":str(uuid.uuid4()),"item":"kettle"}
+        request = order()
+        with ThreadPoolExecutor(2) as pool:
+            first, retry = pool.map(self.p.rpc, [request, request])
+        self.assertEqual(first, retry)
+        self.assertEqual(first["arrivesAt"] - first["startedAt"],60)
+        second = service.Property().rpc(order())
+        self.assertGreaterEqual(second["startedAt"],first["clearAt"])
+        self.assertEqual(len(self.p.rpc({"op":"catalogue"})["orders"]),2)
+        with self.assertRaises(ValueError):
+            self.p.rpc(dict(order(),item="unknown"))
+        self.assertEqual(len(service.read(self.p.public / "state.json")["deliveries"]),2)
+
     def design(self, job, draft):
         prop = fixture()
         room = dict(

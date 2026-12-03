@@ -17,6 +17,16 @@ pub fn web_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("apps/kiosk/dist"))
 }
 
+pub fn delivery_focus_until(now: f64) -> Option<f64> {
+    let file = std::fs::File::open(web_root().join("droid-world/state.json")).ok()?;
+    let state: Value = serde_json::from_reader(file.take(131072)).ok()?;
+    state["deliveries"].as_array()?.iter().find_map(|order| {
+        let start = order["startedAt"].as_f64()?;
+        let until = order["unloadedAt"].as_f64()? + 10.;
+        (start <= now && now < until).then_some(until)
+    })
+}
+
 pub fn published_room(id: &str) -> bool {
     if st_core::safe_name(id).is_err() {
         return false;
@@ -41,6 +51,8 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
         .as_object()
         .context("Expected droid arguments")?;
     let allowed: &[&str] = match op {
+        "order" => &["item", "id"],
+        "catalogue" => &[],
         "objects" => &["object"],
         "set_object" => &["object", "state", "placement", "expectedVersion"],
         "query" => &["prompt", "id", "reply_language"],
@@ -78,6 +90,23 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
             None
         }
     };
+    if op == "catalogue" {
+        return helper(&json!({"op":"catalogue"})).await;
+    }
+    if op == "order" {
+        let item = field(&request["args"], "item")?;
+        ensure!(
+            !item.is_empty() && item.len() <= 120,
+            "Invalid virtual item"
+        );
+        ensure!(
+            job.is_none() || args.get("id").is_none(),
+            "Voice orders use the request ID"
+        );
+        let id =
+            Uuid::parse_str(job.unwrap_or(args.get("id").and_then(Value::as_str).unwrap_or("")))?;
+        return helper(&json!({"op":"order", "item":item, "id":id.to_string()})).await;
+    }
     if matches!(op, "objects" | "set_object") {
         return object_tool(device, request, op, job).await;
     }

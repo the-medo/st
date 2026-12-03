@@ -174,6 +174,14 @@ enum Op {
 }
 #[derive(Subcommand)]
 enum DroidOp {
+    /// Browse the virtual delivery catalogue and recent orders.
+    Catalogue,
+    /// Order an item for the virtual house.
+    Order {
+        item: String,
+        #[arg(long)]
+        id: Option<uuid::Uuid>,
+    },
     /// List interactive objects in the droid's virtual home, or inspect one.
     Objects { id: Option<String> },
     /// Set a virtual object's state, placement, or both.
@@ -215,6 +223,10 @@ enum DroidOp {
 impl DroidOp {
     fn request(self) -> Value {
         let (tool, id) = match self {
+            Self::Catalogue => return json!({"op":"tools","name":"droid_catalogue","args":{}}),
+            Self::Order { item, id } => {
+                return json!({"op":"tools","name":"droid_order","args":{"item":item,"id":id.unwrap_or_else(uuid::Uuid::new_v4).to_string()}})
+            }
             Self::Objects { id } => {
                 let args = id.map_or_else(|| json!({}), |id| json!({"object":id}));
                 return json!({"op":"tools", "name":"droid_objects", "args":args});

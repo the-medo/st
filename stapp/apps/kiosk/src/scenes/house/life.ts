@@ -12,7 +12,7 @@ import {
   type Storage,
 } from "./plan";
 
-import { emptyMemory, type ObjectMemory } from "../../propertyProtocol";
+import { emptyMemory, type Delivery, type ObjectMemory } from "../../propertyProtocol";
 
 type Gait = "walking" | "running";
 type Pose = Point & { room: RoomId; yaw: number };
@@ -27,6 +27,7 @@ type Frame = Pose & {
   handling?: Handling;
 };
 type Sample = Frame & {
+  parcel?: {lift:number; drop:number};
   /** Radish in the greenhouse bed, from empty (0) to full-grown (1). */
   cropSize: number;
   /** True from pickup in the greenhouse through release at the kitchen dish. */
@@ -219,7 +220,7 @@ function writer(plan: Plan, origin: Pose, heldItem?: string) {
   function handle(item: Possession, action: Handling["action"]) {
     if (action === "use") {
       const use = item.use!;
-      add(use.activity, use.seconds, point, yaw, use.label, { item: item.id, action });
+      add(use.activity, Math.max(300, Math.min(600, use.seconds)), point, yaw, use.label, { item: item.id, action });
       return;
     }
     const take = action === "take";
@@ -287,18 +288,18 @@ function ordinaryLife(plan: Plan) {
     w.visit(at(s), gait);
     w.hold(activity, seconds, label);
   }
-  w.hold("sitting", 3);
-  w.hold("reading", 17);
-  stop(growBed, "planting", 11);
-  stop(oilBar, "drinking", 12);
-  stop(desk, "working", 18, "running");
-  stop(deckChair, "chilling", 17);
-  stop(growBed, "harvesting", 10);
-  stop(oilBar, "idle", 6);
-  stop(dock, "charging", 17, "running");
+  w.hold("sitting", 300);
+  w.hold("reading", 540);
+  stop(growBed, "planting", 420);
+  stop(oilBar, "drinking", 300);
+  stop(desk, "working", 600, "running");
+  stop(deckChair, "chilling", 480);
+  stop(growBed, "harvesting", 360);
+  stop(oilBar, "idle", 300);
+  stop(dock, "charging", 540, "running");
   w.visit(at(reading));
   for (const r of plan.rooms) {
-    if (r.purpose) stop(station(r), r.purpose.activity, 12, "walking", r.purpose.label);
+    if (r.purpose) stop(station(r), r.purpose.activity, 420, "walking", r.purpose.label);
   }
   for (const item of plan.possessions) {
     if (!item.use) continue;
@@ -368,7 +369,7 @@ function designWalk(plan: Plan, ordinary: ReturnType<typeof ordinaryLife>, start
   const interrupted = ordinary.sample(startedAt);
   // Finish the handoff or pour before rerouting. A carried possession is physically
   // put back at its home before ST leaves to design, even if a screen slept through it.
-  const remaining = interrupted.handling ? interrupted.duration - interrupted.seconds : 0;
+  const remaining = interrupted.handling && interrupted.handling.action !== "use" ? interrupted.duration - interrupted.seconds : 0;
   const departAt = startedAt + remaining;
   const origin = ordinary.sample(departAt);
   const inbound = writer(plan, origin, origin.heldItem);
@@ -544,9 +545,51 @@ export function createLife(plan: Plan) {
   }
   return { sample, cycleSeconds: ordinary.cycleSeconds };
 }
-export function createHouseWorld(memory: ObjectMemory = emptyMemory, source = property) {
+const yard = "front-yard";
+const waiting = {room: yard, x:1.55, z:.52, yaw:-.85};
+const pickup = {room: yard, x:.86, z:-1.38, yaw:-Math.PI / 2};
+const shelf = {room: yard, x:2.6, z:-1.23, yaw:0};
+
+function deliveryTrip(plan: Plan, routine: (t:number) => Sample, order: Delivery) {
+  const origin = routine(order.startedAt);
+  const walk = writer(plan, origin, origin.heldItem);
+  leaveForRoutine(plan, walk, origin.heldItem, waiting);
+  walk.hold("idle", order.arrivesAt - order.startedAt - walk.time, "Waiting for the electric van");
+  walk.visit(pickup);
+  walk.hold("using", order.unloadedAt - order.startedAt + 2 - walk.time, "Collecting " + order.name);
+  walk.visit(shelf);
+  const atShelf = order.startedAt + walk.time;
+  walk.hold("using", 5, "Setting down " + order.name);
+  const target = routine(order.clearAt);
+  const back = writer(plan, shelf);
+  leaveForRoutine(plan, back, undefined, target);
+  walk.hold("idle", order.clearAt - order.startedAt - walk.time - back.time, "Checking the delivery");
+  leaveForRoutine(plan, walk, undefined, target);
+  const track = walk.finish();
+  return (epoch:number): Sample => ({
+    ...origin, ...sampleTrack(track, Math.max(0, Math.min(walk.time, epoch-order.startedAt))),
+    carryingHarvest:false,
+    parcel: {lift:Math.max(0,Math.min(1,1+(epoch-order.unloadedAt)/3)),
+      drop:Math.max(0,Math.min(1,(epoch-atShelf-1)/3))},
+  });
+}
+
+export function createHouseWorld(memory: ObjectMemory = emptyMemory, source = property, deliveries: Delivery[] = []) {
   const plan = applyObjectMemory(source, memory);
-  return { plan, life: createLife(plan) };
+  const routine = createLife(plan);
+  let current: Delivery | undefined, previousJob: Job | null | undefined;
+  let trip: ReturnType<typeof deliveryTrip>;
+  function sample(epoch:number, job?: Job | null) {
+    const order = plan.roomById[yard] && deliveries.find(d => epoch >= d.startedAt && epoch < d.clearAt);
+    if (!order) return routine.sample(epoch, job);
+    if (order !== current || job !== previousJob) {
+      current = order;
+      previousJob = job;
+      trip = deliveryTrip(plan, t => routine.sample(t, job), order);
+    }
+    return trip(epoch);
+  }
+  return { plan, life: {cycleSeconds:routine.cycleSeconds, sample}, deliveries };
 }
 export type HouseWorld = ReturnType<typeof createHouseWorld>;
 export const defaultWorld = createHouseWorld();

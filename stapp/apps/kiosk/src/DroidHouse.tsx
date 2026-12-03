@@ -1,11 +1,12 @@
 import type { Playback } from "./HouseReplay";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  cameraId, defaultHouse, emptyMemory, lightingMode, propertyProtocol, readJob, readObjects, revisionId,
-  type HouseSettings, type ObjectMemory, type PropertyJob,
+  cameraId, defaultHouse, emptyMemory, lightingMode, propertyProtocol, readJob, readObjects, readDeliveries, revisionId,
+  type Delivery, type HouseSettings, type ObjectMemory, type PropertyJob,
 } from "./propertyProtocol";
 
 type Props = {
+  listening?: boolean;
   settings: HouseSettings;
   onChange: (patch: Partial<HouseSettings>) => void;
   startOnMap?: boolean;
@@ -14,7 +15,7 @@ type Props = {
   playback?: Playback;
 };
 
-type World = { revision: string | null; job: PropertyJob | null; objects: ObjectMemory };
+type World = { revision: string | null; job: PropertyJob | null; objects: ObjectMemory; deliveries?: Delivery[] };
 const lastWorld = "stapp-property-revision";
 const lastSnapshot = "stapp-property-snapshot";
 function cachedWorld(): World {
@@ -23,13 +24,13 @@ function cachedWorld(): World {
     revision = localStorage.getItem(lastWorld);
     const snapshot = JSON.parse(localStorage.getItem(lastSnapshot) ?? "null");
     if (snapshot && revisionId(snapshot.revision)) {
-      return {revision: snapshot.revision, job: readJob(snapshot.job), objects: readObjects(snapshot.objects)};
+      return {revision: snapshot.revision, job: readJob(snapshot.job), objects: readObjects(snapshot.objects), deliveries:readDeliveries(snapshot.deliveries)};
     }
   } catch { /* Local storage is optional. */ }
   return { revision: revisionId(revision) ? revision : null, job: null, objects: emptyMemory };
 }
 
-export function DroidHouse({ settings, onChange, onControls, draft, playback, startOnMap = false }: Props) {
+export function DroidHouse({ listening = false, settings, onChange, onControls, draft, playback, startOnMap = false }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [world, setWorld] = useState(cachedWorld);
   const [unavailable, setUnavailable] = useState(false);
@@ -63,6 +64,7 @@ export function DroidHouse({ settings, onChange, onControls, draft, playback, st
         const next: World = beforeBuild
           ? {revision: job.baseRevision!, job: {id: job.id, phase: "designing", startedAt: job.startedAt}, objects}
           : {revision: state.revision, job, objects};
+        next.deliveries = readDeliveries([state.lastDelivery, ...(Array.isArray(state.deliveries) ? state.deliveries : [])]);
         const serialized = JSON.stringify(next);
         setWorld(previous => JSON.stringify(previous) === serialized ? previous : next);
         setUnavailable(false);
@@ -90,8 +92,8 @@ export function DroidHouse({ settings, onChange, onControls, draft, playback, st
     if (clock.current) iframe.current?.contentWindow?.postMessage({
       protocol:propertyProtocol, type:"clock", epoch:clock.current.epoch, playing:clock.current.playing,
     }, "*");
-    iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job, objects}, "*");
-  }, [settings.camera, settings.lighting, job, objects]);
+    iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job, objects, listening, deliveries: draft == null && !replaying ? world.deliveries : []}, "*");
+  }, [settings.camera, settings.lighting, job, objects, listening, world.deliveries, draft, replaying]);
   useEffect(() => {
     if (playback) sync();
   }, [playback?.epoch, playback?.playing, sync]);
@@ -123,9 +125,22 @@ export function DroidHouse({ settings, onChange, onControls, draft, playback, st
 export function HousePreview() {
   const [settings, setSettings] = useState(defaultHouse);
   const draft = new URLSearchParams(location.search).get("draft");
+  const [listening, setListening] = useState(false);
+  useEffect(() => {
+    if (draft) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const events = new EventSource("/api/events");
+    events.onmessage = event => {
+      const remaining = Number(JSON.parse(event.data).listeningUntil || 0) - Date.now();
+      clearTimeout(timer);
+      setListening(remaining > 0);
+      if (remaining > 0) timer = setTimeout(() => setListening(false), remaining);
+    };
+    return () => { events.close(); clearTimeout(timer); };
+  }, [draft]);
   return <main className="shell" data-theme="bluehour"><div className="console scene-layout">
     <section className="stage" aria-label="S.T.’s house">
-      <DroidHouse settings={settings} onChange={patch => setSettings(previous => ({...previous, ...patch}))}
+      <DroidHouse listening={listening} settings={settings} onChange={patch => setSettings(previous => ({...previous, ...patch}))}
         startOnMap draft={draft} />
     </section>
   </div></main>;

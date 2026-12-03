@@ -1,0 +1,10 @@
+{"id": "delivery-1", "transcript": "Order a kettle.", "expected_route": "droid_house", "language": "en", "tag": "delivery"}
+{"id": "delivery-2", "transcript": "Hey ST, order a kettle", "expected_route": "droid_house", "language": "en", "tag": "delivery"}
+{"id": "delivery-3", "transcript": "Order a telescope for your house.", "expected_route": "droid_house", "language": "en", "tag": "delivery"}
+{"id": "delivery-4", "transcript": "What can the little electric van deliver to you?", "expected_route": "droid_house", "language": "en", "tag": "delivery"}
+{"id": "delivery-5", "transcript": "Buy a real kettle for my kitchen, with my money.", "expected_route": "shopping", "language": "en", "tag": "delivery"}
+{"id": "delivery-6", "transcript": "Add milk and eggs to Rohlik.", "expected_route": "shopping", "language": "en", "tag": "delivery"}
+{"id": "delivery-7", "transcript": "Objednej konvici.", "expected_route": "droid_house", "language": "cs", "tag": "delivery"}
+{"id": "delivery-8", "transcript": "Objednej si konvici do svého virtuálního domku.", "expected_route": "droid_house", "language": "cs", "tag": "delivery"}
+{"id": "delivery-9", "transcript": "Co ti může přivézt elektrická dodávka?", "expected_route": "droid_house", "language": "cs", "tag": "delivery"}
+{"id": "delivery-10", "transcript": "Přidej mléko do košíku na Rohlíku.", "expected_route": "shopping", "language": "cs", "tag": "delivery"}

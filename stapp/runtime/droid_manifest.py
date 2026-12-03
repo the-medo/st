@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from droid_objects import object_catalog, require, validate_house_events, words
+from droid_objects import object_catalog, require, slug, validate_house_events, words
 
 CORE = {"greenhouse", "patio", "reading", "kitchen", "workroom", "charging"}
 ACTIONS = {
@@ -93,6 +93,9 @@ def load_manifest(source):
     )
     rooms = data.get("rooms")
     require(isinstance(rooms, list) and rooms, "Property must contain rooms")
+    products = data.get("deliveryItems", {})
+    require(isinstance(products, dict) and len(products) <= 4096 and
+            all(slug(key) and words(name) for key, name in products.items()), "Invalid delivery catalogue")
     places = {}
     for r in rooms:
         require(isinstance(r, dict), "Each room must be an object")

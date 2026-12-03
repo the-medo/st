@@ -137,7 +137,9 @@ assert.deepEqual(
     .sort(),
 );
 assert.deepEqual([...crossings].sort(), doors.map(([a, b]) => edge(a, b)).sort());
-assert.ok(lifeCycleSeconds < 4 * 60);
+assert.ok(lifeCycleSeconds >= 45 * 60);
+assert.equal(sampleLife(301).activity, "reading");
+assert.equal(sampleLife(830).activity, "reading");
 const start = sampleLife(0),
   last = sampleLife(lifeCycleSeconds - 1e-8);
 assert.equal(start.activity, "sitting");
@@ -214,6 +216,27 @@ const expanded = createPlan({
   rooms: [...property.rooms, shed],
   doors: [...property.doors, ["garden", "shed"]],
 });
+const drive = createPlan({
+  version: 1,
+  rooms: [...property.rooms, { ...shed, id: "front-yard", col: 0, row: 2 }],
+  doors: [...property.doors, ["kitchen", "front-yard"]],
+});
+const receipt = {
+  id: "receipt", name: "Kettle", item: "enamel-kettle", startedAt: 12340,
+  arrivesAt: 12400, unloadedAt: 12411, clearAt: 12480,
+};
+const dispatch = createHouseWorld({}, drive, [receipt]).life;
+const unoccupied = createLife(drive);
+assert.deepEqual(dispatch.sample(receipt.startedAt - 1), unoccupied.sample(receipt.startedAt - 1));
+assert.equal(dispatch.sample(receipt.arrivesAt - 10).room, "front-yard");
+assert.equal(dispatch.sample(receipt.unloadedAt).parcel?.lift, 1);
+assert.equal(dispatch.sample(receipt.unloadedAt + 17).parcel?.drop, 1);
+assert.deepEqual(dispatch.sample(receipt.clearAt), unoccupied.sample(receipt.clearAt));
+for (let t = receipt.startedAt; t < receipt.clearAt; t += 0.125) {
+  const a = dispatch.sample(t), b = dispatch.sample(t + 0.125);
+  if (a.room !== b.room) assert.ok(drive.neighbors(a.room).includes(b.room));
+  assert.ok(worldDistance(a, b, drive.center) < 0.55, "Droid jumped during delivery");
+}
 const newLife = createLife(expanded);
 const budget = 12 + 6 * expanded.rooms.length;
 const duration = shed.stages!.reduce((sum, s) => sum + s.seconds, 0);
