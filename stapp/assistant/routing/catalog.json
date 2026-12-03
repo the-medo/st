@@ -96,7 +96,7 @@
     },
     {
       "id": "droid_house",
-      "description": "Order a kettle, order something for yourself or your house, objednej konvici. Virtual deliveries by electric van (elektrická dodávka), droid belongings, building, steering and replay.",
+      "description": "Inside ST’s simulated droid house: control virtual props, design rooms, steer construction, check progress or show what you built. Order a kettle, telescope or any object for your house (objednej konvici); catalog of items the electric van (elektrická dodávka) delivers.",
       "status": "existing",
       "manuals": [
         "stapp/assistant/manuals/droid_house.md"
