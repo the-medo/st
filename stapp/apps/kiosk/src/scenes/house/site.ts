@@ -4,6 +4,8 @@ import type { Part, Room } from "./plan";
 
 export type AreaModel = {
   model: Group;
+  /** Keep visible ambient motion ticking at the empty room's lower frame rate. */
+  ambientMotion?: boolean;
   setNight: (night: boolean) => void;
   dispose: () => void;
   setObjectState?: (id:string,state:string) => void;

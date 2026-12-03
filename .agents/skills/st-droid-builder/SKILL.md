@@ -11,6 +11,8 @@ The worker gives the owner an early spoken design proposal. Build from the origi
 
 Start with `property.json`. Its rooms, grid positions and door pairs drive the map and the droid’s walking routes. Keep the existing six household stations connected. Adjacent grid cells share an edge. Extend the grid in any free direction and add door pairs to reach the new area. Existing rooms contain authored TypeScript models in `models/`. Preserve unrelated belongings and S.T.’s proportions when editing them.
 
+When the editable property includes `models/library/`, browse its catalogue for reusable furnishings and tools. From a room module in `models/house/` or `models/areas/`, import `createModel` from `../library/index` and call it with the catalogue ID. Position its `model` group on the supporting surface, pass along `setNight` and call `dispose` when the room closes. Rooms with wind, water or other continuous background movement can return `ambientMotion: true` to keep animating while the camera is pinned there.
+
 Give a new building a purpose S.T. can revisit. Add a room with a unique lowercase kebab-case `id`, `kind: "extension"`, name, integer `col` and `row`, and six-digit hex `ink`, `paper`, `floor`, `wall` colors. Set `openAir: true` for outdoor extensions. Rooms occupy an 8 × 6 floor. The front camera looks towards negative Z, the floor is Y=0, and the walking aisle passes through the center. Give doorways and the path to the purpose station clear space. Include these fields:
 
 - `stages` is an ordered list of `{label, seconds}` objects, e.g. foundations, framing, roof and fittings. Choose enough time for each part to be visible.

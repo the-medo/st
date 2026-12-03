@@ -9,6 +9,7 @@ import {
   sampleLife,
 } from "../src/scenes/house/life";
 import { createPossession, possessionPose } from "../src/scenes/house/possessions";
+import { cameraPassage } from "../src/scenes/house/passage";
 import { createSite } from "../src/scenes/house/site";
 import {
   activityLabel,
@@ -112,11 +113,17 @@ for (let t = step; t <= lifeCycleSeconds + step; t += step) {
       if (sampleLife(mid).room === before.room) lo = mid;
       else hi = mid;
     }
-    for (const [frame, room, neighbor] of [
-      [sampleLife(lo), before.room, now.room],
-      [sampleLife(hi), now.room, before.room],
+    for (const [time, room, neighbor] of [
+      [lo, before.room, now.room],
+      [hi, now.room, before.room],
     ] as const) {
+      const frame = sampleLife(time);
       const threshold = doorTo(room, neighbor);
+      const passage = cameraPassage(property, time, frame, sampleLife);
+      assert.equal(passage?.other, neighbor);
+      // A seek from either side must put the camera over the very same physical threshold.
+      near(passage!.dx * passage!.blend, threshold.x, .002);
+      near(passage!.dz * passage!.blend, threshold.z, .002);
       near(frame.x, threshold.x);
       near(frame.z, threshold.z);
     }

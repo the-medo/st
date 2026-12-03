@@ -1,9 +1,9 @@
-import { Group, MeshBasicMaterial } from "three";
+import { Group, MeshBasicMaterial, PlaneGeometry } from "three";
 import { createKit } from "./kit";
 import { doorTo, doorWidth, neighbors, roomById, roomDepth, roomWidth, type RoomId } from "./plan";
 
 export function createShell(id: RoomId) {
-  const { model, group, box, paint, dispose } = createKit();
+  const { model, group, box, mesh, paint, dispose } = createKit();
   const spec = roomById[id];
   const outside = spec.openAir || ["patio", "greenhouse", "garden"].includes(spec.kind);
   const wall = paint(spec.wall),
@@ -17,7 +17,7 @@ export function createShell(id: RoomId) {
   const height = 4.4,
     doorHeight = 3.17;
   const openings = neighbors(id).map((to) => ({ to, ...doorTo(id, to) }));
-  const moving: { left: Group; right: Group; x: number; z: number }[] = [];
+  const moving: { left: Group; right: Group; foreground: Group; to: RoomId; x: number; z: number }[] = [];
 
   box(model, floor, 0, -0.072, 0, roomWidth + 0.04, 0.144, roomDepth + 0.04).castShadow = false;
   // Shallow joints keep the floor plane readable as S.T. moves across it.
@@ -32,7 +32,10 @@ export function createShell(id: RoomId) {
   const lens = id === "reading" ? new MeshBasicMaterial({ color: "#fff2d6" }) : null;
   const architecture = group();
   if (!outside) {
-    box(architecture, wall, 0, height + 0.09, 0, 8.15, 0.18, 6.12).castShadow = false;
+    // Only the underside is visible. A raised cutaway camera can look into the house.
+    const ceiling = mesh(architecture, new PlaneGeometry(roomWidth, roomDepth), wall, 0, height, 0);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.castShadow = false;
     if (lens) {
       box(model, shadow, 0, height - 0.04, -0.89, 2.4, 0.08, 0.35);
       box(model, lens, 0, height - 0.085, -0.89, 2.24, 0.025, 0.25);
@@ -43,53 +46,42 @@ export function createShell(id: RoomId) {
     side.position.set(x, 0, z);
     side.rotation.y = angle;
     const opening = openings.find((door) => door.x === x && door.z === z);
+    const foreground = group(side);
+    const segment = (sign: number) => opening && sign === Math.sign(x) ? foreground : side;
     const wallHeight = outside ? 0.19 : height;
     const gap = opening ? doorWidth : 0;
     const span = (length - gap) / 2;
     if (!cutaway && !(outside && z < 0)) {
       for (const sign of [-1, 1]) {
         const mid = (sign * (gap + span)) / 2;
-        box(side, wall, mid, wallHeight / 2, -0.09, span, wallHeight, 0.18).castShadow = false;
-        box(side, skirting, mid, 0.09, 0.012, span, 0.16, 0.052).castShadow = false;
+        const left = mid - span / 2, right = mid + span / 2;
+        function plaster(x0: number, x1: number, y0: number, y1: number) {
+          if (x1 > x0) box(segment(sign), wall, (x0 + x1) / 2, (y0 + y1) / 2, -0.09,
+            x1 - x0, y1 - y0, 0.18).castShadow = false;
+        }
+        if (spec.kind === "reading" && z < 0 && right > -3.44 && left < -1.32) {
+          plaster(left, Math.max(left, -3.44), 0, wallHeight);
+          plaster(Math.min(right, -1.32), right, 0, wallHeight);
+          plaster(Math.max(left, -3.44), Math.min(right, -1.32), 0, 1.81);
+          plaster(Math.max(left, -3.44), Math.min(right, -1.32), 3.35, wallHeight);
+        } else plaster(left, right, 0, wallHeight);
+        box(segment(sign), skirting, mid, 0.09, 0.012, span, 0.16, 0.052).castShadow = false;
       }
     }
     if (!opening) return;
     box(side, brass, 0, 0.014, 0, doorWidth + 0.12, 0.025, 0.2).castShadow = false;
+    // Each end of a shared threshold carries the same pair of inlaid floor bands.
+    for (const [i, color] of [spec, roomById[opening.to]].entries()) {
+      box(side, paint(color.ink), 0, 0.032, 0.075 - i * 0.15, doorWidth, 0.012, 0.07).castShadow = false;
+    }
     if (cutaway) return;
     if (!outside)
-      box(side, wall, 0, (doorHeight + height) / 2, -0.09, doorWidth, height - doorHeight, 0.18).castShadow =
-        false;
+      box(side, wall, 0, (doorHeight + height) / 2, -0.09, doorWidth, height - doorHeight, 0.18).castShadow = false;
     for (const sign of [-1, 1])
-      box(side, trim, sign * (doorWidth / 2 + 0.038), doorHeight / 2, 0.018, 0.105, doorHeight, 0.2);
+      box(segment(sign), trim, sign * (doorWidth / 2 + 0.038), doorHeight / 2, 0.018, 0.105, doorHeight, 0.2);
     box(side, trim, 0, doorHeight + 0.05, 0.018, doorWidth + 0.18, 0.105, 0.2);
-    // The pair of pocket doors opens onto a short continuation of the adjacent room's floor.
-    const beyond = roomById[opening.to];
-    if (!outside) {
-      box(side, paint(beyond.floor), 0, -0.046, -0.75, doorWidth + 0.05, 0.09, 1.7).castShadow = false;
-      box(
-        side,
-        paint(beyond.wall),
-        0,
-        doorHeight / 2,
-        -1.59,
-        doorWidth + 1.5,
-        doorHeight + 0.35,
-        0.07,
-      ).castShadow = false;
-      for (const sign of [-1, 1])
-        box(
-          side,
-          shadow,
-          sign * (doorWidth / 2 + 0.05),
-          doorHeight / 2,
-          -0.82,
-          0.07,
-          doorHeight,
-          1.62,
-        ).castShadow = false;
-    }
     const panes = ([-1, 1] as const).map((sign) => {
-      const leaf = group(side);
+      const leaf = group(segment(sign));
       const w = doorWidth / 2;
       const panelHeight = outside ? 1.01 : doorHeight - 0.055;
       box(leaf, doorPaint, 0, panelHeight / 2, -0.111, w - 0.014, panelHeight, 0.068);
@@ -97,16 +89,20 @@ export function createShell(id: RoomId) {
       box(leaf, brass, -sign * (w / 2 - 0.12), outside ? 0.82 : 1.32, -0.031, 0.045, 0.24, 0.052, 0.017);
       return leaf;
     });
-    moving.push({ left: panes[0], right: panes[1], x, z });
+    moving.push({ left: panes[0], right: panes[1], foreground, to: opening.to, x, z });
   }
   boundary(0, -roomDepth / 2, 0, roomWidth);
   boundary(-roomWidth / 2, 0, Math.PI / 2, roomDepth);
   boundary(roomWidth / 2, 0, -Math.PI / 2, roomDepth);
   boundary(0, roomDepth / 2, Math.PI, roomWidth, true);
-  function setDoors(x: number, z: number) {
+  function setDoors(x: number, z: number, neighbor?: RoomId, approach = 0) {
     for (const door of moving) {
-      const proximity = Math.max(0, Math.min(1, (2.65 - Math.hypot(x - door.x, z - door.z)) / 1.5));
+      const proximity = door.to === neighbor
+        ? Math.max(0, Math.min(1, approach * 5, (2.65 - Math.hypot(x - door.x, z - door.z)) / 1.5))
+        : 0;
       const offset = doorWidth * (0.25 + 0.5 * proximity);
+      // Lower the camera-facing section like a dollhouse cutaway as S.T. passes behind it.
+      door.foreground.scale.y = 1 - 0.955 * proximity;
       door.left.position.x = -offset;
       door.right.position.x = offset;
     }

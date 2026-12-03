@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   PCFShadowMap,
   PerspectiveCamera,
+  Plane,
   PlaneGeometry,
   Scene,
   WebGLRenderer,
@@ -17,8 +18,9 @@ import { createDroid } from "../robot";
 import { createRobotFurnishings } from "../robotFurnishings";
 import { createInterior } from "./interiors";
 import { createOutdoors } from "./outdoors";
+import { cameraPassage } from "./passage";
 import { createShell } from "./shell";
-import { lightsOff, property, roomById, type Grip, type Job, type Lighting, type RoomId } from "./plan";
+import { lightsOff, property, roomById, roomDepth, type Grip, type Job, type Lighting, type RoomId } from "./plan";
 import { defaultWorld, type HouseWorld } from "./life";
 import { createSite, type AreaModel } from "./site";
 import { areaModels } from "./area-models";
@@ -26,6 +28,10 @@ import { createPossession } from "./possessions";
 import { rehearseRoom, measureContact } from "./rehearse";
 
 type View = {
+  group: Group;
+  dark?: boolean;
+  stage?: number;
+  progress?: number;
   shell: ReturnType<typeof createShell>;
   decor?: AreaModel;
   authored?: AreaModel;
@@ -82,7 +88,7 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -5.5, right: 5.5, top: 5, bottom: -5, near: 0.1, far: 23 });
   sun.shadow.normalBias = 0.024;
-  scene.add(fill, sun);
+  scene.add(fill, sun, sun.target);
   const droid = createDroid();
   droid.model.scale.setScalar(0.68);
   // Furniture shadows are baked on room changes. Only the droid's contact shadow follows its feet.
@@ -90,19 +96,24 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     part.castShadow = false;
   });
   const shadow = contactShadow();
-  scene.add(droid.model, shadow.mesh);
+  const resident = new Group();
+  scene.add(resident);
+  resident.add(droid.model, shadow.mesh);
   const belongings = property.possessions.map((item) => ({ item, view: createPossession(item) }));
-  for (const { view } of belongings) scene.add(view.model, view.water);
+  for (const { view } of belongings) resident.add(view.model, view.water);
   const cache = new Map<RoomId, View>();
   let lastEmptyFrame: string | null = null;
-  let active: RoomId | undefined, previousNight: boolean | undefined, previousStage: number | undefined;
+  let active: RoomId | undefined, adjacent: RoomId | undefined, previousNight: boolean | undefined;
+  let distance = 7.85;
+  const frontCut = new Plane(new Vector3(0, 0, -1), 0);
+  const cutPlanes = [frontCut], noCuts: Plane[] = [];
   let job: Job | null = null;
   let pinned: RoomId | null = null,
     lighting: Lighting = "auto",
     covered = false;
   let animation = 0,
     timer = 0;
-  function show(id: RoomId) {
+  function roomView(id: RoomId) {
     let view = cache.get(id);
     if (!view) {
       const kind = roomById[id].kind;
@@ -115,11 +126,15 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
               ? undefined
               : createInterior(kind);
       view = {
+        group: new Group(),
         shell: createShell(id),
         decor,
         site: createSite(roomById[id]),
         authored: Object.hasOwn(areaModels, id) ? areaModels[id]() : undefined,
       };
+      view.group.add(view.shell.model, view.site.model);
+      if (decor) view.group.add(decor.model);
+      if (view.authored) view.group.add(view.authored.model);
       cache.set(id, view);
     }
     if (view.world !== world) {
@@ -131,51 +146,90 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       view.world = world;
       renderer.shadowMap.needsUpdate = true;
     }
-    if (active !== id) {
-      const prev = active && cache.get(active);
-      if (prev) {
-        scene.remove(prev.shell.model, prev.site.model);
-        if (prev.decor) scene.remove(prev.decor.model);
-        if (prev.authored) scene.remove(prev.authored.model);
-      }
-      scene.add(view.shell.model, view.site.model);
-      if (view.decor) scene.add(view.decor.model);
-      if (view.authored) scene.add(view.authored.model);
-      active = id;
-      previousNight = undefined;
-      previousStage = undefined;
+    return view;
+  }
+  function prepareRoom(id: RoomId, dark: boolean, life: ReturnType<typeof world.life.sample>, x: number, z: number, neighbor?: RoomId, approach = 0) {
+    const view = roomView(id);
+    if (dark !== view.dark) {
+      view.shell.setNight(dark);
+      view.decor?.setNight(dark);
+      view.authored?.setNight(dark);
+      view.site.setNight(dark);
+      view.dark = dark;
+    }
+    const construction = life.construction?.target === id ? life.construction : undefined;
+    const stage = construction?.stage ?? Infinity;
+    const newRoom = job?.newRooms?.includes(id) || (job?.newRoom && job.target === id);
+    const progress = construction && newRoom ? stage / construction.total : Infinity;
+    if (view.stage !== stage || view.progress !== progress) {
+      view.site.setConstruction(stage);
+      view.shell.setConstruction(progress);
+      if (view.authored?.setConstruction) view.authored.setConstruction(stage, roomById[id].stages?.length ?? 4);
+      else if (view.authored) view.authored.model.visible = !construction;
+      view.stage = stage;
+      view.progress = progress;
       renderer.shadowMap.needsUpdate = true;
     }
+    view.shell.setDoors(x, z, neighbor, approach);
+    const activity = life.room === id ? life.activity : "empty";
+    view.authored?.update?.(activity, life.progress, life.cropSize, life.harvestOnDish);
+    view.decor?.update?.(activity, life.progress, life.cropSize, life.harvestOnDish);
     return view;
   }
   function draw(force = false) {
-    const now = new Date();
-    const life = world.life.sample(now.getTime() / 1000, job);
+    const now = new Date(), epoch = now.getTime() / 1000;
+    const life = world.life.sample(epoch, job);
     const id = pinned && roomById[pinned] ? pinned : life.room;
-    const { shell, decor, authored, site } = show(id);
-    const construction = life.construction?.target === id ? life.construction : undefined;
-    const stage = construction?.stage ?? Infinity;
+    const pass = cameraPassage(world.plan, epoch, life, (time) => world.life.sample(time, job));
+    const other = id === life.room ? pass?.other : id === pass?.other ? life.room : undefined;
+    const offsetX = other && pass ? (id === life.room ? pass.dx : -pass.dx) : 0;
+    const offsetZ = other && pass ? (id === life.room ? pass.dz : -pass.dz) : 0;
+    const visible = id === life.room || other === life.room;
     const dark = lightsOff(lighting, now);
-    const present = life.room === id;
-    // An empty room can stay on screen indefinitely with no GPU work between visible changes.
-    const emptyFrame = present
-      ? null
-      : [
-          id,
-          dark,
-          Math.round(stage * 50),
-          life.heldItem,
-          id === "kitchen" && life.harvestOnDish,
-          id === "greenhouse" ? Math.round(life.cropSize * 100) : 0,
-        ].join("/");
+    const stage = life.construction?.target === id ? life.construction.stage : Infinity;
+    const room = roomView(id);
+    const ambient = room.decor?.ambientMotion || room.authored?.ambientMotion;
+    const emptyFrame = visible ? null : [
+      id, dark, ambient ? Math.floor(epoch * 4) : 0, Math.round(stage * 50), life.heldItem, id === "kitchen" && life.harvestOnDish,
+      id === "greenhouse" ? Math.round(life.cropSize * 100) : 0,
+    ].join("/");
     if (!force && emptyFrame !== null && lastEmptyFrame === emptyFrame) return;
     lastEmptyFrame = emptyFrame;
+    if (active !== id || adjacent !== other) {
+      for (const old of [active, adjacent]) if (old && old !== id && old !== other) {
+        const group = cache.get(old)!.group;
+        group.removeFromParent();
+        group.position.set(0, 0, 0);
+      }
+      active = id;
+      adjacent = other;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    const actorX = visible && id !== life.room ? offsetX : 0;
+    const actorZ = visible && id !== life.room ? offsetZ : 0;
+    const x = visible ? life.x + actorX : Infinity, z = visible ? life.z + actorZ : Infinity;
+    function placeRoom(room: RoomId, dx: number, dz: number) {
+      const view = prepareRoom(room, dark, life, x - dx, z - dz, room === id ? other : id, pass?.blend);
+      view.group.position.set(dx, 0, dz);
+      if (!view.group.parent) scene.add(view.group);
+    }
+    placeRoom(id, 0, 0);
+    if (other) placeRoom(other, offsetX, offsetZ);
+
+    const blend = !pinned && pass ? pass.blend : 0;
+    const focusX = offsetX * blend, focusZ = offsetZ * blend;
+    // At a threshold both sides use the same world-space camera, even in a paused replay.
+    const lift = 4 * blend * (1 - blend);
+    camera.position.set(focusX, 2.58 + (distance - 7.85) * 0.07 + lift * (offsetZ ? 4.8 : 1.8),
+      focusZ + distance + lift * 0.65);
+    camera.lookAt(focusX, 1.82 - lift * 0.5, focusZ - 0.36);
+    sun.position.set(offsetX / 2 - 3.2, 5.4, offsetZ / 2 + 4);
+    sun.target.position.set(offsetX / 2, 0, offsetZ / 2);
+    // Slice the near wall and furniture as the camera travels through a north/south doorway.
+    frontCut.constant = focusZ + roomDepth / 2 + 0.12;
+    renderer.clippingPlanes = offsetZ ? cutPlanes : noCuts;
     if (dark !== previousNight) {
       previousNight = dark;
-      shell.setNight(dark);
-      decor?.setNight(dark);
-      authored?.setNight(dark);
-      site.setNight(dark);
       // Low, cool skylight keeps silhouettes readable after the practical fixtures turn off.
       fill.color.set(dark ? "#b1c6ed" : "#fff1da");
       fill.groundColor.set(dark ? "#657397" : "#afbfc5");
@@ -184,37 +238,29 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       sun.intensity = dark ? 0.27 : 2.45;
       backdrop.set(dark ? "#131e32" : "#8399a0");
     }
-    if (previousStage !== stage || force) {
-      const wasBuilding = Number.isFinite(previousStage);
-      if (construction || wasBuilding) renderer.shadowMap.needsUpdate = true;
-      previousStage = stage;
-      site.setConstruction(stage);
-      shell.setConstruction(
-        construction && (job?.newRooms?.includes(id) || (job?.newRoom && job.target === id))
-          ? stage / construction.total
-          : Infinity,
-      );
-      if (authored?.setConstruction) authored.setConstruction(stage, roomById[id].stages?.length ?? 4);
-      else if (authored) authored.model.visible = !construction;
-    }
-    droid.model.visible = present;
-    shadow.mesh.visible = present;
-    shell.setDoors(present ? life.x : Infinity, present ? life.z : Infinity);
-    authored?.update?.(present ? life.activity : "empty", life.progress, life.cropSize, life.harvestOnDish);
-    decor?.update?.(present ? life.activity : "empty", life.progress, life.cropSize, life.harvestOnDish);
+    resident.position.set(0, 0, 0);
+    droid.model.visible = visible;
+    shadow.mesh.visible = visible;
     let grip: Grip | undefined;
     for (const [index, { view }] of belongings.entries()) {
       const item = world.plan.possessions[index];
-      const pose = view.draw(id, life, id === item.home.room ? stage : Infinity, item);
+      const itemRoom = life.heldItem === item.id ? life.room : item.home.room;
+      const itemStage = life.construction?.target === item.home.room ? life.construction.stage : Infinity;
+      const pose = view.draw(itemRoom === other ? other : id, life, itemStage, item);
+      if (view.model.visible && itemRoom !== life.room) {
+        view.model.position.x += (itemRoom === other ? offsetX : 0) - actorX;
+        view.model.position.z += (itemRoom === other ? offsetZ : 0) - actorZ;
+      }
       if (pose.active) grip = pose.hand;
     }
-    if (present) {
+    if (visible) {
       droid.model.position.set(life.x, 0, life.z);
       droid.model.rotation.y = life.yaw;
       droid.animate(life.activity, life.seconds, life.progress, life.carryingHarvest, grip);
       if (life.activity === "idle") droid.faceCamera(camera.position);
       shadow.mesh.position.set(life.x, 0.018, life.z);
     }
+    resident.position.set(actorX, 0, actorZ);
     renderer.render(scene, camera);
   }
   // Cap the clock-driven motion on the always-on panel. A pinned empty room needs only a presence check.
@@ -241,9 +287,7 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     if (!width || !height) return;
     camera.aspect = width / height;
     // Keep the entire footprint in frame in portrait as well as on the 800 x 480 panel.
-    const distance = Math.max(7.85, 4.65 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
-    camera.position.set(0, 2.58 + (distance - 7.85) * 0.07, distance);
-    camera.lookAt(0, 1.82, -0.36);
+    distance = Math.max(7.85, 4.65 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     lastEmptyFrame = null;
@@ -254,32 +298,41 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
   resize();
   document.addEventListener("visibilitychange", wake);
   wake();
+  // Geometry probes use room-local coordinates, including when a second room is on screen.
+  function inspectLocal<T>(id: RoomId, inspect: (view: View) => T): T {
+    const view = roomView(id);
+    const { x, z } = view.group.position;
+    view.group.position.set(0, 0, 0);
+    try { return inspect(view); }
+    finally { view.group.position.set(x, 0, z); }
+  }
   return {
     rehearse(id: RoomId) {
-      return rehearseRoom(roomById[id], show(id), world);
+      return inspectLocal(id, view => rehearseRoom(roomById[id], view, world));
     },
     inspectContact(id: RoomId, target: string) {
       draw(true);
-      return measureContact(droid.model, show(id), target);
+      return inspectLocal(id, view => measureContact(droid.model, view, target));
     },
     inspectFixture(id: string) {
       const fixture = world.plan.fixtures.find((f) => f.id === id);
       if (!fixture) throw new Error("Unknown fixture " + id);
       if (!fixture.states?.length) return { room: fixture.room };
-      const view = show(fixture.room);
-      const part =
-        view.authored?.model.getObjectByName(id) ??
-        view.decor?.model.getObjectByName(id) ??
-        view.site.model.getObjectByName(id);
-      if (!part) throw new Error("Missing fixture model " + id);
-      part.updateWorldMatrix(true, false);
-      return {
-        state: fixture.state,
-        room: fixture.room,
-        visible: part.visible,
-        matrix: part.matrixWorld.toArray(),
-        rotation: part.rotation.toArray().slice(0, 3),
-      };
+      return inspectLocal(fixture.room, view => {
+        const part =
+          view.authored?.model.getObjectByName(id) ??
+          view.decor?.model.getObjectByName(id) ??
+          view.site.model.getObjectByName(id);
+        if (!part) throw new Error("Missing fixture model " + id);
+        part.updateWorldMatrix(true, false);
+        return {
+          state: fixture.state,
+          room: fixture.room,
+          visible: part.visible,
+          matrix: part.matrixWorld.toArray(),
+          rotation: part.rotation.toArray().slice(0, 3),
+        };
+      });
     },
     inspectItem(id: string) {
       draw(true);
