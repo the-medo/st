@@ -396,6 +396,15 @@ impl Store {
         Ok(EditResult::Saved)
     }
 
+    pub fn view_selection(&self) -> Result<Value> {
+        let (view, spec): (String, String) = self.db.query_row(
+            "SELECT view,spec FROM panel JOIN views ON name=view WHERE panel.id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(json!({"view":view, "spec":serde_json::from_str::<Value>(&spec)?}))
+    }
+
     pub fn snapshot(&self) -> Result<Value> {
         let (view, revision, spec, theme): (String, i64, String, String) = self.db.query_row(
             "SELECT view,revision,spec,theme FROM panel JOIN views ON name=view JOIN panel_appearance ON panel_id=panel.id WHERE panel.id=1",

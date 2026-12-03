@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod fluid;
+#[cfg(target_os = "linux")]
+mod leds;
 mod management;
 mod output;
 mod reply;
@@ -963,6 +965,12 @@ fn main() -> Result<()> {
     let ui_stage = stage.clone();
     thread::spawn(move || ui::run(ui_stage));
     let suspended = Arc::new(AtomicU8::new(0));
+    #[cfg(target_os = "linux")]
+    if room {
+        let stage = stage.clone();
+        let suspended = suspended.clone();
+        thread::spawn(move || leds::follow(stage, suspended));
+    }
     let (invite_tx, invite_rx) = sync_channel(1);
     let delivery_args = args.clone();
     let delivery_state = state.clone();

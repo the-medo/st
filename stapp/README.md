@@ -165,6 +165,34 @@ st show home
 
 Generated dashboards can contain tasks, events, notes and a clock. Generated apps can use inline CSS, JavaScript, Canvas or WebGL inside a sandboxed iframe. Keep assets self-contained. Codex can publish an app or save a dashboard through the local tools and show it on request.
 
+### Steam Machine LED modes
+
+The Valve strip has 20 selectable patterns. The room client's wake and reply-listening windows draw two blue lights from the ends to the center and back. Transcription shows violet steps. Speech playback shows a rhythmic cyan band. The robot faceplate scene has a breathing amber pilot light. Voice cues take priority over a selected mode or demo and release the strip when the cue ends. Other faceplate scenes restore the original Steam effect and individual pixel settings in automatic mode.
+
+On the Steam Machine, run these commands from `stapp` as the SteamOS account that owns the Valve LEDs. Set `STAPP_ORIGIN` to the private faceplate URL printed by the host installer.
+
+```sh
+install -Dm755 deploy/steamos/faceplate_leds.py ~/.local/lib/stapp/faceplate_leds.py
+install -Dm644 deploy/steamos/led_modes.py ~/.local/lib/stapp/led_modes.py
+install -Dm644 deploy/steamos/stapp-faceplate-leds.service ~/.config/systemd/user/stapp-faceplate-leds.service
+mkdir -p ~/.local/bin
+ln -sfn ~/.local/lib/stapp/faceplate_leds.py ~/.local/bin/st-leds
+mkdir -p ~/.config/stapp
+printf 'STAPP_ORIGIN=%s\n' "${STAPP_ORIGIN:?Set the private HTTPS faceplate URL}" > ~/.config/stapp/faceplate-leds.env
+systemctl --user daemon-reload
+systemctl --user enable stapp-faceplate-leds.service
+systemctl --user restart stapp-faceplate-leds.service
+```
+
+Run `st-leds list` for every mode and its description. A demo plays each mode once and returns to the previous selection. A manual selection lasts until `auto` or a service restart. Stopping the service restores the Steam settings. The matching native room client and LED service must run under the same SteamOS account for automatic voice cues.
+
+```sh
+st-leds demo --seconds 4
+st-leds set aurora
+st-leds status
+st-leds auto
+```
+
 ### Chocolate Doom on a directly connected faceplate
 
 In **Desktop Mode**, run the installer as the account that owns the graphical
