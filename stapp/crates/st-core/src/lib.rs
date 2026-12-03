@@ -10,6 +10,15 @@ use std::{
 };
 
 pub const MAX_LINE: usize = 8 * 1024 * 1024;
+pub const HOUSE_ROOMS: [&str; 6] = [
+    "greenhouse",
+    "patio",
+    "kitchen",
+    "workroom",
+    "charging",
+    "reading",
+];
+pub const HOUSE_LIGHTING: [&str; 3] = ["auto", "day", "night"];
 pub fn data_dir() -> PathBuf {
     env::var_os("STAPP_DATA")
         .map(PathBuf::from)
@@ -140,6 +149,16 @@ impl Client {
         let mut line = serde_json::to_vec(&msg)?;
         line.push(b'\n');
         anyhow::ensure!(line.len() <= MAX_LINE, "Request too large");
+        // Preview and publish render the property before returning its immutable revision.
+        let response_timeout = if req["op"] == "tools"
+            && matches!(
+                req["name"].as_str(),
+                Some("droid_preview" | "droid_publish")
+            ) {
+            Duration::from_secs(400)
+        } else {
+            Duration::from_secs(20)
+        };
         let reply: String;
         if self.host.is_some() {
             if self.child.is_none() {
@@ -151,14 +170,14 @@ impl Client {
                 .replies
                 .as_ref()
                 .unwrap()
-                .recv_timeout(Duration::from_secs(20))
+                .recv_timeout(response_timeout)
                 .context("SSH bridge response timed out")??;
         } else {
             #[cfg(unix)]
             {
                 let mut stream = std::os::unix::net::UnixStream::connect(socket_path())
                     .context("Connect to STapp socket")?;
-                stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+                stream.set_read_timeout(Some(response_timeout))?;
                 stream.set_write_timeout(Some(Duration::from_secs(20)))?;
                 stream.write_all(&line)?;
                 let mut received = String::new();

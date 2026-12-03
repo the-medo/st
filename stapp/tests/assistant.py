@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import urllib.error
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
@@ -75,6 +75,51 @@ class Routing(unittest.TestCase):
         self.assertEqual(output('broken')['status'],'failed')
         r=output(json.dumps({'display_text':'Full result','speech_text':'``` private logs ```','status':'completed'}))
         self.assertNotIn('private',r['speech_text']);self.assertEqual(r['display_text'],'Full result')
+
+    def test_short_design_followup_context_is_scoped_to_its_device(self):
+        from agent import current_design
+        path=self.root/'droid-world';path.mkdir()
+        active={'id':'synthetic','phase':'designing'}
+        (path/'state.json').write_text(json.dumps({'job':active}))
+        with patch.dict(os.environ, STAPP_WEB=str(self.root)):
+            denied=Mock(side_effect=ValueError('Unknown droid job'))
+            self.assertIsNone(current_design(denied))
+            own=Mock(return_value={'id':'synthetic','status':'designing','prompt':'private'})
+            self.assertEqual(current_design(own),'synthetic')
+            (path/'state.json').write_text(json.dumps({'job':None}))
+            self.assertIsNone(current_design(own))
+            own.assert_called_once_with('droid_status', {'id':'synthetic'}, 'house-context')
+
+    def test_voice_object_edits_bind_to_device_and_report_partial_failure(self):
+        from agent import execute, selected_tools
+        job = dict(self.job, claim='temporary-lease', text='Switch on both lamps inside your virtual home.')
+        schemas = {tool['name'] for tool in selected_tools({'effective_route':'droid_house'}, CATALOG)}
+        self.assertTrue({'droid_objects', 'droid_set_object'} <= schemas)
+        self.assertNotIn('droid_set_object', {tool['name'] for tool in selected_tools({'effective_route':'display'}, CATALOG)})
+        def invoke(request, device):
+            self.assertEqual((device, request['job'], request['claim']), ('room', job['id'], job['claim']))
+            if request['name'] == 'droid_objects':
+                return {'objects':[{'id':'desk','states':['on','off'],'version':1}]}
+            if request['args']['object'] == 'desk':
+                return {'object':{'id':'desk','state':'on','version':2}}
+            raise ValueError('Object changed')
+        conn = Mock(next_id=0)
+        conn.request.return_value = {'thread':{'id':'voice'}}
+        calls = [('droid_objects',{}), ('droid_set_object',{'object':'desk','state':'on','expectedVersion':1}),
+                 ('droid_set_object',{'object':'porch','state':'on','expectedVersion':2})]
+        conn.receive.side_effect = [
+            {'method':'item/tool/call','id':10+i,'params':{'threadId':'voice','tool':name,'arguments':args,'callId':str(i)}}
+            for i, (name,args) in enumerate(calls)
+        ] + [
+            {'method':'item/completed','params':{'threadId':'voice','item':{'type':'agentMessage',
+             'text':json.dumps({'speech_text':'Both lamps are on.', 'display_text':'Both lamps are on.', 'status':'completed'})}}},
+            {'method':'turn/completed','params':{'threadId':'voice','turn':{'status':'completed'}}}
+        ]
+        with patch('agent.connection', return_value=conn), patch('agent.rpc', side_effect=invoke), patch('agent.current_design', return_value=None):
+            result = execute(job, {'effective_route':'droid_house'}, CATALOG, lambda *args: None)
+        self.assertEqual(result['status'],'failed')
+        self.assertEqual([x['tool'] for x in result['confirmed_tools']], ['droid_objects','droid_set_object'])
+
 
 class Events(integration.Daemon):
     def test_phone_has_its_own_durable_request_and_spoken_reply(self):
@@ -146,6 +191,61 @@ class Events(integration.Daemon):
         self.assertFalse(rpc({'op':'wake','id':second},'pc')['accepted'])
         rpc({'op':'release_wake','id':first},'room')
         self.assertTrue(rpc({'op':'wake','id':second},'pc')['accepted'])
+
+    def test_droid_voice_reports_enrollment_to_origin(self):
+        from agent import execute
+        self.stop()
+        self.env["STAPP_DROID_HELPER"] = str(integration.root / "tests/fixtures/droid_rpc.py")
+        self.start()
+        self.ask('phone', 'Build a synthetic reading nook')
+        job = self.rpc({'op': 'claim_job'}, 'owner')
+        Path(job['cwd']).mkdir(parents=True, exist_ok=True)
+        conn = Mock(next_id=0)
+        conn.request.return_value = {'thread': {'id': 'droid-thread'}}
+        conn.receive.side_effect = [
+            {'method':'item/tool/call', 'id':55, 'params':{'threadId':'droid-thread',
+             'tool':'call_capability_tool', 'arguments':{'name':'droid_query','arguments':{
+             'prompt':'Add a synthetic reading nook', 'reply_language':'en'}}, 'callId':'house-build'}},
+            {'method':'item/completed', 'params':{'threadId':'droid-thread','item':{'type':'agentMessage',
+             'text':json.dumps({'display_text':'The room is built.', 'speech_text':'The room is built.', 'status':'completed'})}}},
+            {'method':'turn/completed', 'params':{'threadId':'droid-thread','turn':{'status':'completed'}}}
+        ]
+        def emit(kind, text='', payload=None):
+            return self.rpc({'op':'worker_event','id':job['id'],'claim':job['claim'],
+                             'kind':kind,'text':text,'payload':payload}, 'owner')
+        with patch('agent.connection', return_value=conn):
+            result = execute(job, {'effective_route':'other'}, CATALOG, emit)
+        self.assertEqual(result['speech_text'], 'I’ve received the request for my house.')
+        self.assertIn(job['id'], result['display_text'])
+        self.assertEqual(result['droid_job'], {'id':job['id'],'status':'queued'})
+        self.assertEqual(self.rpc({'op':'inbox'}, 'room'), [])
+        last = self.rpc({'op':'inbox'}, 'phone')[-1]
+        self.assertEqual(last['payload']['droid_job'], result['droid_job'])
+
+    def test_failed_house_tool_after_discovery_cannot_report_success(self):
+        from agent import execute
+        self.stop()
+        self.env["STAPP_DROID_HELPER"] = str(integration.root / "tests/fixtures/droid_rpc.py")
+        self.start()
+        self.ask('room', 'Reject this synthetic request')
+        job = self.rpc({'op': 'claim_job'}, 'owner')
+        Path(job['cwd']).mkdir(parents=True, exist_ok=True)
+        conn = Mock(next_id=0)
+        conn.request.return_value = {'thread': {'id': 'native'}}
+        conn.receive.side_effect = [
+            {'method':'item/tool/call','id':51,'params':{'threadId':'native','tool':'discover_capability',
+             'arguments':{'route':'droid_house'},'callId':'context'}},
+            {'method':'item/tool/call','id':52,'params':{'threadId':'native','tool':'call_capability_tool',
+             'arguments':{'name':'droid_query','arguments':{'prompt':'Reject this synthetic request'}},
+             'callId':'failed-build'}},
+            {'method':'item/completed','params':{'threadId':'native','item':{'type':'agentMessage',
+             'text':json.dumps({'speech_text':'Done.', 'display_text':'Done.', 'status':'completed'})}}},
+            {'method':'turn/completed','params':{'threadId':'native','turn':{'status':'completed'}}}
+        ]
+        with patch('agent.connection', return_value=conn):
+            result = execute(job, {'effective_route':'other'}, CATALOG, lambda *args: None)
+        self.assertEqual(result['status'], 'failed')
+        self.assertNotIn('droid_job', result)
 
     def test_dynamic_tools_bind_to_job_and_release_thread(self):
         from agent import execute,OUTPUT_SCHEMA

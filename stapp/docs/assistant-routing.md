@@ -69,6 +69,7 @@ automatically granted allowlist. Inspect actual runtime capability availability.
 | system | `sm-manager/README.md`, command help, bounded fresh resource snapshot | `system_status` reads CPU/RAM and freshness; mutations still require an appropriate interface |
 | databases | Database inventory contract, ownership/freshness and selected DB/schema metadata | `database_status` reads `GET /api/dbs` for connections; SQL/backup capabilities require an appropriate connector and separate permission |
 | air_quality | AirQ fields/units/freshness from `sm-manager/README.md`, requested time window | `air_quality` reads `GET /api/air-quality`; no implied ventilation actuator or medical interpretation |
+| droid_house | Virtual property manual, originating device, live inventory and active build | Inspect and set virtual objects, queue and steer a build, check progress or return its replay URL. Preview, publish and undo use the owner CLI. |
 | display | `stapp/README.md`, view schemas, selected physical panel identity | `show_view`, `save_view`, `publish_app`, `st night`; arbitrary brightness is not implemented |
 | photos | `stapp/docs/immich.md`, album/search tool schemas, configured account scope | Existing list/search/show; cannot delete/upload photos or alter sharing |
 | shopping | `stapp/assistant/.agents/skills/shopping/SKILL.md`, configured Rohlík tool schemas and cart context | Search/cart when authorized; checkout remains a distinct operation |
@@ -241,3 +242,23 @@ Completion and clarification are separate events tied to the request/device.
 
 Only a confirmed task creation justifies that example speech. A due task is not
 automatically a scheduled notification; the assistant must preserve that distinction.
+
+## Droid house routing check
+
+The droid-house corpus contains 16 synthetic development utterances covering
+house changes, progress, nearby display/printing/software requests and general
+questions. Clef Flash selected the expected raw and effective routes in all 16
+cases (English 8/8, Czech 8/8). There were zero uncertain fallbacks and zero
+accepted errors. Two utterances correctly selected `other`. Median latency was
+437 ms and p95 was 584 ms in this classifier-only run. Re-run
+`experiments/laya/benchmark.py` with `--corpus experiments/laya/droid-house.jsonl`
+for this catalog check.
+
+The object-controls development evaluation used the three droid corpora
+(`droid-house.jsonl`, `droid-feedback.jsonl` and `droid-objects.jsonl`) and
+included physical household lights, shopping, planner and display requests.
+Adding physical household lights to the fallback criterion corrected a physical
+light request previously accepted as virtual. After tuning on these examples,
+raw and effective routes matched all 46 labels (English 23/23, Czech 23/23).
+There were zero uncertain fallbacks and zero accepted errors. Median latency
+was 294 ms and p95 was 545 ms. This was classifier-only development testing.

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-11-26-v4-native",
+  "catalog_version": "2026-12-03-v7-droid-objects",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
@@ -95,6 +95,23 @@
       "acknowledgement": "I’ll check the air readings."
     },
     {
+      "id": "droid_house",
+      "description": "Inside ST’s simulated droid house: control virtual props, design rooms, steer construction, check progress or replay what he built.",
+      "status": "existing",
+      "manuals": [
+        "stapp/assistant/manuals/droid_house.md"
+      ],
+      "tools": [
+        "droid_query",
+        "droid_steer",
+        "droid_status",
+        "droid_replay",
+        "droid_objects",
+        "droid_set_object"
+      ],
+      "acknowledgement": "I’ll check the droid’s house."
+    },
+    {
       "id": "display",
       "description": "Turn the faceplate screen on/off or change its view.",
       "status": "existing-partial",
@@ -156,7 +173,7 @@
     },
     {
       "id": "other",
-      "description": "General questions, explanations, weather, translation, music, chat, or none above.",
+      "description": "General questions, explanations, physical household lights/appliances, weather, translation, music, chat, or none above.",
       "status": "fallback",
       "manuals": [
         "stapp/assistant/manuals/other.md"

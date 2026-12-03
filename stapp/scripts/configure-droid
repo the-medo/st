@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Configure the local property workspace for the installed host."""
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+checkout = Path(__file__).resolve().parents[2]
+primary = Path(
+    subprocess.check_output(
+        ["git", "-C", str(checkout), "worktree", "list", "--porcelain"], text=True
+    )
+    .splitlines()[0]
+    .removeprefix("worktree ")
+)
+config = Path.home() / ".config/stapp"
+installed = Path.home() / ".local/lib/stapp"
+env = dict(
+    line.split("=", 1)
+    for line in (config / "host.env").read_text().splitlines()
+    if "=" in line and not line.startswith("#")
+)
+path = config / "droid.json"
+options = json.loads(path.read_text()) if path.exists() else {}
+options.update(repo=str(primary), web=env["STAPP_WEB"], origin=env["STAPP_ORIGIN"])
+tools = [shutil.which(cmd) for cmd in ("bun", "node", "codex")]
+options["toolPath"] = list(
+    dict.fromkeys(
+        [str(Path(p).parent) for p in tools if p] + options.get("toolPath", [])
+    )
+)
+if os.environ.get("BROWSER_EXECUTABLE"):
+    options["browser"] = os.environ["BROWSER_EXECUTABLE"]
+if tools[-1]:
+    options["codex"] = tools[-1]
+temp = config / "droid.json.new"
+temp.write_text(json.dumps(options, indent=2) + "\n")
+temp.chmod(0o600)
+temp.replace(path)
+units = Path.home() / ".config/systemd/user"
+unit = "st-droid-builder.service"
+(units / unit).write_text(f"""[Unit]
+Description=S.T. virtual property builder
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 "{installed}/droid_property.py" worker
+Environment=PATH={Path.home()}/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-{config}/droid.env
+Restart=on-failure
+RestartSec=3
+UMask=0077
+
+[Install]
+WantedBy=default.target
+""")
+subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+if not (primary / "droid-property/source/property.json").is_file():
+    print(
+        f"Restore the local property source to {primary}/droid-property/source/ and rerun scripts/configure-droid to enable building."
+    )
+else:
+    state = Path(options["web"]) / "droid-world/state.json"
+    if not state.exists() or not json.loads(state.read_text()).get("revision"):
+        subprocess.run(
+            ["/usr/bin/python3", installed / "droid_property.py", "rpc"],
+            input='{"op":"publish"}',
+            text=True,
+            check=True,
+        )
+    subprocess.run(["systemctl", "--user", "enable", "--now", unit], check=True)

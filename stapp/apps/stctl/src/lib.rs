@@ -3,7 +3,7 @@ mod planner;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
-use st_core::{exchange, MAX_LINE};
+use st_core::{exchange, HOUSE_LIGHTING, MAX_LINE};
 use std::{
     env,
     io::{self, BufRead, Write},
@@ -39,6 +39,19 @@ enum Op {
     Status {
         id: Option<String>,
         #[arg(long)]
+        json: bool,
+    },
+    /// Request and manage changes to the droid's virtual home.
+    Droid {
+        #[command(subcommand)]
+        command: DroidOp,
+    },
+    /// List and switch the shared Faceplate app's screens.
+    Faceplate {
+        #[command(subcommand)]
+        command: Option<FaceplateOp>,
+        /// Print machine-readable output.
+        #[arg(long, global = true)]
         json: bool,
     },
     /// Control faceplate night mode (on means screen off).
@@ -140,6 +153,7 @@ enum Op {
     CreateProject {
         name: String,
     },
+    /// Show a named Faceplate screen (shortcut for 'faceplate show').
     Show {
         name: String,
     },
@@ -158,6 +172,179 @@ enum Op {
     },
     Mcp,
 }
+#[derive(Subcommand)]
+enum DroidOp {
+    /// List interactive objects in the droid's virtual home, or inspect one.
+    Objects { id: Option<String> },
+    /// Set a virtual object's state, placement, or both.
+    Set {
+        id: String,
+        #[arg(long, required_unless_present = "placement", value_name = "VALUE")]
+        state: Option<String>,
+        #[arg(long = "place", value_name = "PLACE")]
+        placement: Option<String>,
+        /// Apply only if the object's version matches the version you read.
+        #[arg(long)]
+        expected_version: Option<u64>,
+    },
+    /// Queue a change and return its job ID.
+    Query {
+        prompt: String,
+        /// Supply the same UUID when retrying a request.
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Send feedback to the active build, or to a specific job.
+    Steer {
+        prompt: String,
+        #[arg(long)]
+        id: Option<String>,
+    },
+    /// Get an independent replay URL for a recorded build.
+    Replay { id: Option<String> },
+    /// Get the active job's progress, or the latest job when idle.
+    Status { id: Option<String> },
+    /// Build a preview of the workspace or a specific draft.
+    Preview { id: Option<String> },
+    /// Publish the workspace or a specific draft.
+    Publish { id: Option<String> },
+    /// Restore the previous published revision.
+    Undo,
+}
+
+impl DroidOp {
+    fn request(self) -> Value {
+        let (tool, id) = match self {
+            Self::Objects { id } => {
+                let args = id.map_or_else(|| json!({}), |id| json!({"object":id}));
+                return json!({"op":"tools", "name":"droid_objects", "args":args});
+            }
+            Self::Set {
+                id,
+                state,
+                placement,
+                expected_version,
+            } => {
+                let mut args = json!({"object":id});
+                if let Some(state) = state {
+                    args["state"] = json!(state);
+                }
+                if let Some(placement) = placement {
+                    args["placement"] = json!(placement);
+                }
+                if let Some(version) = expected_version {
+                    args["expectedVersion"] = json!(version);
+                }
+                return json!({"op":"tools", "name":"droid_set_object", "key":uuid::Uuid::new_v4().to_string(), "args":args});
+            }
+            Self::Query { prompt, id } => {
+                let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                return json!({"op":"tools", "name":"droid_query", "args":{"prompt":prompt, "id":id}});
+            }
+            Self::Steer { prompt, id } => {
+                let mut args = json!({"prompt":prompt});
+                if let Some(id) = id {
+                    args["id"] = json!(id);
+                }
+                return json!({"op":"tools", "name":"droid_steer", "key": uuid::Uuid::new_v4().to_string(), "args":args});
+            }
+            Self::Replay { id } => ("droid_replay", id),
+            Self::Status { id } => ("droid_status", id),
+            Self::Preview { id } => ("droid_preview", id),
+            Self::Publish { id } => ("droid_publish", id),
+            Self::Undo => ("droid_undo", None),
+        };
+        let args = id.map_or_else(|| json!({}), |id| json!({"id":id}));
+        json!({"op":"tools","name":tool,"args":args})
+    }
+}
+
+#[derive(Subcommand)]
+enum FaceplateOp {
+    /// List available screen names and mark the active selection with *.
+    List,
+    /// Print the selected screen name.
+    Current,
+    /// Select a screen by its exact name.
+    #[command(visible_alias = "switch")]
+    Show { name: String },
+    /// Select the next screen in list order, wrapping at the end.
+    Next,
+    /// Select the previous screen in list order, wrapping at the start.
+    #[command(visible_alias = "prev")]
+    Previous,
+    /// Read or change the shared droid-house camera and lighting.
+    House {
+        #[command(subcommand)]
+        command: Option<HouseOp>,
+    },
+}
+
+#[derive(Subcommand)]
+enum HouseOp {
+    /// Watch a specific room as ST goes about his routine.
+    Watch { room: String },
+    /// Move the camera with ST.
+    Follow,
+    /// Set the house lighting, including automatic day and night.
+    Lights {
+        #[arg(value_parser = HOUSE_LIGHTING)]
+        mode: String,
+    },
+}
+
+impl FaceplateOp {
+    fn request(&self) -> Value {
+        let (tool, args) = match self {
+            Self::List | Self::Current => ("list_views", json!({})),
+            Self::Show { name } => ("show_view", json!({"name":name})),
+            Self::Next => ("cycle_view", json!({"direction":"next"})),
+            Self::Previous => ("cycle_view", json!({"direction":"previous"})),
+            Self::House { command } => match command {
+                None => ("get_house", json!({})),
+                Some(HouseOp::Watch { room }) => ("set_house", json!({"camera":room})),
+                Some(HouseOp::Follow) => ("set_house", json!({"camera":"follow"})),
+                Some(HouseOp::Lights { mode }) => ("set_house", json!({"lighting":mode})),
+            },
+        };
+        json!({"op":"tools","name":tool,"args":args})
+    }
+
+    fn run(&self, ssh: Option<&str>, device: &str, as_json: bool) -> Result<()> {
+        let state = exchange(&self.request(), ssh, device)?;
+        if matches!(self, Self::House { .. }) {
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&state)?);
+            } else {
+                println!("Camera    {}", st_core::field(&state, "camera")?);
+                println!("Lighting  {}", st_core::field(&state, "lighting")?);
+            }
+            return Ok(());
+        }
+        let current = st_core::field(&state, "view")?;
+        if as_json {
+            let output = if matches!(self, Self::List) {
+                state
+            } else {
+                json!({"view":current})
+            };
+            println!("{}", serde_json::to_string_pretty(&output)?);
+        } else if matches!(self, Self::List) {
+            for name in state["views"]
+                .as_array()
+                .context("Missing faceplate screens")?
+            {
+                let name = name.as_str().context("Invalid screen name")?;
+                let marker = if name == current { '*' } else { ' ' };
+                println!("{marker} {name}");
+            }
+        } else {
+            println!("{current}");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, clap::ValueEnum)]
 enum NightAction {
     On,
@@ -245,6 +432,11 @@ pub fn run() -> Result<()> {
         Ok(())
     };
     let v = match cli.op {
+        Op::Faceplate { command, json } => {
+            return command
+                .unwrap_or(FaceplateOp::List)
+                .run(cli.ssh.as_deref(), &cli.device, json);
+        }
         Op::Planner { command } => return print(client.planner(command)?),
         Op::Tasks { command } => return print(client.tasks(command)?),
         Op::Calendar { command } => return print(client.calendar(command)?),
@@ -316,6 +508,7 @@ pub fn run() -> Result<()> {
         Op::Answer { id, text } => json!({"op":"answer","id":id,"text":text}),
         Op::Inbox { after } => json!({"op":"inbox","after":after}),
         Op::Projects => json!({"op":"projects"}),
+        Op::Droid { command } => command.request(),
         Op::Photos { command } => {
             let (name, args) = match command {
                 PhotoOp::Status => ("photos_status", json!({})),
@@ -340,7 +533,7 @@ pub fn run() -> Result<()> {
             json!({"op":"register","name":name,"path":path,"host":host})
         }
         Op::CreateProject { name } => json!({"op":"create_project","name":name}),
-        Op::Show { name } => json!({"op":"tools","name":"show_view","args":{"name":name}}),
+        Op::Show { name } => FaceplateOp::Show { name }.request(),
         Op::ImportPhoto { name, path } => {
             use base64::{engine::general_purpose::STANDARD, Engine};
             let data = std::fs::read(path)?;

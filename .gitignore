@@ -4,4 +4,5 @@ __pycache__/
 
 # Machine-local notes, faceplate designs and agent preferences
 /home/
+/droid-property/
 AGENTS.local.md

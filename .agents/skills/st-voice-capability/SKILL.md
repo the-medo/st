@@ -63,6 +63,11 @@ Dynamic tool schemas live in `runtime/mcp.py` and `runtime/capabilities.py`;
 `runtime/agent.py` scopes every invocation to the current job and exposes discovery.
 Put concise context in `assistant/manuals/` and reference its repository path in
 the catalog. `scripts/install-host` packages only this reviewed manual directory.
+For long-running work on the droid’s property, reuse the durable design-proposal
+event and the originating job’s inbox. An accepted submission and a finished
+build have different receipts. Preserve the owner’s full steering utterance
+on retry. For a request to see completed construction, return the recorded
+preview URL to the requesting device and keep the shared camera selection.
 For native audio changes, also run `scripts/cargo test -p st-audio -p st-core` and
 `python3 tests/audio.py` with installed speech models. Real microphones and gaming
 noise require separate acceptance; never present synthetic fixtures as that evidence.

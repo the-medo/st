@@ -28,10 +28,29 @@ CONNECTIONS = []
 LOCAL = threading.local()
 
 
-def selected_tools(decision, catalog):
+def selected_tools(decision, catalog, active_design=False):
     route = next((r for r in catalog['routes'] if r['id']==decision['effective_route']), None)
     names = set(route.get('tools',[]) if route else []) | {'ask_user','list_projects'}
+    if active_design:
+        names.add('droid_steer')
     return [{'type':'function',**t} for t in TOOLS + capabilities.TOOLS if t['name'] in names] + [{'type':'function',**DISCOVER},{'type':'function',**INVOKE}]
+
+
+def current_design(invoke):
+    web = os.getenv('STAPP_WEB')
+    if not web:
+        return None
+    try:
+        state = json.loads((Path(web) / 'droid-world/state.json').read_text())
+        active = state.get('job') if isinstance(state, dict) else None
+        if isinstance(active, dict) and active.get('phase') == 'designing':
+            # A public animation is shared. Only its origin can retrieve the private job as voice context.
+            scoped = invoke('droid_status', {'id': active['id']}, 'house-context')
+            if scoped.get('status') == 'designing' and scoped.get('id') == active['id']:
+                return active['id']
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    return None
 
 
 def output(text):
@@ -128,6 +147,10 @@ def execute(job,decision,catalog,emit):
     conn=connection(); conn.busy=True; thread=job.get('thread'); turn_id=None
     last_poll=0
     successful_tools=[]
+    house_enrollment=None
+    house_replay=None
+    house_tools_attempted=set()
+    unconfirmed_object_edits=set()
     def heartbeat():
         nonlocal last_poll
         if time.monotonic()-last_poll>10:
@@ -163,6 +186,11 @@ def execute(job,decision,catalog,emit):
     try:
         context=build_context(job,decision,catalog)
         context.pop('transcript',None)
+        if assistant and (design_id := current_design(invoke)):
+            context['active_droid_design'] = {
+                'id': design_id,
+                'usage': 'If the user is revising this house design, including a short change of location or material, use droid_steer for this job. Other requests still use their own capability.',
+            }
         opts={'cwd':cwd,'approvalPolicy':'on-request','sandbox':'workspace-write'}
         if assistant:opts.update(model=model,developerInstructions=(
             'You are S.T., an action assistant. The user message is the complete original transcript. '
@@ -184,7 +212,7 @@ def execute(job,decision,catalog,emit):
                 'Use ask_user for information needed before completing the current request.')
         if thread:opts['threadId']=thread
         elif assistant:
-            opts.update(dynamicTools=selected_tools(decision,catalog),projectId=conn.project(cwd,heartbeat))
+            opts.update(dynamicTools=selected_tools(decision,catalog,active_design='active_droid_design' in context),projectId=conn.project(cwd,heartbeat))
         reply=conn.request('thread/resume' if thread else 'thread/start',opts,heartbeat)
         thread=reply['thread']['id'];emit('thread',thread)
         params={'threadId':thread,'input':[{'type':'text','text':job['text']}], 'effort':os.getenv('STAPP_AGENT_EFFORT','low')}
@@ -202,9 +230,23 @@ def execute(job,decision,catalog,emit):
                 turn_id=msg['result']['turn']['id'];continue
             if method and p.get('threadId') not in (None,thread):continue
             if method=='item/tool/call' and ident is not None:
+                object_edit = None
                 try:
+                    tool_name = p['arguments']['name'] if p['tool'] == 'call_capability_tool' else p['tool']
+                    if tool_name in ('droid_query','droid_status','droid_steer','droid_replay','droid_objects','droid_set_object'):
+                        house_tools_attempted.add(tool_name)
+                    if tool_name == 'droid_set_object':
+                        args = p['arguments']['arguments'] if p['tool'] == 'call_capability_tool' else p['arguments']
+                        object_edit = json.dumps([args.get(key) for key in ('object','state','placement')])
+                        unconfirmed_object_edits.add(object_edit)
                     result=invoke(p['tool'],p['arguments'],p['callId']);success=True
-                    successful_tools.append({'tool':p['tool'],'call_id':p['callId']})
+                    if object_edit is not None:
+                        unconfirmed_object_edits.discard(object_edit)
+                    successful_tools.append({'tool':tool_name,'call_id':p['callId']})
+                    if tool_name == 'droid_query' and result.get('event') == 'enrolled':
+                        house_enrollment = result
+                    if tool_name == 'droid_replay':
+                        house_replay = {key: result[key] for key in ('id', 'url', 'revision')}
                 except Exception as error:result={'error':str(error)[:1000]};success=False
                 conn.send({'id':ident,'result':{'success':success,'contentItems':[{'type':'inputText','text':json.dumps(result,ensure_ascii=False)}]}})
             elif method=='item/completed' and p['item'].get('type')=='agentMessage':
@@ -215,6 +257,23 @@ def execute(job,decision,catalog,emit):
                 if assistant and decision['effective_route'] not in ('other','agents') and not successful_tools and value['status']=='completed':
                     value={'display_text': 'The agent did not call a tool, so this request has no verified result. No action was confirmed.',
                            'speech_text':'I could not verify that request. No action was confirmed.', 'status':'failed'}
+                confirmed = {call['tool'] for call in successful_tools}
+                if (house_tools_attempted - confirmed or unconfirmed_object_edits) and value['status'] == 'completed':
+                    value = {'display_text':'I could not verify the droid house request.',
+                             'speech_text':'I could not verify the house request.', 'status':'failed'}
+                if house_enrollment:
+                    value['droid_job'] = {key: house_enrollment[key] for key in ('id', 'status')}
+                    receipt = house_enrollment.get('receipt')
+                    if (receipt and value['status'] == 'completed' and
+                        all(call['tool'] in ('ask_user','discover_capability','droid_query') for call in successful_tools)):
+                        value['speech_text'] = receipt
+                        value['display_text'] = f"{receipt} ({house_enrollment['id']})"
+                        if room_voice:
+                            value['reply_mode'] = 'closed'
+                if house_replay and value['status'] == 'completed':
+                    value['droid_replay'] = house_replay
+                    if house_replay['url'] not in value['display_text']:
+                        value['display_text'] += '\n' + house_replay['url']
                 value['confirmed_tools']=successful_tools
                 value['agent_elapsed_ms']=round((time.monotonic()-started)*1000,2)
                 emit(value['status'],value['display_text'],value)
