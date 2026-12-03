@@ -400,6 +400,70 @@ class Daemon(unittest.TestCase):
         self.assertEqual(self.rpc(tool(steer,"droid_replay",{}), "room")["revision"],"abc")
         self.assertEqual(self.tool("list_views")["view"], "home")
 
+    def test_virtual_object_commands_through_real_property_helper(self):
+        self.stop()
+        prop = self.data / "property"
+        source = prop / "source"
+        web = self.data / "virtual-web"
+        source.mkdir(parents=True)
+        web.mkdir()
+        (web / "index.html").write_text("Temporary faceplate.")
+        # Substitute only the renderer. The real property service owns the
+        # published catalog, durable object changes, CAS and retry receipts.
+        renderer = self.data / "render"
+        renderer.write_text('#!/bin/sh\nset -eu\nmkdir -p "$2"\ncp "$1/property.json" "$2/index.html"\n')
+        renderer.chmod(0o700)
+        names = ["greenhouse", "patio", "reading", "kitchen", "workroom", "charging"]
+        rooms = [dict(id=name, name=name, kind=name, row=0, col=i,
+                      **dict.fromkeys(("ink","paper","wall","floor"), "#bbbbbb")) for i, name in enumerate(names)]
+        placement = {"room":"reading", "station":{"x":1,"z":0,"yaw":0}, "position":[1,0,0], "yaw":0}
+        lamp = {"id":"lamp", "name":"Test lantern", "states":["off","on"], "initial":"off",
+                "home":placement, "placements":{"shelf":dict(placement,room="workroom")},
+                "parts":[{"shape":"box","color":"#fff000","size":[1,1,1],"position":[0,0,0]}]}
+        (source / "property.json").write_text(json.dumps({"version":1,"rooms":rooms,
+           "doors":list(zip(names,names[1:])), "possessions":[lamp]}))
+        self.env.update(STAPP_DROID_CONFIG=str(self.data/"config"), STAPP_DROID_REPO=str(self.data),
+                        STAPP_DROID_ROOT=str(prop), STAPP_DROID_HELPER=str(root/"runtime/droid_property.py"),
+                        STAPP_DROID_BUILD=str(renderer), STAPP_WEB=str(web))
+        self.start()
+        def cli(*args):
+            return json.loads(subprocess.check_output([root / "target/release/st","droid",*args],
+                                                      env=self.env, text=True, timeout=8))
+        cli("publish")
+        inventory = cli("objects")["objects"]
+        item = cli("objects","lamp")["object"]
+        self.assertEqual(inventory, [item])
+        self.assertEqual(item["state"], "off")
+        result = cli("set","lamp","--state","on","--place","shelf","--expected-version",str(item["version"]))["object"]
+        self.assertEqual((result["state"], result["placement"], result["room"]), ("on","shelf","workroom"))
+        self.assertEqual(result["version"], item["version"] + 1)
+        for args in ({"object":"lamp", "expectedVersion":result["version"]},
+                     {"object":"lamp","placement":"ceiling"}, {"object":"lamp","state":"off","expectedVersion":-1},
+                     {"object":"lamp","state":"off","expectedVersion":item["version"]},
+                     {"object":"lamp","device":"owner","state":"off"}, {"object":"../private","state":"on"}):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.tool("droid_set_object", **args)
+        self.assertEqual(cli("objects","lamp")["object"], result)
+        self.ask("room","Turn off the lantern inside the droid’s virtual home.")
+        job = self.rpc({"op":"claim_job"}, "owner")
+        update = {"op":"tools", "name":"droid_set_object", "args":{"object":"lamp","state":"off",
+                  "expectedVersion":result["version"]}, "job":job["id"], "claim":job["claim"], "key":"first"}
+        for device, invalid in (("pc",update), ("room",dict(update,claim="wrong")),
+                                ("room",{"op":"tools","name":"droid_objects","args":{}})):
+            with self.assertRaises(ValueError):
+                self.rpc(invalid,device)
+        receipt = self.rpc(update,"room")
+        self.assertEqual(receipt["object"]["state"],"off")
+        self.assertEqual(self.rpc(dict(update,key="retry"),"room"), receipt)
+        back = self.rpc(dict(update,args={"object":"lamp","placement":"home"},
+                             key="second-object-action"),"room")["object"]
+        self.assertEqual((back["room"],back["state"]),("reading","off"))
+        self.assertEqual(back["version"], receipt["object"]["version"] + 1)
+        self.stop()
+        self.start()
+        self.assertEqual(self.rpc(dict(update,key="retry-after-restart"),"room"), receipt)
+        self.assertEqual(cli("objects","lamp")["object"],back)
+
     def edit(self, record_id, patch, token="test-panel"):
         req = urllib.request.Request(
             f"{self.url}/api/records/{record_id}",

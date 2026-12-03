@@ -1,5 +1,6 @@
 import {
   property,
+  applyObjectMemory,
   readingSeat,
   type DroidActivity,
   type Job,
@@ -8,7 +9,10 @@ import {
   type Possession,
   type Room,
   type RoomId,
+  type Storage,
 } from "./plan";
+
+import { emptyMemory, type ObjectMemory } from "../../propertyProtocol";
 
 type Gait = "walking" | "running";
 type Pose = Point & { room: RoomId; yaw: number };
@@ -117,12 +121,13 @@ function toThreshold(plan: Plan, room: RoomId, next: RoomId): Point[] {
 function aisleToPoint(plan: Plan, pose: Pose): Point[] {
   const hub = aisle(pose.room);
   const seat = station(plan.roomById[pose.room]);
-  const toolStations = plan.possessions
-    .flatMap((item) => [item.home, ...(item.use ? [item.use] : [])])
-    .filter((place) => place.room === pose.room);
+  const toolStations = plan.toolStations.filter((place) => place.room === pose.room);
   const branches = [
     [seat.approach, seat.spot],
-    ...toolStations.map((place) => [{ x: place.station.x, z: 0.72 }, place.station]),
+    ...toolStations.map((place) => [
+      { x: place.station.x, z: pose.room === "patio" ? aisle("patio").z : 0.72 },
+      place.station,
+    ]),
     ...plan.neighbors(pose.room).map((id) => toThreshold(plan, pose.room, id)),
   ];
   let bestDistance = Infinity;
@@ -237,6 +242,9 @@ function writer(plan: Plan, origin: Pose, heldItem?: string) {
     hold,
     handle,
     finish,
+    get pose(): Pose {
+      return { ...point, room, yaw };
+    },
     get time() {
       return time;
     },
@@ -294,12 +302,34 @@ function ordinaryLife(plan: Plan) {
   }
   for (const item of plan.possessions) {
     if (!item.use) continue;
-    w.visit({ room: item.home.room, ...item.home.station });
-    w.handle(item, "take");
-    w.visit({ room: item.use.room, ...item.use.station });
-    w.handle(item, "use");
-    w.visit({ room: item.home.room, ...item.home.station });
-    w.handle(item, "return");
+    const use = item.use;
+    const stores = Object.values(plan.storageByItem.get(item.id)!);
+    function errand(track: ReturnType<typeof writer>, storage: Storage) {
+      const shelf = { room: storage.room, ...storage.station };
+      track.visit(shelf);
+      track.handle(item, "take");
+      track.visit({ room: use.room, ...use.station });
+      track.handle(item, "use");
+      track.visit(shelf);
+      track.handle(item, "return");
+    }
+    if (stores.length === 1) {
+      errand(w, item.home);
+      continue;
+    }
+    // A changed storage preference only reschedules this errand. Measure each
+    // approved path from the same start through its return to the reading chair.
+    const start = w.time;
+    const origin = w.pose;
+    const budget = Math.max(...stores.map((storage) => {
+      const candidate = writer(plan, origin);
+      errand(candidate, storage);
+      candidate.visit(at(reading));
+      return candidate.time;
+    }));
+    errand(w, item.home);
+    w.visit(at(reading));
+    w.hold("sitting", budget - (w.time - start), "Resting after putting the tool away");
   }
   if (plan.rooms.some((r) => r.purpose) || plan.possessions.some((item) => item.use)) w.visit(at(reading));
   const track = w.finish();
@@ -514,6 +544,11 @@ export function createLife(plan: Plan) {
   }
   return { sample, cycleSeconds: ordinary.cycleSeconds };
 }
-const resident = createLife(property);
-export const lifeCycleSeconds = resident.cycleSeconds;
-export const sampleLife = resident.sample;
+export function createHouseWorld(memory: ObjectMemory = emptyMemory, source = property) {
+  const plan = applyObjectMemory(source, memory);
+  return { plan, life: createLife(plan) };
+}
+export type HouseWorld = ReturnType<typeof createHouseWorld>;
+export const defaultWorld = createHouseWorld();
+export const lifeCycleSeconds = defaultWorld.life.cycleSeconds;
+export const sampleLife = defaultWorld.life.sample;

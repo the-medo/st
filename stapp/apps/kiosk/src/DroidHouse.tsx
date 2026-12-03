@@ -1,8 +1,8 @@
 import type { Playback } from "./HouseReplay";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  cameraId, defaultHouse, lightingMode, propertyProtocol, readJob, revisionId,
-  type HouseSettings, type PropertyJob,
+  cameraId, defaultHouse, emptyMemory, lightingMode, propertyProtocol, readJob, readObjects, revisionId,
+  type HouseSettings, type ObjectMemory, type PropertyJob,
 } from "./propertyProtocol";
 
 type Props = {
@@ -14,12 +14,19 @@ type Props = {
   playback?: Playback;
 };
 
-type World = { revision: string | null; job: PropertyJob | null };
+type World = { revision: string | null; job: PropertyJob | null; objects: ObjectMemory };
 const lastWorld = "stapp-property-revision";
+const lastSnapshot = "stapp-property-snapshot";
 function cachedWorld(): World {
   let revision: string | null = null;
-  try { revision = localStorage.getItem(lastWorld); } catch { /* Local storage is optional. */ }
-  return { revision: revisionId(revision) ? revision : null, job: null };
+  try {
+    revision = localStorage.getItem(lastWorld);
+    const snapshot = JSON.parse(localStorage.getItem(lastSnapshot) ?? "null");
+    if (snapshot && revisionId(snapshot.revision)) {
+      return {revision: snapshot.revision, job: readJob(snapshot.job), objects: readObjects(snapshot.objects)};
+    }
+  } catch { /* Local storage is optional. */ }
+  return { revision: revisionId(revision) ? revision : null, job: null, objects: emptyMemory };
 }
 
 export function DroidHouse({ settings, onChange, onControls, draft, playback, startOnMap = false }: Props) {
@@ -32,6 +39,9 @@ export function DroidHouse({ settings, onChange, onControls, draft, playback, st
   const job = playback ? (before ? {id:playback.record.job.id, phase:"designing", startedAt:playback.record.job.startedAt}
     : playback.record.job) : draft == null ? world.job : null;
   const replaying = !!playback;
+  const objects = playback ? playback.record.objectFrames.reduce((last, frame) =>
+    frame.at <= playback.epoch ? (before ? frame.baseObjects ?? frame.objects : frame.objects) : last, emptyMemory)
+    : draft == null ? world.objects : emptyMemory;
   const clock = useRef(playback);
   clock.current = playback;
 
@@ -49,14 +59,21 @@ export function DroidHouse({ settings, onChange, onControls, draft, playback, st
         const job = readJob(state.job);
         const beforeBuild = job?.phase === "building" && job.baseRevision && job.buildAt !== undefined &&
           Math.floor(Date.now() / 1000) < job.buildAt;
+        const objects = readObjects(beforeBuild ? state.baseObjects ?? state.objects : state.objects);
         const next: World = beforeBuild
-          ? {revision: job.baseRevision!, job: {id: job.id, phase: "designing", startedAt: job.startedAt}}
-          : {revision: state.revision, job};
-        setWorld(previous => previous.revision === next.revision && JSON.stringify(previous.job) === JSON.stringify(next.job) ? previous : next);
+          ? {revision: job.baseRevision!, job: {id: job.id, phase: "designing", startedAt: job.startedAt}, objects}
+          : {revision: state.revision, job, objects};
+        const serialized = JSON.stringify(next);
+        setWorld(previous => JSON.stringify(previous) === serialized ? previous : next);
         setUnavailable(false);
         try {
-          if (next.revision) localStorage.setItem(lastWorld, next.revision);
-          else localStorage.removeItem(lastWorld);
+          if (next.revision) {
+            if (localStorage.getItem(lastSnapshot) !== serialized) localStorage.setItem(lastSnapshot, serialized);
+            localStorage.setItem(lastWorld, next.revision);
+          } else {
+            localStorage.removeItem(lastSnapshot);
+            localStorage.removeItem(lastWorld);
+          }
         } catch { /* The live frame still works. */ }
       } catch {
         if (!cancelled) setUnavailable(true);
@@ -73,8 +90,8 @@ export function DroidHouse({ settings, onChange, onControls, draft, playback, st
     if (clock.current) iframe.current?.contentWindow?.postMessage({
       protocol:propertyProtocol, type:"clock", epoch:clock.current.epoch, playing:clock.current.playing,
     }, "*");
-    iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job}, "*");
-  }, [settings.camera, settings.lighting, job]);
+    iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job, objects}, "*");
+  }, [settings.camera, settings.lighting, job, objects]);
   useEffect(() => {
     if (playback) sync();
   }, [playback?.epoch, playback?.playing, sync]);

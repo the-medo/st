@@ -19,7 +19,7 @@ import { createInterior } from "./interiors";
 import { createOutdoors } from "./outdoors";
 import { createShell } from "./shell";
 import { lightsOff, property, roomById, type Grip, type Job, type Lighting, type RoomId } from "./plan";
-import { sampleLife } from "./life";
+import { defaultWorld, type HouseWorld } from "./life";
 import { createSite, type AreaModel } from "./site";
 import { areaModels } from "./area-models";
 import { createPossession } from "./possessions";
@@ -30,6 +30,7 @@ type View = {
   decor?: AreaModel;
   authored?: AreaModel;
   site: ReturnType<typeof createSite>;
+  world?: HouseWorld;
 };
 function contactShadow() {
   const tile = document.createElement("canvas");
@@ -55,7 +56,7 @@ function contactShadow() {
   };
 }
 
-export async function createHouse(host: HTMLElement) {
+export async function createHouse(host: HTMLElement, world = defaultWorld) {
   const reading = await createRobotFurnishings();
   let renderer: WebGLRenderer;
   try {
@@ -121,6 +122,15 @@ export async function createHouse(host: HTMLElement) {
       };
       cache.set(id, view);
     }
+    if (view.world !== world) {
+      for (const fixture of world.plan.fixtures) {
+        if (fixture.room !== id || !fixture.state) continue;
+        view.decor?.setObjectState?.(fixture.id, fixture.state);
+        view.authored?.setObjectState?.(fixture.id, fixture.state);
+      }
+      view.world = world;
+      renderer.shadowMap.needsUpdate = true;
+    }
     if (active !== id) {
       const prev = active && cache.get(active);
       if (prev) {
@@ -140,7 +150,7 @@ export async function createHouse(host: HTMLElement) {
   }
   function draw(force = false) {
     const now = new Date();
-    const life = sampleLife(now.getTime() / 1000, job);
+    const life = world.life.sample(now.getTime() / 1000, job);
     const id = pinned && roomById[pinned] ? pinned : life.room;
     const { shell, decor, authored, site } = show(id);
     const construction = life.construction?.target === id ? life.construction : undefined;
@@ -193,8 +203,9 @@ export async function createHouse(host: HTMLElement) {
     authored?.update?.(present ? life.activity : "empty", life.progress, life.cropSize, life.harvestOnDish);
     decor?.update?.(present ? life.activity : "empty", life.progress, life.cropSize, life.harvestOnDish);
     let grip: Grip | undefined;
-    for (const { item, view } of belongings) {
-      const pose = view.draw(id, life, id === item.home.room ? stage : Infinity);
+    for (const [index, { view }] of belongings.entries()) {
+      const item = world.plan.possessions[index];
+      const pose = view.draw(id, life, id === item.home.room ? stage : Infinity, item);
       if (pose.active) grip = pose.hand;
     }
     if (present) {
@@ -245,20 +256,49 @@ export async function createHouse(host: HTMLElement) {
   wake();
   return {
     rehearse(id: RoomId) {
-      return rehearseRoom(roomById[id], show(id));
+      return rehearseRoom(roomById[id], show(id), world);
     },
     inspectContact(id: RoomId, target: string) {
       draw(true);
       return measureContact(droid.model, show(id), target);
     },
+    inspectFixture(id: string) {
+      const fixture = world.plan.fixtures.find((f) => f.id === id);
+      if (!fixture) throw new Error("Unknown fixture " + id);
+      if (!fixture.states?.length) return { room: fixture.room };
+      const view = show(fixture.room);
+      const part =
+        view.authored?.model.getObjectByName(id) ??
+        view.decor?.model.getObjectByName(id) ??
+        view.site.model.getObjectByName(id);
+      if (!part) throw new Error("Missing fixture model " + id);
+      part.updateWorldMatrix(true, false);
+      return {
+        state: fixture.state,
+        room: fixture.room,
+        visible: part.visible,
+        matrix: part.matrixWorld.toArray(),
+        rotation: part.rotation.toArray().slice(0, 3),
+      };
+    },
     inspectItem(id: string) {
       draw(true);
       const entry = belongings.find(({ item }) => item.id === id);
       if (!entry) throw new Error("Unknown possession " + id);
+      const item = world.plan.possessions.find((i) => i.id === id)!;
       const view = entry.view;
       const origin = view.model.getWorldPosition(new Vector3());
       const hand = droid.model.getObjectByName("tool-grip");
       return {
+        state: item.state,
+        placement: item.placement,
+        home: item.home.room,
+        variants: Object.fromEntries(
+          (item.states ?? []).flatMap((s) => {
+            const mesh = view.model.getObjectByName(item.id + "-" + s);
+            return mesh ? [[s, mesh.visible]] : [];
+          }),
+        ),
         visible: view.model.visible,
         count: scene.getObjectsByProperty("name", id).length,
         gripDistance:
@@ -269,7 +309,15 @@ export async function createHouse(host: HTMLElement) {
         position: origin.toArray(),
       };
     },
-    configure(target: RoomId | null, mode: Lighting, mapOpen: boolean, currentJob: Job | null = null) {
+    configure(
+      target: RoomId | null,
+      mode: Lighting,
+      mapOpen: boolean,
+      currentJob: Job | null = null,
+      nextWorld = world,
+    ) {
+      if (world !== nextWorld) lastEmptyFrame = null;
+      world = nextWorld;
       job = currentJob;
       pinned = target;
       lighting = mode;

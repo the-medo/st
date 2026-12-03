@@ -6,6 +6,8 @@ import os
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
 from unittest.mock import patch
@@ -39,6 +41,168 @@ def fixture():
         "rooms": rooms,
         "doors": [[a["id"], b["id"]] for a, b in pairwise(rooms)],
     }
+
+
+class ObjectManifest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.source = Path(tmp.name)
+        self.manifest = fixture()
+        self.window = {
+            "id": "window",
+            "name": "Workbench window",
+            "room": "workroom",
+            "states": ["closed", "open"],
+            "initial": "closed",
+        }
+        self.grip = {
+            "position": [0.2, 1, -1.3],
+            "yaw": 0,
+            "station": {"x": 0, "z": -0.5, "yaw": 0},
+        }
+        self.can = {
+            "id": "can",
+            "name": "Watering can",
+            "home": {"room": "greenhouse", **self.grip},
+            "states": ["full", "empty"],
+            "placements": {"table": {"room": "patio", **self.grip}},
+            "parts": [
+                {
+                    "shape": "box",
+                    "position": [0, 0, 0],
+                    "size": [0.4, 0.4, 0.3],
+                    "color": "#446677",
+                }
+            ],
+        }
+        self.manifest.update(fixtures=[self.window], possessions=[self.can])
+        self.manifest["houseEvents"] = [
+            {"id": "morning-air", "at": "07:00", "object": "window", "state": "open"},
+            {
+                "id": "evening-tool",
+                "at": "23:59",
+                "object": "can",
+                "state": "empty",
+                "placement": "table",
+            },
+            {"id": "return-tool", "at": "00:00", "object": "can", "placement": "home"},
+        ]
+
+    def load(self):
+        service.write(self.source / "property.json", self.manifest)
+        return service.load_manifest(self.source)
+
+    def test_definitions_and_combined_events(self):
+        from droid_objects import object_catalog
+
+        actual = self.load()
+        self.assertEqual(self.manifest, actual)
+        self.assertEqual(
+            object_catalog(actual),
+            {
+                "window": {**self.window, "kind": "fixture", "placements": []},
+                "can": {
+                    "id": "can",
+                    "name": "Watering can",
+                    "room": "greenhouse",
+                    "kind": "possession",
+                    "states": ["full", "empty"],
+                    "initial": "full",
+                    "placements": [
+                        {"id": "home", "room": "greenhouse"},
+                        {"id": "table", "room": "patio"},
+                    ],
+                },
+            },
+        )
+
+    def test_existing_property_and_stateless_props(self):
+        from droid_objects import object_catalog
+
+        self.assertEqual({}, object_catalog(fixture()))
+        for key in ("fixtures", "houseEvents"):
+            del self.manifest[key]
+        for key in ("states", "placements"):
+            del self.can[key]
+        self.assertEqual(
+            object_catalog(self.load())["can"],
+            {
+                "id": "can",
+                "name": "Watering can",
+                "room": "greenhouse",
+                "kind": "possession",
+                "states": [],
+                "placements": [{"id": "home", "room": "greenhouse"}],
+            },
+        )
+
+    def test_rejects_bad_object_and_placement_definitions(self):
+        for changes, error in [
+            ({"id": "window"}, "duplicate object id"),
+            ({"id": "with/slash"}, "object id"),
+            ({"id": "constructor"}, "object id"),
+            ({"states": ["full", "full"]}, "duplicate state"),
+            ({"states": ["full", ["empty"]]}, "Invalid or duplicate state"),
+            ({"initial": "half-full"}, "initial state"),
+            ({"placements": ["table"]}, "Named placements"),
+            ({"placements": {"home": self.can["home"]}}, "reserved placement"),
+            (
+                {"placements": {"table": {"room": "absent", **self.grip}}},
+                "Unknown room",
+            ),
+            (
+                {"placements": {"table": {"room": "patio", **self.grip, "yaw": True}}},
+                "placement grip",
+            ),
+            (
+                {"placements": {"table": {"room": "patio", **self.grip, "stage": 0}}},
+                "placement stage",
+            ),
+            (
+                {
+                    "placements": {
+                        "table": {
+                            "room": "patio",
+                            **self.grip,
+                            "station": {"x": 5, "z": 0, "yaw": 0},
+                        }
+                    }
+                },
+                "possession station",
+            ),
+        ]:
+            with (
+                self.subTest(changes=changes),
+                patch.dict(self.can, changes),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                self.load()
+
+    def test_rejects_invalid_daily_events(self):
+        normal = self.manifest["houseEvents"][0]
+        for change, error in [
+            ({"id": "evening-tool"}, "duplicate house event id"),
+            ({"at": "7:00"}, "HH:MM"),
+            ({"at": "24:00"}, "HH:MM"),
+            ({"at": "07:60"}, "HH:MM"),
+            ({"object": "missing"}, "Unknown object"),
+            ({"state": "jammed"}, "Unknown state"),
+            ({"placement": "home"}, "Unknown placement"),
+            (
+                {"object": "can", "state": "full", "placement": "roof"},
+                "Unknown placement",
+            ),
+        ]:
+            with (
+                self.subTest(change=change),
+                patch.dict(normal, change),
+                self.assertRaisesRegex(ValueError, error),
+            ):
+                self.load()
+        normal.pop("state")
+        with self.assertRaisesRegex(ValueError, "Set a state or placement"):
+            self.load()
 
 
 class Lifecycle(unittest.TestCase):
@@ -301,6 +465,130 @@ class Lifecycle(unittest.TestCase):
         (self.src / "bad").symlink_to("/etc/hostname")
         with self.assertRaisesRegex(ValueError, "regular files"):
             self.p.rpc({"op": "preview"})
+
+    def publish_window(self, rules=None):
+        manifest = fixture()
+        manifest["fixtures"] = [
+            {
+                "id": "window",
+                "name": "Window",
+                "room": "greenhouse",
+                "states": ["closed", "open"],
+            }
+        ]
+        manifest["houseEvents"] = rules or []
+        service.write(self.src / "property.json", manifest)
+        return self.p.rpc({"op": "publish"})
+
+    def test_remember_across_releases_undo_and_concurrent_writes(self):
+        self.publish_window()
+        req = {
+            "op": "set_object",
+            "object": "window",
+            "expectedVersion": 0,
+            "state": "open",
+            "request_key": "request-1",
+        }
+
+        def set_value(value):
+            try:
+                return self.p.rpc(dict(req, state=value, request_key=value))
+            except ValueError as exc:
+                return str(exc)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(set_value, ["open", "closed"]))
+        self.assertEqual(sum(isinstance(r, dict) for r in results), 1)
+        self.assertTrue(any("changed" in r for r in results if isinstance(r, str)))
+        req.pop("expectedVersion")
+        original = self.p.rpc(req)
+        self.p.rpc(dict(req, state="closed", request_key="later"))
+        self.assertEqual(service.Property().rpc(req), original)
+        with self.assertRaisesRegex(ValueError, "different object"):
+            self.p.rpc(dict(req, state="closed"))
+        inspect = {"op": "objects", "object": "window"}
+        before = self.p.rpc(inspect)["object"]
+        service.write(self.src / "property.json", fixture())
+        self.p.rpc({"op": "publish"})
+        self.assertEqual(self.p.rpc({"op": "objects"}), {"objects": []})
+        self.p.undo()
+        self.assertEqual(self.p.rpc(inspect)["object"], before)
+        self.assertEqual(
+            service.read(self.p.public / "state.json")["objects"],
+            {"window": {"state": "closed"}},
+        )
+
+    def test_restart_reconciles_missed_daily_changes_before_manual_command(self):
+        event = {"id": "air", "at": "07:00", "object": "window", "state": "open"}
+        ts = lambda day, hour: datetime(2026, 12, day, hour).timestamp()
+        with patch.object(service.time, "time", return_value=ts(1, 6)):
+            self.publish_window(
+                [event, dict(event, id="close", at="20:00", state="closed")]
+            )
+        inspect = {"op": "objects", "object": "window"}
+        other = service.Property()
+        with patch.object(service.time, "time", return_value=ts(3, 8)):
+            record = other.rpc(inspect)["object"]
+            self.assertEqual(
+                (record["state"], record["updatedBy"], record["updatedAt"]),
+                ("open", "resident", ts(3, 7)),
+            )
+            manual = other.rpc(
+                {"op": "set_object", "object": "window", "state": "closed"}
+            )["object"]
+            other.tick()
+            self.assertEqual(other.rpc(inspect)["object"], manual)
+        with patch.object(service.time, "time", return_value=ts(4, 8)):
+            self.assertEqual(other.rpc(inspect)["object"]["updatedBy"], "resident")
+
+    def test_interrupted_object_write_is_recoverable_with_original_receipt(self):
+        self.publish_window()
+        req = {
+            "op": "set_object",
+            "object": "window",
+            "state": "open",
+            "expectedVersion": 0,
+            "request_key": "interrupt",
+        }
+        with (
+            patch.object(self.p, "finish", side_effect=RuntimeError("power loss")),
+            self.assertRaises(RuntimeError),
+        ):
+            self.p.rpc(req)
+        resumed = service.Property().rpc(req)
+        self.assertEqual(resumed["object"]["version"], 1)
+        self.assertEqual(
+            service.read(self.p.public / "state.json")["objects"]["window"]["state"],
+            "open",
+        )
+
+    def test_build_replay_records_the_object_values_seen_at_the_time(self):
+        self.publish_window()
+
+        def author(job, draft):
+            manifest = service.read(draft / "property.json")
+            self.p.rpc({"op": "set_object", "object": "window", "state": "open"})
+            self.design(job, draft)
+            changed = service.read(draft / "property.json")
+            changed["fixtures"] = manifest["fixtures"]
+            service.write(draft / "property.json", changed)
+
+        self.p.run_agent = author
+        job = self.p.query({"prompt": "Build a shed"})
+        self.p.tick()
+        state = service.read(self.p.public / "state.json")
+        with patch.object(
+            service.time, "time", return_value=state["job"]["clearAt"] + 1
+        ):
+            self.p.tick()
+            self.p.rpc({"op": "set_object", "object": "window", "state": "closed"})
+        self.p.rpc({"op": "replay", "id": job["id"]})
+        frames = service.read(self.p.public / "replays" / (job["id"] + ".json"))[
+            "objectFrames"
+        ]
+        self.assertEqual(
+            [f["objects"]["window"]["state"] for f in frames], ["closed", "open"]
+        )
 
 
 if __name__ == "__main__":

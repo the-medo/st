@@ -6,6 +6,7 @@ export type AreaModel = {
   model: Group;
   setNight: (night: boolean) => void;
   dispose: () => void;
+  setObjectState?: (id:string,state:string) => void;
   update?: (activity: string, progress: number, cropSize: number, harvestOnDish: boolean) => void;
   setConstruction?: (stage: number, total: number) => void;
 };

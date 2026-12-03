@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import type { Panel, TaskProject } from "../src/calendar";
-import { defaultHouse, type PropertyJob } from "../src/propertyProtocol";
+import { defaultHouse, type ObjectMemory, type PropertyJob } from "../src/propertyProtocol";
 import { propertyCSP } from "../scripts/validate-property.mjs";
 import { testProperty } from "./property-fixture";
 
 const property = await testProperty();
 const replayId = "e37da215-2f4d-4756-bce1-55804c9253d2";
-const history = {stageAt:100240, revision:"fixture-two",baseRevision:"fixture-one",job:{id:replayId,phase:"building",
+const history = {stageAt:100240, revision:"fixture-two",baseRevision:"fixture-one",
+  objectFrames:[{at:100000,objects:{window:{state:"closed"}}},{at:100180,objects:{window:{state:"open"}}}],
+  job:{id:replayId,phase:"building",
   startedAt:100000,buildAt:100180,clearAt:100390,target:"toolroom",newRoom:true,newRooms:["toolroom"]}};
 const clockShim = await Bun.file(new URL("../scripts/replay-clock.js",import.meta.url)).text();
-const world: {revision: string; job: PropertyJob | null} = {revision: "fixture-one", job: null};
+const world: {revision: string; job: PropertyJob | null; objects:ObjectMemory} = {
+  revision: "fixture-one", job: null, objects:{window:{state:"ajar"}},
+};
 
 // Exercise the production bundle and its service worker without using household data.
 const panel: Panel = {
@@ -118,6 +122,14 @@ try {
     hasTouch: true,
     timezoneId: "UTC",
   });
+  await context.addInitScript(() => {
+    // Observe the actual sandbox message, including on an offline reload of the embedded release.
+    if (parent !== window) addEventListener("message", e => {
+      if (e.source === parent && e.data?.type === "context") {
+        document.documentElement.dataset.savedWindow = e.data.objects?.window?.state ?? "unset";
+      }
+    });
+  });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -199,6 +211,7 @@ try {
       await host.waitFor();
       assert.equal(await host.getAttribute("sandbox"), "allow-scripts");
       await robot.locator(".scene-description").waitFor({ state: "attached" });
+      await robot.locator('html[data-saved-window="ajar"]').waitFor({state:"attached"});
       assert.deepEqual(await robot.locator("canvas").boundingBox(), { x: 0, y: 0, width: 800, height: 480 });
       assert.equal(await page.locator(".clock-reading").count(), 0);
       assert.equal(await home.isVisible(), false);
@@ -222,11 +235,13 @@ try {
       const draft = preview.frameLocator("iframe.property-frame");
       await draft.getByRole("button", {name:"Watch Toolroom"}).tap();
       await draft.locator('.scene[data-room="toolroom"] .scene-description').waitFor({state:"attached"});
+      await draft.locator('html[data-saved-window="unset"]').waitFor({state:"attached"});
       assert.equal(await preview.locator("iframe").getAttribute("src"), "/droid-world/releases/fixture-two/index.html#map");
       assert.deepEqual(panel.house, {camera:"greenhouse", lighting:"day"});
       await preview.goto(server.url.href + "?house=map&replay="+replayId);
       await preview.getByRole("button",{name:"Pause replay"}).click();
       await draft.locator(".scene-description").waitFor({state:"attached"});
+      await draft.locator('html[data-saved-window="closed"]').waitFor({state:"attached"});
       assert.match(await preview.locator("iframe").getAttribute("src") ?? "", /replay-release\/fixture-one/);
       const slider = preview.getByRole("slider",{name:"Replay position"});
       const paused = await slider.inputValue();
@@ -235,6 +250,7 @@ try {
       assert.equal(Number(await slider.inputValue()),240);
       await slider.fill("244");
       await draft.locator('.scene[data-resident-room="toolroom"][data-activity="building"]').waitFor();
+      await draft.locator('html[data-saved-window="open"]').waitFor({state:"attached"});
       await preview.getByRole("button",{name:"Restart replay"}).click();
       await preview.locator('iframe[src*="/replay-release/fixture-one/"]').waitFor();
       assert.ok(Number(await slider.inputValue()) < Number(paused)+2);
@@ -266,6 +282,7 @@ try {
       await context.setOffline(true);
       await page.reload({waitUntil:"domcontentloaded"});
       await robot.locator(".scene-description").waitFor({state:"attached"});
+      await robot.locator('html[data-saved-window="ajar"]').waitFor({state:"attached"});
       assert.equal(await host.getAttribute("src"), "/droid-world/releases/fixture-two/index.html");
       await context.setOffline(false);
       await page.reload({waitUntil:"domcontentloaded"});

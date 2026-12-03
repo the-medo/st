@@ -41,6 +41,8 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
         .as_object()
         .context("Expected droid arguments")?;
     let allowed: &[&str] = match op {
+        "objects" => &["object"],
+        "set_object" => &["object", "state", "placement", "expectedVersion"],
         "query" => &["prompt", "id", "reply_language"],
         "steer" => &["prompt", "id"],
         "status" | "replay" | "preview" | "publish" => &["id"],
@@ -76,6 +78,9 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
             None
         }
     };
+    if matches!(op, "objects" | "set_object") {
+        return object_tool(device, request, op, job).await;
+    }
     let mut message = json!({"op":op,"device":device});
     let id = args
         .get("id")
@@ -154,6 +159,68 @@ pub async fn tool(app: &App, device: &str, request: &Value, op: &str) -> Result<
         };
         return Ok(
             json!({"event":"enrolled", "id":result["id"], "status":result["status"], "model":result["model"], "receipt":receipt}),
+        );
+    }
+    Ok(result)
+}
+
+async fn object_tool(device: &str, request: &Value, op: &str, job: Option<&str>) -> Result<Value> {
+    let args = &request["args"];
+    let mut message = json!({"device":device, "op":op});
+    for key in ["object", "state", "placement"] {
+        if args.get(key).is_some() {
+            let id = field(args, key)?;
+            st_core::safe_name(id)?;
+            message[key] = json!(id);
+        }
+    }
+    if op == "set_object" {
+        field(args, "object")?;
+        ensure!(
+            args.get("state").is_some() || args.get("placement").is_some(),
+            "Choose a virtual object state or placement"
+        );
+        if let Some(version) = args.get("expectedVersion") {
+            message["expectedVersion"] = json!(version
+                .as_u64()
+                .context("Expected an unsigned object version")?);
+        }
+        let key = if let Some(job) = job {
+            // A native tool-call ID can change on retry. Identify each requested
+            // object edit by its contents within the authoritative device and job.
+            let action = json!([args["object"], args["state"], args["placement"]]);
+            format!(
+                "voice/{device}/{job}/object/{}",
+                crate::stable_key(&action.to_string())
+            )
+        } else {
+            let id = request
+                .get("key")
+                .map(|_| {
+                    Uuid::parse_str(field(request, "key")?).context("Invalid object submission ID")
+                })
+                .transpose()?
+                .unwrap_or_else(Uuid::new_v4);
+            format!("{device}/object/{id}")
+        };
+        message["request_key"] = json!(key);
+    }
+    let result = helper(&message).await?;
+    if let Some(id) = args.get("object") {
+        let object = &result["object"];
+        ensure!(
+            object["id"] == *id && object["version"].is_u64(),
+            "Invalid virtual object response"
+        );
+        for key in ["state", "placement"] {
+            if let Some(expected) = args.get(key) {
+                ensure!(object[key] == *expected, "Unconfirmed virtual object {key}");
+            }
+        }
+    } else {
+        ensure!(
+            result["objects"].is_array(),
+            "Missing virtual object inventory"
         );
     }
     Ok(result)

@@ -174,6 +174,19 @@ enum Op {
 }
 #[derive(Subcommand)]
 enum DroidOp {
+    /// List interactive objects in the droid's virtual home, or inspect one.
+    Objects { id: Option<String> },
+    /// Set a virtual object's state, placement, or both.
+    Set {
+        id: String,
+        #[arg(long, required_unless_present = "placement", value_name = "VALUE")]
+        state: Option<String>,
+        #[arg(long = "place", value_name = "PLACE")]
+        placement: Option<String>,
+        /// Apply only if the object's version matches the version you read.
+        #[arg(long)]
+        expected_version: Option<u64>,
+    },
     /// Queue a change and return its job ID.
     Query {
         prompt: String,
@@ -202,6 +215,28 @@ enum DroidOp {
 impl DroidOp {
     fn request(self) -> Value {
         let (tool, id) = match self {
+            Self::Objects { id } => {
+                let args = id.map_or_else(|| json!({}), |id| json!({"object":id}));
+                return json!({"op":"tools", "name":"droid_objects", "args":args});
+            }
+            Self::Set {
+                id,
+                state,
+                placement,
+                expected_version,
+            } => {
+                let mut args = json!({"object":id});
+                if let Some(state) = state {
+                    args["state"] = json!(state);
+                }
+                if let Some(placement) = placement {
+                    args["placement"] = json!(placement);
+                }
+                if let Some(version) = expected_version {
+                    args["expectedVersion"] = json!(version);
+                }
+                return json!({"op":"tools", "name":"droid_set_object", "key":uuid::Uuid::new_v4().to_string(), "args":args});
+            }
             Self::Query { prompt, id } => {
                 let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                 return json!({"op":"tools", "name":"droid_query", "args":{"prompt":prompt, "id":id}});

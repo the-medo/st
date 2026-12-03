@@ -53,6 +53,38 @@ Lighting accepts `auto`, `day` and `night`. The defaults are `follow` and `auto`
 The host saves the settings and sends changes to open faceplates. You can set
 them while another screen is active, then open the house with `st faceplate show robot`.
 
+### Objects in the droid’s home
+
+`st droid objects` lists the published virtual objects. Use an object’s ID to
+inspect its allowed states, placement IDs, usual room and version. A possession’s
+`location` reports its sampled room and activity when available. `heldBy: "st"`
+means ST is carrying it. The top-level `room` and `placement` give the place
+where it is normally set down. Supply the IDs that the object reports.
+
+```sh
+st droid objects
+st droid objects OBJECT_ID
+st droid set OBJECT_ID --state STATE_ID
+st droid set OBJECT_ID --place PLACEMENT_ID
+st droid set OBJECT_ID --state STATE_ID --place PLACEMENT_ID --expected-version 3
+```
+
+A single command can change both state and placement. With `--expected-version`,
+a concurrent change produces a conflict. Read the object again to see its current
+values.
+
+On the Steam Machine, try `st droid set greenhouse-window --state open` or
+`st droid set watering-can --place patio`. S.T. picks up and returns the
+can at its saved resting place. An empty can produces no water. Connected
+previews receive changes automatically, and an offline faceplate can show its
+last synchronized values. The host keeps these choices in the Git-ignored
+property history. Publishing or undoing a design preserves compatible choices
+for matching object IDs. Replays use the values recorded during the build.
+
+The builder can also give S.T. daily object actions with `houseEvents` in
+`property.json`. These run on the Steam Machine's local clock and catch up
+after a shutdown. The window and can start with manual control.
+
 ### Changing the droid’s home
 
 Use the owner CLI to request a change, check its progress, preview a draft, publish

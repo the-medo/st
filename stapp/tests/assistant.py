@@ -90,6 +90,36 @@ class Routing(unittest.TestCase):
             self.assertIsNone(current_design(own))
             own.assert_called_once_with('droid_status', {'id':'synthetic'}, 'house-context')
 
+    def test_voice_object_edits_bind_to_device_and_report_partial_failure(self):
+        from agent import execute, selected_tools
+        job = dict(self.job, claim='temporary-lease', text='Switch on both lamps inside your virtual home.')
+        schemas = {tool['name'] for tool in selected_tools({'effective_route':'droid_house'}, CATALOG)}
+        self.assertTrue({'droid_objects', 'droid_set_object'} <= schemas)
+        self.assertNotIn('droid_set_object', {tool['name'] for tool in selected_tools({'effective_route':'display'}, CATALOG)})
+        def invoke(request, device):
+            self.assertEqual((device, request['job'], request['claim']), ('room', job['id'], job['claim']))
+            if request['name'] == 'droid_objects':
+                return {'objects':[{'id':'desk','states':['on','off'],'version':1}]}
+            if request['args']['object'] == 'desk':
+                return {'object':{'id':'desk','state':'on','version':2}}
+            raise ValueError('Object changed')
+        conn = Mock(next_id=0)
+        conn.request.return_value = {'thread':{'id':'voice'}}
+        calls = [('droid_objects',{}), ('droid_set_object',{'object':'desk','state':'on','expectedVersion':1}),
+                 ('droid_set_object',{'object':'porch','state':'on','expectedVersion':2})]
+        conn.receive.side_effect = [
+            {'method':'item/tool/call','id':10+i,'params':{'threadId':'voice','tool':name,'arguments':args,'callId':str(i)}}
+            for i, (name,args) in enumerate(calls)
+        ] + [
+            {'method':'item/completed','params':{'threadId':'voice','item':{'type':'agentMessage',
+             'text':json.dumps({'speech_text':'Both lamps are on.', 'display_text':'Both lamps are on.', 'status':'completed'})}}},
+            {'method':'turn/completed','params':{'threadId':'voice','turn':{'status':'completed'}}}
+        ]
+        with patch('agent.connection', return_value=conn), patch('agent.rpc', side_effect=invoke), patch('agent.current_design', return_value=None):
+            result = execute(job, {'effective_route':'droid_house'}, CATALOG, lambda *args: None)
+        self.assertEqual(result['status'],'failed')
+        self.assertEqual([x['tool'] for x in result['confirmed_tools']], ['droid_objects','droid_set_object'])
+
 
 class Events(integration.Daemon):
     def test_phone_has_its_own_durable_request_and_spoken_reply(self):

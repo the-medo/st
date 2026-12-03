@@ -35,7 +35,7 @@ export function possessionPose(item: Possession, s: Frame) {
     position: held ? hand : item.home.position,
     yaw: held ? carryYaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * reach : item.home.yaw,
     tilt: pouring ? -lift * (0.49 + 0.08 * Math.sin(s.seconds * 2.7)) : 0,
-    flow: !!pouring && lift > 0.55,
+    flow: !!pouring && (item.state ?? item.initial ?? item.states?.[0]) !== "empty" && lift > 0.55,
   };
 }
 
@@ -47,6 +47,10 @@ export function createPossession(item: Possession) {
   kit.model.traverse((part) => {
     part.castShadow = false;
   });
+  const variants = (item.states ?? []).map((state) => ({
+    state,
+    part: kit.model.getObjectByName(item.id + "-" + state),
+  }));
   const water = new Group();
   const dropShape = new SphereGeometry(1, 8, 6),
     blue = kit.paint("#8ec9d9", 0.22);
@@ -60,9 +64,11 @@ export function createPossession(item: Possession) {
     : [];
   if (!drops.length) dropShape.dispose();
   const spout = new Vector3();
-  function draw(room: string, frame: Frame, stage: number) {
-    const pose = possessionPose(item, frame);
-    kit.model.visible = pose.room === room && (pose.held || stage > (item.home.stage ?? -1));
+  function draw(room: string, frame: Frame, stage: number, current = item) {
+    const pose = possessionPose(current, frame);
+    const selected = current.state ?? current.initial ?? current.states?.[0];
+    for (const { state, part } of variants) if (part) part.visible = state === selected;
+    kit.model.visible = pose.room === room && (pose.held || stage > (current.home.stage ?? -1));
     kit.model.position.set(...pose.position);
     kit.model.rotation.set(0, pose.yaw, pose.tilt, "YXZ");
     water.visible = kit.model.visible && pose.flow && !!item.outlet;

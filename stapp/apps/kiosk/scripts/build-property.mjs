@@ -142,10 +142,18 @@ export async function buildProperty(sourcePath, outputPath) {
     if (!js || !css || build.outputFiles.length !== 2) throw new Error("Expected one embedded script and stylesheet");
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${propertyCSP.split("; frame-ancestors")[0]}"><link rel="icon" href="data:,"><title>S.T.’s house</title><style>${escapeInline(css.text, "style")}</style></head><body style="margin:0"><div id="app"></div><script>${escapeInline(js.text, "script")}</script></body></html>`;
     await validateProperty(html, manifest);
+    // The host-side sampler is built only from the trusted checkout. It consumes a
+    // published manifest as JSON when queried; it must never include property modules.
+    const sampler = await bundle({
+      absWorkingDir: kiosk, entryPoints: ["scripts/locate-objects.ts"], platform: "node",
+      format: "esm", bundle: true, write: false, target: "es2022", logLevel: "silent",
+    });
     await mkdir(output, {recursive: true});
     const pending = await mkdtemp(join(output, ".property-"));
     try {
       await writeFile(join(pending, "index.html"), html);
+      await writeFile(join(pending, "locate-objects.mjs"), sampler.outputFiles[0].contents);
+      await rename(join(pending, "locate-objects.mjs"), join(output, "locate-objects.mjs"));
       await rename(join(pending, "index.html"), join(output, "index.html"));
     } finally { await rm(pending, {recursive: true, force: true}); }
   } finally { await rm(stage, {recursive: true, force: true}); }

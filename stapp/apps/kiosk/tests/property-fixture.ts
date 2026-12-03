@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import manifest from "../src/scenes/house/manifest";
+import type { Property } from "../src/scenes/house/plan";
+import { checkObjectLocations } from "./object-locations";
 import { buildProperty } from "../scripts/build-property.mjs";
 
 // Exercise the property packaging path from a clean checkout, using household-independent assets.
@@ -63,6 +65,7 @@ export async function testProperty() {
     await assert.rejects(() => buildProperty(source, output), /toolroom: station cannot reach distant-machine/);
     await save(rooms);
     await buildProperty(source, output);
+    checkObjectLocations(join(output,"locate-objects.mjs"), plan as Property);
     return { html: await readFile(join(output, "index.html"), "utf8"), roomCount: rooms.length };
   } finally { await rm(temp, {recursive:true, force:true}); }
 }

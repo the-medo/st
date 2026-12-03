@@ -6,6 +6,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from droid_objects import object_catalog, require, validate_house_events, words
+
 CORE = {"greenhouse", "patio", "reading", "kitchen", "workroom", "charging"}
 ACTIONS = {
     "working",
@@ -20,17 +22,8 @@ ACTIONS = {
 }
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
 def number(value):
     return type(value) in (float, int) and math.isfinite(value)
-
-
-def words(value):
-    return isinstance(value, str) and 0 < len(value.strip()) <= 160
 
 
 def color(value):
@@ -61,29 +54,28 @@ def validate_part(part, key):
                 f"Invalid model part id: {key}")
 
 
+def validate_station(place, rooms, label):
+    require(isinstance(place, dict) and isinstance(place.get("room"), str) and place["room"] in rooms,
+            f"Unknown possession room: {label}")
+    pose = place.get("station")
+    require(isinstance(pose, dict) and all(number(pose.get(axis)) for axis in ("x", "z", "yaw"))
+            and abs(pose["x"]) < 4 and abs(pose["z"]) < 3, f"Invalid possession station: {label}")
+
+
 def validate_possessions(items, rooms):
-    require(isinstance(items, list), "Possessions must be a list")
-    seen = set()
+    # Object names, placement IDs and rooms have already been checked by object_catalog.
     for item in items:
-        require(isinstance(item, dict), "Each possession must be an object")
-        key = item.get("id")
-        require(isinstance(key, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", key) and key not in seen,
-                "Invalid or duplicate possession id")
-        seen.add(key)
-        require(words(item.get("name")), f"Name the possession: {key}")
-        home = item.get("home")
+        key = item["id"]
         use = item.get("use")
-        for place in [home] + ([use] if use is not None else []):
-            require(isinstance(place, dict) and isinstance(place.get("room"), str) and place["room"] in rooms,
-                    f"Unknown possession room: {key}")
-            pose = place.get("station")
-            require(isinstance(pose, dict) and all(number(pose.get(axis)) for axis in ("x", "z", "yaw"))
-                    and abs(pose["x"]) < 4 and abs(pose["z"]) < 3, f"Invalid possession station: {key}")
-        require(triple(home.get("position")) and number(home.get("yaw")), f"Invalid home grip: {key}")
-        if "stage" in home:
-            stages = rooms[home["room"]].get("stages", [])
-            require(type(home["stage"]) is int and 0 <= home["stage"] < len(stages), f"Invalid home stage: {key}")
+        for place, home in [("home", item["home"]), *item.get("placements", {}).items()]:
+            label = f"{key}.{place}"
+            validate_station(home, rooms, label)
+            require(triple(home.get("position")) and number(home.get("yaw")), f"Invalid placement grip: {label}")
+            if "stage" in home:
+                stages = rooms[home["room"]].get("stages", [])
+                require(type(home["stage"]) is int and 0 <= home["stage"] < len(stages), f"Invalid placement stage: {label}")
         if use is not None:
+            validate_station(use, rooms, f"{key}.use")
             require(use.get("activity") in ("using", "watering") and words(use.get("label"))
                     and number(use.get("seconds")) and use["seconds"] > 0, f"Invalid possession use: {key}")
         if "outlet" in item or (use and use.get("activity") == "watering"):
@@ -197,5 +189,7 @@ def load_manifest(source):
             visited.add(k)
             pending.extend(graph[k] - visited)
     require(visited == set(places), "Every room needs a walking route to the workroom")
+    catalog = object_catalog(data)
+    validate_house_events(data.get("houseEvents", []), catalog)
     validate_possessions(data.get("possessions", []), {r["id"]: r for r in rooms})
     return data

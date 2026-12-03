@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { readJob } from "../src/propertyProtocol";
-import { createLife, cropPhases, fallbackStages, lifeCycleSeconds, sampleLife } from "../src/scenes/house/life";
+import {
+  createHouseWorld,
+  createLife,
+  cropPhases,
+  fallbackStages,
+  lifeCycleSeconds,
+  sampleLife,
+} from "../src/scenes/house/life";
 import { createPossession, possessionPose } from "../src/scenes/house/possessions";
 import { createSite } from "../src/scenes/house/site";
 import {
@@ -479,6 +486,71 @@ for (const [start, fail] of [
     assert.deepEqual(createLife(furnished).sample(t, { ...recovery }), errands.sample(t, recovery));
   assert.deepEqual(errands.sample(recovery.clearAt!, recovery), errands.sample(recovery.clearAt!));
 }
+// Saved state selects one authored storage station and goes through the same
+// routine, render model and job navigation on every new display session.
+const movable = {
+  ...tool,
+  states: ["full", "empty"],
+  placements: {
+    patio: { room: "patio", position: [2.34, 0.957, 2.2] as [number, number, number], yaw: 0,
+      station: { x: 1.87, z: 1.60, yaw: -0.30 } },
+  },
+};
+const savedPlan = createPlan({
+  version: 1, rooms: expanded.rooms, doors: expanded.doors, possessions: [movable],
+  fixtures: [
+    { id: "window", name: "Vent", room: "greenhouse", states: ["closed", "open"] },
+    { id: "stand", name: "Plant stand", room: "patio" },
+  ],
+});
+const context = { window: { state: "open" }, can: { state: "empty", placement: "patio" } };
+const relocated = createHouseWorld(context, savedPlan);
+const reloaded = createHouseWorld(JSON.parse(JSON.stringify(context)), savedPlan);
+const refilled = createHouseWorld({ window: { state: "closed" }, can: { placement: "patio", state: "full" } }, savedPlan);
+const untouched = createHouseWorld({ can: { placement: "unknown", state: "leaking" }, window: { state: "missing" } }, savedPlan);
+assert.equal(relocated.plan.fixtures[0].state, "open");
+assert.equal(untouched.plan.fixtures[0].state, "closed");
+assert.equal(untouched.plan.fixtures[1].state, undefined);
+assert.equal(untouched.plan.possessions[0].state, "full");
+assert.equal(untouched.plan.possessions[0].home.room, "shed");
+assert.equal(savedPlan.possessions[0].home, tool.home);
+assert.equal(relocated.life.cycleSeconds, refilled.life.cycleSeconds);
+assert.equal(relocated.life.cycleSeconds, untouched.life.cycleSeconds);
+const relocatedCan = relocated.plan.possessions[0], fullCan = refilled.plan.possessions[0];
+assert.equal(relocatedCan.home.room, "patio");
+const phases = new Set<string>();
+let withWater = false;
+for (let t = 0; t < relocated.life.cycleSeconds; t += 0.25) {
+  const sample = relocated.life.sample(t);
+  assert.deepEqual(reloaded.life.sample(t), sample);
+  assert.deepEqual(refilled.life.sample(t), sample);
+  const position = possessionPose(relocatedCan, sample);
+  assert.equal(position.flow, false);
+  if (!position.held) {
+    assert.equal(position.room, "patio");
+    assert.deepEqual(position.position, movable.placements.patio.position);
+  }
+  if (sample.handling?.item === "can") {
+    phases.add(sample.handling.action);
+    assert.equal(sample.room, sample.handling.action === "use" ? "greenhouse" : "patio");
+  }
+  withWater ||= possessionPose(fullCan, sample).flow;
+}
+assert.ok(withWater);
+assert.deepEqual([...phases], ["take", "use", "return"]);
+// The duration and global phase of every unrelated activity survive a change
+// to the stored location, even after millions of cycles at a real Unix epoch.
+const largeEpoch = 1_798_500_000;
+const unchangedActivities = new Set(["reading", "charging", "working", "drinking", "chilling", "planting", "harvesting"]);
+const observedActivities = new Set<string>();
+for (let t = largeEpoch; t < largeEpoch + relocated.life.cycleSeconds; t += 0.25) {
+  const shed = untouched.life.sample(t);
+  if (unchangedActivities.has(shed.activity)) {
+    assert.deepEqual(relocated.life.sample(t), shed);
+    observedActivities.add(shed.activity);
+  }
+}
+assert.deepEqual(observedActivities, unchangedActivities);
 console.log(
   "House routes, construction stages, carried possessions, physical watering and reload continuity passed.",
 );

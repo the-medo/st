@@ -1,5 +1,18 @@
-// The faceplate owns the shared camera and lights. Only these values cross the property frame.
 export const propertyProtocol = "st.faceplate.property.v1";
+export type ObjectMemory = Record<string, {state?: string; placement?: string}>;
+export const emptyMemory: ObjectMemory = {};
+export function readObjects(value: unknown): ObjectMemory {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return emptyMemory;
+  const parsed: ObjectMemory = Object.create(null);
+  for (const [id, object] of Object.entries(value)) {
+    if (!cameraId(id) || !object || typeof object !== "object") continue;
+    parsed[id] = {
+      ...(cameraId(object.state) ? {state: object.state} : {}),
+      ...(cameraId(object.placement) ? {placement: object.placement} : {}),
+    };
+  }
+  return parsed;
+}
 export type HouseSettings = { camera: string; lighting: "auto" | "day" | "night" };
 export type PropertyJob = {
   id: string; phase: "designing" | "building" | "returning"; startedAt: number; buildAt?: number; returnAt?: number; clearAt?: number;

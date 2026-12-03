@@ -150,6 +150,7 @@ def execute(job,decision,catalog,emit):
     house_enrollment=None
     house_replay=None
     house_tools_attempted=set()
+    unconfirmed_object_edits=set()
     def heartbeat():
         nonlocal last_poll
         if time.monotonic()-last_poll>10:
@@ -229,11 +230,18 @@ def execute(job,decision,catalog,emit):
                 turn_id=msg['result']['turn']['id'];continue
             if method and p.get('threadId') not in (None,thread):continue
             if method=='item/tool/call' and ident is not None:
+                object_edit = None
                 try:
                     tool_name = p['arguments']['name'] if p['tool'] == 'call_capability_tool' else p['tool']
-                    if tool_name in ('droid_query','droid_status','droid_steer','droid_replay'):
+                    if tool_name in ('droid_query','droid_status','droid_steer','droid_replay','droid_objects','droid_set_object'):
                         house_tools_attempted.add(tool_name)
+                    if tool_name == 'droid_set_object':
+                        args = p['arguments']['arguments'] if p['tool'] == 'call_capability_tool' else p['arguments']
+                        object_edit = json.dumps([args.get(key) for key in ('object','state','placement')])
+                        unconfirmed_object_edits.add(object_edit)
                     result=invoke(p['tool'],p['arguments'],p['callId']);success=True
+                    if object_edit is not None:
+                        unconfirmed_object_edits.discard(object_edit)
                     successful_tools.append({'tool':tool_name,'call_id':p['callId']})
                     if tool_name == 'droid_query' and result.get('event') == 'enrolled':
                         house_enrollment = result
@@ -250,7 +258,7 @@ def execute(job,decision,catalog,emit):
                     value={'display_text': 'The agent did not call a tool, so this request has no verified result. No action was confirmed.',
                            'speech_text':'I could not verify that request. No action was confirmed.', 'status':'failed'}
                 confirmed = {call['tool'] for call in successful_tools}
-                if house_tools_attempted - confirmed and value['status'] == 'completed':
+                if (house_tools_attempted - confirmed or unconfirmed_object_edits) and value['status'] == 'completed':
                     value = {'display_text':'I could not verify the droid house request.',
                              'speech_text':'I could not verify the house request.', 'status':'failed'}
                 if house_enrollment:

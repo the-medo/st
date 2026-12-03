@@ -1,7 +1,7 @@
 import { Box3, Euler, Group, InstancedMesh, Matrix4, Mesh, Triangle, Vector3, type Object3D } from "three";
-import { lifeCycleSeconds, sampleLife } from "./life";
+import { defaultWorld } from "./life";
 import { possessionPose } from "./possessions";
-import { doorTo, neighbors, property, type Point, type Room } from "./plan";
+import type { Point, Room } from "./plan";
 
 type Model = { model: Group };
 type Fixtures = { decor?: Model; authored?: Model; site: Model };
@@ -99,7 +99,9 @@ export function measureContact(droid: Group, view: Fixtures, target: string) {
 }
 
 // Rehearsal samples the same deterministic motion track and instantiated furnishings as a live scene.
-export function rehearseRoom(room: Room, view: Fixtures) {
+export function rehearseRoom(room: Room, view: Fixtures, world = defaultWorld) {
+  const {plan:property,life:{cycleSeconds:lifeCycleSeconds,sample:sampleLife}}=world;
+  const {doorTo,neighbors}=property;
   const geometry = solids(view.site, view.authored, view.decor);
   for (const neighbor of neighbors(room.id)) {
     const door = doorTo(room.id, neighbor);

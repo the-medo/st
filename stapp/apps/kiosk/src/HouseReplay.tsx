@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import { DroidHouse } from "./DroidHouse";
-import { defaultHouse, readJob, revisionId, type PropertyJob } from "./propertyProtocol";
+import { defaultHouse, readJob, readObjects, revisionId, type ObjectMemory, type PropertyJob } from "./propertyProtocol";
 
-export type ReplayRecord = {stageAt: number; revision: string; baseRevision: string; job: PropertyJob & {buildAt: number; clearAt: number}};
+export type ReplayRecord = {stageAt: number; revision: string; baseRevision: string; job: PropertyJob & {buildAt: number; clearAt: number};
+  objectFrames: {at: number; objects: ObjectMemory; baseObjects?: ObjectMemory}[]};
 export type Playback = {record: ReplayRecord; epoch: number; playing: boolean};
 function recording(raw: Record<string, unknown>, id: string): ReplayRecord {
   const job = readJob(raw.job);
@@ -12,7 +13,10 @@ function recording(raw: Record<string, unknown>, id: string): ReplayRecord {
       job.buildAt < job.startedAt || job.clearAt <= job.buildAt) throw new Error("Invalid recording");
   const stageAt = typeof raw.stageAt === "number" && raw.stageAt >= job.buildAt && raw.stageAt < job.clearAt
     ? raw.stageAt : job.buildAt;
-  return {stageAt, revision: raw.revision, baseRevision: raw.baseRevision, job: {...job, buildAt:job.buildAt, clearAt:job.clearAt}};
+  const objectFrames = Array.isArray(raw.objectFrames) ? raw.objectFrames
+    .filter(f => f && typeof f.at === "number" && Number.isFinite(f.at))
+    .map(f => ({at: f.at, objects: readObjects(f.objects), ...(f.baseObjects ? {baseObjects:readObjects(f.baseObjects)} : {})})) : [];
+  return {stageAt, objectFrames, revision: raw.revision, baseRevision: raw.baseRevision, job: {...job, buildAt:job.buildAt, clearAt:job.clearAt}};
 }
 const timestamp = (s: number) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 

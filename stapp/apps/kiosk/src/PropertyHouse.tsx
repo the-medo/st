@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Map as MapIcon } from "lucide-react";
 import { HouseMap } from "./HouseMap";
+import {emptyMemory,type ObjectMemory} from "./propertyProtocol";
 import { activityLabel, lightsOff, roomById, type HouseSettings, type Job } from "./scenes/house/plan";
-import { sampleLife } from "./scenes/house/life";
+import { createHouseWorld } from "./scenes/house/life";
 import type { createHouse } from "./scenes/house/renderer";
 
 type Props = {
@@ -10,18 +11,20 @@ type Props = {
   onChange: (patch: Partial<HouseSettings>) => void;
   startOnMap?: boolean;
   job: Job | null;
+  objects?:ObjectMemory;
 };
 
 
-export function PropertyHouse({ settings, onChange, job, startOnMap = false }: Props) {
+export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, startOnMap = false }: Props) {
+  const world = useMemo(()=>createHouseWorld(objects),[objects]);
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Awaited<ReturnType<typeof createHouse>> | null>(null);
   const [mapOpen, setMapOpen] = useState(startOnMap);
-  const [resident, setResident] = useState(() => sampleLife(Date.now() / 1000, job));
+  const [resident, setResident] = useState(() => world.life.sample(Date.now() / 1000, job));
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const pinned = settings.camera === "follow" || !Object.hasOwn(roomById, settings.camera) ? null : settings.camera;
-  const liveOptions = useRef({ pinned, lighting: settings.lighting, mapOpen, job });
+  const liveOptions = useRef({ pinned, lighting: settings.lighting, mapOpen, job, world });
   const room = pinned ?? resident.room;
   const here = room === resident.room;
   const caption = here
@@ -29,15 +32,15 @@ export function PropertyHouse({ settings, onChange, job, startOnMap = false }: P
     : `S.T. is in the ${roomById[resident.room].name.toLowerCase()}`;
 
   useEffect(() => {
-    liveOptions.current = { pinned, lighting: settings.lighting, mapOpen, job };
-    engine.current?.configure(pinned, settings.lighting, mapOpen, job);
-  }, [pinned, settings.lighting, mapOpen, job]);
+    liveOptions.current = { pinned, lighting: settings.lighting, mapOpen, job, world };
+    engine.current?.configure(pinned, settings.lighting, mapOpen, job, world);
+  }, [pinned, settings.lighting, mapOpen, job, world]);
 
   // The resident's route is a function of time. Reopening the house immediately finds him again.
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     function tick() {
-      const next = sampleLife(Date.now() / 1000, job);
+      const next = world.life.sample(Date.now() / 1000, job);
       setResident((previous) =>
         mapOpen || previous.activity !== next.activity || previous.room !== next.room || previous.label !== next.label ? next : previous,
       );
@@ -55,7 +58,7 @@ export function PropertyHouse({ settings, onChange, job, startOnMap = false }: P
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [mapOpen, job]);
+  }, [mapOpen, job, world]);
 
   useEffect(() => {
     const container = host.current!;
@@ -63,17 +66,18 @@ export function PropertyHouse({ settings, onChange, job, startOnMap = false }: P
     import("./scenes/house/renderer")
       .then(async ({ createHouse }) => {
         if (cancelled) return;
-        const house = await createHouse(container);
+        const house = await createHouse(container,liveOptions.current.world);
         if (cancelled) return house.dispose();
         engine.current = house;
         if (new URLSearchParams(location.search).has("rehearse")) {
           // Local Chromium validation calls this inside the opaque document.
           Object.defineProperty(window, "__stContact", {configurable:true, value:(id:string,target:string) => house.inspectContact(id,target)});
+          Object.defineProperty(window, "__stInspectFixture", {configurable:true, value:(id:string) => house.inspectFixture(id)});
           Object.defineProperty(window, "__stInspectItem", {configurable:true, value:(id: string) => house.inspectItem(id)});
           Object.defineProperty(window, "__stRehearse", {configurable:true, value:(id: string) => house.rehearse(id)});
         }
         const opts = liveOptions.current;
-        house.configure(opts.pinned, opts.lighting, opts.mapOpen, opts.job);
+        house.configure(opts.pinned, opts.lighting, opts.mapOpen, opts.job, opts.world);
         setReady(true);
       })
       .catch(() => {

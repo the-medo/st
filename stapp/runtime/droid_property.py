@@ -11,11 +11,14 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
 
+import droid_memory as memory
 from droid_manifest import load_manifest, require
+from droid_objects import object_catalog
 
 
 def read(path):
@@ -129,6 +132,9 @@ class Property:
         self.codex = os.getenv("STAPP_DROID_CODEX", cfg.get("codex", "codex"))
         self.skill = self.repo / ".agents/skills/st-droid-builder/SKILL.md"
         self.env = os.environ.copy()
+        self._definition_revision = None
+        self._manifest = {"rooms": []}
+        self._catalog = {}
         if cfg.get("toolPath"):
             self.env["PATH"] = os.pathsep.join(
                 [*cfg["toolPath"], self.env.get("PATH", os.defpath)]
@@ -149,10 +155,28 @@ class Property:
                 if path.exists()
                 else {"revision": None, "history": [], "jobs": {}}
             )
+            now = time.time()
+            if any(t["next"] <= now for t in state.get("objectTimers", {}).values()):
+                _, catalog = self.definitions(state["revision"])
+                memory.advance_rules(state, catalog, now, self.definitions)
+                self.commit(state)
             yield state
 
     def snapshot(self, rev):
         return self.data / "revisions" / rev / "source"
+
+    def definitions(self, rev):
+        if rev != self._definition_revision:
+            manifest = (
+                read(self.snapshot(rev) / "property.json") if rev else {"rooms": []}
+            )
+            catalog = object_catalog(manifest)
+            self._manifest, self._catalog, self._definition_revision = (
+                manifest,
+                catalog,
+                rev,
+            )
+        return self._manifest, self._catalog
 
     def finish(self, txn):
         # The intent survives process restarts between updating the editable files and the public pointer.
@@ -172,32 +196,37 @@ class Property:
                     exchange(self.src, staged)
         write(self.data / "control.json", state)
         rev = state["revision"]
-        active = next(
-            (
-                j
-                for j in state["jobs"].values()
-                if j["status"] in ("designing", "building")
-            ),
-            None,
-        )
+        active = memory.active_job(state)
         public_job = state.get("returning")
         if active:
             public_job = self.animation(active, active["status"])
             if active["status"] == "building":
                 self.save_replay(active)
-        rooms = (
-            [r["id"] for r in read(self.snapshot(rev) / "property.json")["rooms"]]
-            if rev
-            else []
-        )
+        manifest, catalog = self.definitions(rev)
+        rooms = [r["id"] for r in manifest["rooms"]]
         write(
             self.public / "state.json",
-            {"revision": rev, "rooms": rooms, "job": public_job},
+            {
+                "revision": rev,
+                "rooms": rooms,
+                "job": public_job,
+                **memory.display_objects(
+                    state, catalog, active, self.definitions, time.time()
+                ),
+            },
         )
+        if receipt := txn.get("objectReceipt"):
+            write(self.data / "object-receipts" / receipt["id"], receipt)
         (self.data / "transaction.json").unlink(missing_ok=True)
 
-    def commit(self, state, swap=None):
+    def commit(self, state, swap=None, receipt=None):
+        now = time.time()
+        manifest, catalog = self.definitions(state["revision"])
+        memory.install_rules(state, manifest, now)
+        memory.record_frame(state, catalog, now, self.definitions)
         txn = {"state": state, "swap": swap}
+        if receipt:
+            txn["objectReceipt"] = receipt
         write(self.data / "transaction.json", txn)
         self.finish(txn)
 
@@ -240,6 +269,8 @@ class Property:
             "stageAt": job.get("stageAt", job["buildAt"] + self.travel_time(rooms)),
             "job": self.animation(job, "building"),
         }
+        if "objectFrames" in job:
+            record["objectFrames"] = job["objectFrames"]
         if not path.exists() or read(path) != record:
             write(path, record)
 
@@ -377,14 +408,20 @@ class Property:
                 html.is_file() and html.stat().st_size > 100,
                 "Builder did not produce the faceplate document",
             )
-            rev = hashlib.sha256(
+            sampler = output / "locate-objects.mjs"
+            digest = hashlib.sha256(
                 (base + hashlib.sha256(html.read_bytes()).hexdigest()).encode()
-            ).hexdigest()[:24]
+            )
+            if sampler.is_file():
+                digest.update(hashlib.sha256(sampler.read_bytes()).digest())
+            rev = digest.hexdigest()[:24]
             with self.locked():
                 dst = self.snapshot(rev)
                 if not dst.exists():
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(src, dst)
+                if sampler.is_file():
+                    os.replace(sampler, dst.parent / sampler.name)
                 live = self.public / "releases" / rev
                 if not (live / "index.html").is_file():
                     live.mkdir(parents=True, exist_ok=True)
@@ -487,8 +524,104 @@ class Property:
             ]
         return report
 
+    def read_objects(self, req):
+        key = req.get("object")
+        with self.locked() as s:
+            rev = s["revision"]
+            _, catalog = self.definitions(rev)
+            require(
+                key is None or isinstance(key, str) and key in catalog,
+                f"Unknown house object: {key}",
+            )
+            records = [
+                memory.object_record(s, d)
+                for d in catalog.values()
+                if key is None or d["id"] == key
+            ]
+            epoch = time.time()
+            job = s.get("returning")
+            active = memory.active_job(s)
+            if active:
+                job = self.animation(active, active["status"])
+                if active["status"] == "building" and int(epoch) < active["buildAt"]:
+                    rev = active["baseRevision"]
+            manifest, display_catalog = self.definitions(rev)
+            objects = memory.projection(s, display_catalog)
+        # Snapshot under the property lock, then sample that instant in the recorded engine.
+        # The sampler is built solely from repository code. Household models are inert JSON here.
+        sampler = self.snapshot(rev).parent / "locate-objects.mjs" if rev else None
+        if (
+            sampler
+            and sampler.is_file()
+            and any(r["kind"] == "possession" for r in records)
+        ):
+            payload = {
+                "manifest": manifest,
+                "objects": objects,
+                "epoch": epoch,
+                "job": job,
+            }
+            result = subprocess.run(
+                ["bun", str(sampler)],
+                input=json.dumps(payload),
+                text=True,
+                capture_output=True,
+                cwd=sampler.parent,
+                env={"PATH": self.env["PATH"]},
+                timeout=5,
+                check=True,
+            )
+            locations = json.loads(result.stdout)["items"]
+            for record in records:
+                if record["id"] in locations:
+                    record["location"] = locations[record["id"]]
+        return {"object": records[0]} if key is not None else {"objects": records}
+
+    def set_object(self, req):
+        with self.locked() as s:
+            _, catalog = self.definitions(s["revision"])
+            key = req.get("object")
+            changes = {k: req[k] for k in ("state", "placement") if k in req}
+            receipt_id = None
+            signature = [key, changes, req.get("expectedVersion")]
+            if req.get("request_key"):
+                identity = [req.get("device", "owner"), req["request_key"]]
+                receipt_id = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+                path = self.data / "object-receipts" / receipt_id
+                if path.exists():
+                    saved = read(path)
+                    require(
+                        saved["signature"] == signature,
+                        "A different object change already uses this request key",
+                    )
+                    return saved["reply"]
+            require(
+                isinstance(key, str) and key in catalog, f"Unknown house object: {key}"
+            )
+            reply = {
+                "object": memory.apply_change(
+                    s,
+                    catalog[key],
+                    changes,
+                    time.time(),
+                    req.get("device", "owner"),
+                    req.get("expectedVersion"),
+                )
+            }
+            receipt = (
+                {"id": receipt_id, "signature": signature, "reply": reply}
+                if receipt_id
+                else None
+            )
+            self.commit(s, receipt=receipt)
+            return reply
+
     def rpc(self, req):
         op = req["op"]
+        if op == "objects":
+            return self.read_objects(req)
+        if op == "set_object":
+            return self.set_object(req)
         if op == "query":
             return self.job_report(self.query(req))
         if op == "steer":
@@ -626,6 +759,7 @@ class Property:
             copy_source(self.src, draft)
             j.update(
                 status="designing",
+                objectFrames=[],
                 startedAt=time.time(),
                 base=fingerprint(draft),
                 baseContent=fingerprint(draft, content_only=True),
@@ -797,6 +931,21 @@ class Property:
     def serve(self):
         with (self.data / "worker.lock").open("a") as f:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            # Design and Chromium can occupy the builder for minutes. Keep the resident's
+            # wall-clock assignments running even then and when every display is asleep.
+            def house_clock():
+                while True:
+                    time.sleep(60 - time.time() % 60)
+                    try:
+                        with self.locked():
+                            pass
+                    except (ValueError, KeyError, OSError) as exc:
+                        print("House clock:", exc, file=sys.stderr, flush=True)
+
+            threading.Thread(
+                target=house_clock, name="house-clock", daemon=True
+            ).start()
             while True:
                 self.tick()
                 time.sleep(1)

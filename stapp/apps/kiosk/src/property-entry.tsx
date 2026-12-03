@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { PropertyHouse } from "./PropertyHouse";
 import { defaultHouse, roomById, type HouseSettings, type Job } from "./scenes/house/plan";
-import { propertyProtocol, lightingMode, readJob } from "./propertyProtocol";
+import { emptyMemory, propertyProtocol, lightingMode, readJob, readObjects } from "./propertyProtocol";
 import "@st/theme/theme.css";
 import "./faceplate.css";
 
@@ -15,6 +15,7 @@ function send(type: string, value?: string) {
 function Property() {
   const [settings, setSettings] = useState<HouseSettings>(defaultHouse);
   const [job, setJob] = useState<Job | null>(null);
+  const [objects, setObjects] = useState(emptyMemory);
   useEffect(() => {
     function configure(event: MessageEvent) {
       if (!embedded || event.source !== parent || event.origin !== hostOrigin ||
@@ -27,6 +28,8 @@ function Property() {
         ? previous : {camera, lighting: selection.lighting});
       const next = readJob(event.data.job);
       setJob(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+      const memory = readObjects(event.data.objects);
+      setObjects(previous => JSON.stringify(previous) === JSON.stringify(memory) ? previous : memory);
     }
     window.addEventListener("message", configure);
     send("ready");
@@ -36,7 +39,7 @@ function Property() {
     <section className="stage" aria-label="S.T.’s house" onClick={event => {
       if (event.target instanceof Element && event.target.closest(".scene")) send("controls");
     }}>
-      <PropertyHouse settings={settings} job={job} startOnMap={location.hash === "#map"}
+      <PropertyHouse settings={settings} job={job} objects={objects} startOnMap={location.hash === "#map"}
         onChange={patch => {
           if (embedded) {
             if (patch.camera !== undefined) send("camera", patch.camera);
