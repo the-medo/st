@@ -89,6 +89,28 @@ holds the message for the user; a queue failure after launch keeps the message
 as a draft in the created conversation. Saved per-provider permission presets
 apply when starting a new conversation.
 
+## Closing done conversations
+
+An open conversation is a live Herdr terminal running its CLI. A Codex terminal
+also keeps its thread, with its own MCP connections, loaded in the shared
+daemon until about a minute after the terminal ends. Marking a conversation done
+therefore also ends its terminal, through the same kill and remove that closing
+a pane uses. Saved history is not changed, and opening the conversation again
+resumes it in a new terminal.
+
+Every two minutes the S.T. Agents service closes at most 20 such terminals,
+oldest first, once all of these hold:
+
+- the conversation has been marked done for five minutes, which leaves time to undo;
+- Herdr has shown the terminal idle, with no running turn or question, for five minutes;
+- for Codex, the daemon reports no active turn.
+
+Opening a done conversation, or using it after it was marked done, keeps its
+terminal open for 24 hours from then. Marks saved before this feature have no
+time, so they wait 24 hours after the conversation's last activity. Times are
+kept in the private `chat-lifecycle.json` beside the sidebar data. Set
+`ST_OVIS_CLOSE_DONE=0` in the service environment to turn closing off.
+
 Checks from `sm-manager`:
 
 ```sh

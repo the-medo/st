@@ -26,7 +26,7 @@ export async function medoCall(payload: Record<string, unknown>, timeoutMs = 75_
 }
 
 async function callBridge(payload: Record<string, unknown>, timeoutMs: number): Promise<any> {
-  if (payload.operation === 'index') {
+  if (payload.operation === 'index' || payload.operation === 'close-done') {
     if (capabilities().attach === 'hc') {
       const { coreConnection } = await import('./herdr-core/runtime.ts');
       // terminal.list already contains the full records. Use the existing framed

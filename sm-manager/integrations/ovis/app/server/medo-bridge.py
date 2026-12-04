@@ -11,12 +11,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from integrations.ovis.bridge import server as sidebar, organization, resources, questions, claude_sessions, agy_sessions
 from integrations.ovis.bridge.chat_service import request, Bridge
-from integrations.ovis.bridge import assistant, activity
+from integrations.ovis.bridge import assistant, activity, lifecycle
 root = sidebar.ROOT
 
 
@@ -406,6 +407,65 @@ def launch_folder(terminal, thread, rows):
     return folder, False
 
 
+CLOSE_BATCH = 20
+
+
+def close_done(supplied=None):
+    """End idle terminals of conversations marked done; their saved history stays.
+
+    lifecycle.py decides when. Each close re-reads the terminal under the launch
+    lock, so a concurrent open, new turn or conversation switch keeps it running.
+    """
+    if supplied is None:
+        supplied = [sidebar.hc('get', t['address'], '--json') for t in sidebar.hc('ls', '--json')['terminals']
+                    if t.get('state') == 'live' and (t.get('name') or '').startswith('ovis-')]
+    seen = {terminal['address']: terminal for terminal in supplied}
+    chats = handle({'operation': 'index', 'terminals': supplied})['chats']
+    lifecycle.forget_except(sidebar.ROOT, {chat['id'] for chat in chats if chat.get('done')})
+    now, life = time.time(), lifecycle.load(sidebar.ROOT)
+    due, waiting = [], 0
+    for chat in chats:
+        terminal = seen.get(chat.get('paneId'))
+        if not chat.get('done') or not terminal or now < lifecycle.close_after(chat['id'], life, chat['updated'] / 1000):
+            continue
+        if lifecycle.closable(terminal, now): due.append((chat, terminal))
+        else: waiting += 1
+    due.sort(key=lambda pair: pair[0]['updated'])
+    closed, client = [], None
+    try:
+        for chat, terminal in due[:CLOSE_BATCH]:
+            with (sidebar.ROOT/'ovis-launch.lock').open('w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                now = time.time()
+                if organization.load(sidebar.ROOT).get('done', {}).get(chat['id']) is not True: continue
+                if now < lifecycle.close_after(chat['id'], lifecycle.load(sidebar.ROOT), chat['updated'] / 1000): continue
+                try:
+                    fresh = sidebar.hc('get', terminal['address'], '--json')
+                except RuntimeError:
+                    continue  # already ended, e.g. by another sweep
+                if fresh.get('state') != 'live' or not lifecycle.closable(fresh, now) or any(
+                        fresh.get(key) != terminal.get(key) for key in ('name', 'pid', 'title', 'turn', 'status_ms', 'foreground')):
+                    continue
+                if ':' not in chat['id']:
+                    # Herdr's status can lag; the daemon knows whether a turn or approval is pending.
+                    client = client or Bridge()
+                    try:
+                        status = client.rpc('thread/read', {'threadId': chat['id'], 'includeTurns': False})['thread']['status']['type']
+                    except Exception as error:
+                        if 'not loaded' not in str(error): raise
+                        status = 'notLoaded'
+                    if status == 'active': continue
+                sidebar.hc('kill', terminal['address'])
+                try:
+                    sidebar.hc('rm', terminal['address'])
+                except RuntimeError:
+                    pass  # the program has ended; a finished record is not listed as live
+                closed.append(chat['id'])
+    finally:
+        if client: client.process.terminate()
+    return {'closed': closed, 'due': len(due), 'waiting': waiting}
+
+
 def cursor(thread, page):
     if not page.get('nextCursor') or not page['turns']: return None
     return base64.urlsafe_b64encode(json.dumps([thread, page['turns'][0]['id'], page['nextCursor']]).encode()).decode().rstrip('=')
@@ -642,7 +702,12 @@ def handle(p):
         if (claude_saved or agy_saved) and any(c.get('project') == 'other' for c in result['chats']) and not any(x['id'] == 'other' for x in result['projects']):
             result['projects'].append({'id': 'other', 'name': 'Other conversations', 'path': '', 'folders': []})
         return result
+    if op == 'close-done':
+        return close_done(p.get('terminals'))
     if op == 'open':
+        if isinstance(p.get('threadId'), str) and organization.load(sidebar.ROOT).get('done', {}).get(p['threadId']) is True:
+            # Reopening a done conversation keeps its terminal for a day (lifecycle.py).
+            lifecycle.opened(sidebar.ROOT, p['threadId'])
         if str(p.get('threadId', '')).startswith('agy:'):
             conversation = p['threadId'][4:]
             entry = agy_sessions.load(sidebar.ROOT).get(conversation)
