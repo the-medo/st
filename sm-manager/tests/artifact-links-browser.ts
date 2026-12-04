@@ -16,7 +16,7 @@ export async function verifyArtifactLinks(page: Page) {
   const artifacts = [
     item("planting", "Planting diagram", thread),
     item("watering", "Watering schedule", thread),
-    item("saved-plan", "Earlier garden plan", saved),
+    { ...item("saved-plan", "Earlier garden plan", saved), entrypoint: "plan.md", mime: "text/markdown" },
     item("unlinked", "Unlinked garden notes", ""),
     item("orchard", "Orchard layout", "", "orchard"),
   ];
@@ -25,10 +25,12 @@ export async function verifyArtifactLinks(page: Page) {
   let detailUnavailable = false;
   const diagram = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="500" viewBox="0 0 600 500"><rect width="600" height="500" fill="#eff3ed"/><text x="38" y="60" font-family="sans-serif" font-size="25" fill="#244436">Garden planting plan</text><g fill="#d0e0cb" stroke="#6e9375" stroke-width="2"><rect x="40" y="110" width="230" height="140" rx="12"/><rect x="310" y="110" width="230" height="140" rx="12"/><rect x="40" y="290" width="500" height="140" rx="12"/></g><g font-family="sans-serif" font-size="20" fill="#244436"><text x="72" y="187">Herbs</text><text x="343" y="187">Vegetables</text><text x="72" y="367">Flowers and pollinators</text></g></svg>';
   const html = '<!doctype html><html><meta charset="utf-8"><style>body{margin:0;padding:24px;background:#eff3ed;color:#244436;font:16px system-ui}h1{font-size:24px}button{padding:10px 16px;border:1px solid #6e9375;border-radius:8px;background:#d0e0cb;color:inherit;font:inherit}</style><h1>Watering schedule</h1><p>Herbs · Every morning</p><p>Vegetables · Every other evening</p><button id="water">Watered: 0</button><script>let n=0;document.getElementById("water").onclick=()=>document.getElementById("water").textContent="Watered: "+(++n);try{parent.document.body.dataset.artifactEscaped="yes"}catch{document.body.dataset.isolated="yes"}</script></html>';
-  await page.route("**/api/artifact-preview/**", (route) => route.fulfill({
-    contentType: route.request().url().endsWith(".svg") ? "image/svg+xml" : "text/html",
-    body: route.request().url().endsWith(".svg") ? diagram : html,
-  }));
+  await page.route("**/api/artifact-preview/**", (route) => {
+    const path = route.request().url();
+    if (path.endsWith(".md")) return route.fulfill({ contentType: "text/markdown", body: "# Spring planting notes" });
+    if (path.endsWith(".svg")) return route.fulfill({ contentType: "image/svg+xml", body: diagram });
+    return route.fulfill({ contentType: "text/html", body: html });
+  });
   const projects = [{ id: "garden", name: "Garden" }, { id: "orchard", name: "Orchard" }];
   await page.route("**/api/artifacts", (route) => route.fulfill({ json: {
     artifacts, projects, token: "synthetic-artifacts-token",
@@ -237,6 +239,7 @@ export async function verifyArtifactLinks(page: Page) {
   assert.deepEqual(await list.getByRole("link").allTextContents(), ["Earlier garden planDocument"]);
   await list.getByRole("link", { name: /Earlier garden plan/ }).click();
   await panel.getByRole("heading", { name: "Earlier garden plan", exact: true }).waitFor();
+  await panel.frameLocator("iframe").getByRole("heading", { name: "Spring planting notes" }).waitFor();
   await page.getByRole("button", { name: "Fixture conversation", exact: true }).click();
   await panel.waitFor({ state: "hidden" });
   await page.goto(new URL("/agents?saved=00000000-0000-4000-8000-000000000088", liveUrl).href);

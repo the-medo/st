@@ -24,6 +24,12 @@ try {
 } catch (error) {
   console.error("Could not start mobile notifications", error);
 }
+// Ends idle terminals of conversations marked done. ST_OVIS_CLOSE_DONE=0 turns it off.
+const { DoneCloser } = await import("./done-closer");
+const closer = process.env["MEDO_PROJECTS"] === "1" && process.env["ST_OVIS_CLOSE_DONE"] !== "0"
+  ? new DoneCloser(() => medoCall({ operation: "close-done" }, 5 * 60_000))
+  : undefined;
+closer?.start();
 const instance = createServer({
   ...(mobile && { stMobile: mobile }),
   voice: new VoiceService({
@@ -42,6 +48,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     if (closing) return;
     closing = true;
     mobile?.stop();
+    closer?.stop();
     instance.stop();
     adapter?.stop();
     process.exit(0);

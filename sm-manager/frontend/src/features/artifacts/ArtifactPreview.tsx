@@ -1,11 +1,13 @@
 import { ArtifactTypeIcon, artifactType } from "./ArtifactTypeIcon";
+import { MarkdownPreview } from "./MarkdownPreview";
 import { fileUrl, type Artifact } from "./model";
 
 /** Keep library and conversation previews under the same iframe sandbox. */
 export function ArtifactPreview({ item, large = false }: { item: Artifact; large?: boolean }) {
-  const url = item.preview_base
-    ? item.preview_base + item.entrypoint.split("/").map(encodeURIComponent).join("/")
-    : fileUrl(item.id, item.revision, item.entrypoint);
+  const base = item.preview_base ?? fileUrl(item.id, item.revision, "");
+  const url = base + item.entrypoint.split("/").map(encodeURIComponent).join("/");
+  if (large && (item.mime === "text/markdown" || /\.(md|markdown)$/i.test(item.entrypoint)))
+    return <MarkdownPreview key={url} url={url} base={base} title={item.title} />;
   if (item.mime === "text/html")
     return (
       <div className={large ? "artifact-page" : "artifact-thumbnail"}>

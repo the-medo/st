@@ -3,6 +3,8 @@ import fcntl
 import json
 import uuid
 
+from . import lifecycle
+
 
 def load(root):
     path = root / 'organization.json'
@@ -141,4 +143,7 @@ def update(root, projects, chat_projects, change):
         else:
             raise ValueError('Unknown folder action.')
         save(root, data)
+        if operation == 'set-done':
+            # Its live terminal closes once idle after a short grace (lifecycle.py).
+            lifecycle.mark(root, thread, done)
         return {'ok': True, 'revision': data['revision'], 'folder': folder}
