@@ -204,6 +204,27 @@ export async function verifyArtifactLinks(page: Page) {
   await panel.getByRole("link", { name: "Open in library" }).click();
   await page.getByRole("heading", { name: "Planting diagram", exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("workmode"), "1");
+  const artifactUrl = page.url();
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const original = page.getByRole("link", { name: "Original conversation", exact: true });
+    await original.waitFor();
+    assert.equal(await original.getAttribute("href"), `/agents?saved=${thread}&open=1&workmode=1`);
+    await original.click();
+    await page.waitForURL((url) => url.pathname === "/agents" && !url.searchParams.has("saved") && !url.searchParams.has("open"));
+    await composer.waitFor();
+    assert.equal(new URL(page.url()).pathname, "/agents");
+    assert.equal(new URL(page.url()).searchParams.get("workmode"), "1");
+    assert.equal(new URL(page.url()).searchParams.has("saved"), false);
+    assert.deepEqual(await page.evaluate(() => Reflect.get(window, "__stOpenedThreads")), [{ threadId: thread }]);
+    await composer.fill("Continue from the artifact.");
+    if (evidence) await page.screenshot({ path: evidence.replace(/\.png$/, `-artifact-conversation-${width}.png`) });
+    await composer.fill("");
+    await page.goBack();
+    await page.waitForURL(artifactUrl);
+    await page.getByRole("heading", { name: "Planting diagram", exact: true }).waitFor();
+  }
+  await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(liveUrl);
 
   // Saved history uses its own conversation ID, even while the prior pane is retained.

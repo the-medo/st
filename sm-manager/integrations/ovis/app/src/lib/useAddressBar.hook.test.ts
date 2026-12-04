@@ -695,3 +695,15 @@ it("saved history writes its URL before a live roster is available", async () =>
   expect(window.location.search).toBe(`?saved=${id}`);
   expect(asked).toEqual([]);
 });
+
+it("resolving a notification replaces its landing entry so Back cannot reopen it", async () => {
+  const id = '00000000-0000-4000-8000-000000000099';
+  place.paneId = 'p1';
+  place.savedThreadId = id;
+  await mount([P2, `?saved=${id}&open=1`]);
+  await act(async () => { place.savedThreadId = null; draw(); });
+  expect(addresses()).toEqual([P2, P1]);
+  await back();
+  expect(place.savedThreadId).toBe(null);
+  expect(window.location.search).toBe(P2);
+});

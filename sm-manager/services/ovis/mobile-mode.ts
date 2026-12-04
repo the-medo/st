@@ -102,8 +102,9 @@ export class MobileMode {
         ? chat.activity.unread && !!completion && completion !== old?.completion
         : status === "done" && old?.status !== "done";
       if (!input && !finished) continue;
-      const params = new URLSearchParams(input && chat.paneId
-        ? { pane: chat.paneId, view: "chat" } : { saved: chat.id });
+      // Resolve the stable conversation ID when tapped; a terminal can end or
+      // switch conversations between notification delivery and opening it.
+      const params = new URLSearchParams({ saved: chat.id, open: "1" });
       const message = {
         pane_id: input ? chat.paneId ?? null : null, title: chat.title.slice(0, 160) || "S.T. Agents",
         body: input ? "Needs your input" : "Conversation finished",

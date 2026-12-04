@@ -21,6 +21,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { api, bytes, usePoll } from "../../lib/api";
+import { isWorkmode, withWorkmode } from "../../lib/workmode";
 import { Modal, Notice } from "../../components/Ui";
 import { ArtifactIcon } from "../../components/ArtifactIcon";
 import { ArtifactPreview as Preview } from "./ArtifactPreview";
@@ -41,7 +42,6 @@ import {
 } from "./model";
 import "./artifacts.css";
 import { ProjectBadge, ProjectPicker, projectStyle } from "./ProjectPicker";
-const OriginalConversation = lazy(() => import("./OriginalConversation"));
 const ExcalidrawEditor = lazy(() =>
   import("./ExcalidrawEditor").then((module) => ({
     default: module.ExcalidrawEditor,
@@ -76,7 +76,6 @@ export function Artifacts() {
       else next.set("project", id);
       return next;
     });
-  const [original, setOriginal] = useState<string | null>(null);
   const [shared, setShared] = useState(false);
   const [upload, setUpload] = useState(false);
   const [detail, setDetail] = useState<ArtifactDetail | null>(null);
@@ -235,11 +234,17 @@ export function Artifacts() {
           {detail && preview ? (
             <>
               <div className="artifact-actions">
+                {/* Resolve this link in a fresh Agents page even when another chat is retained in its embedded view. */}
                 {detail.source_chat && (
-                  <button onClick={() => setOriginal(detail.source_chat)}>
+                  <a
+                    href={withWorkmode(
+                      `/agents?saved=${encodeURIComponent(detail.source_chat)}&open=1`,
+                      isWorkmode(params.toString()),
+                    )}
+                  >
                     <MessageCircle size={16} />
                     Original conversation
-                  </button>
+                  </a>
                 )}
 
                 {detail.manifest.editor?.type === "excalidraw" && (
@@ -592,11 +597,6 @@ export function Artifacts() {
             setEditing(false);
           }}
         />
-      )}
-      {original && (
-        <Suspense fallback={<Notice>Loading conversation viewer…</Notice>}>
-          <OriginalConversation id={original} close={() => setOriginal(null)} />
-        </Suspense>
       )}
       {improving && detail && (
         <ImproveDialog

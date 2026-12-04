@@ -83,6 +83,7 @@ class FeedTest {
                 when (it) {
                     is TaskRow.Heading -> it.title
                     is TaskRow.Item -> it.task.getString("title")
+                    is TaskRow.Event -> it.event.caption
                 }
             })
         val yesterday = rows[2] as TaskRow.Item
@@ -153,8 +154,9 @@ class FeedTest {
         assertEquals(listOf("Needs input", "Working", "Unread"), (0 until rows.length()).map { rows.getJSONObject(it).getString("detail") })
         assertEquals("S.T.", rows.getJSONObject(1).getString("projectName"))
         assertEquals("project.png", rows.getJSONObject(1).getJSONObject("appearance").getString("image"))
-        assertEquals("/agents?saved=b", rows.getJSONObject(0).getString("path"))
-        assertEquals("/agents?pane=p%3A1&view=chat", rows.getJSONObject(1).getString("path"))
+        assertEquals("/agents?saved=b&open=1", rows.getJSONObject(0).getString("path"))
+        assertEquals("/agents?saved=a&open=1", rows.getJSONObject(1).getString("path"))
+        assertEquals("/agents?saved=c&open=1", rows.getJSONObject(2).getString("path"))
     }
 
     @Test fun setupRequiresAnHttpsOriginWithoutCredentialsOrPath() {

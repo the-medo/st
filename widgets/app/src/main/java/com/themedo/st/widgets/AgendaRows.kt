@@ -13,7 +13,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 internal data class AgendaEvent(val path: String, val caption: String, val date: String,
-                               val heading: String?, val color: Int)
+                               val heading: String?, val color: Int, val start: Instant?)
 
 internal object AgendaRows {
     private val calendarHex = Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")
@@ -48,7 +48,7 @@ internal object AgendaRows {
                 val raw = item.value("calendarColor")
                 // CalDAV colors use RRGGBBAA, while Android colors use AARRGGBB.
                 val color = if (calendarHex.matches(raw)) (0xff000000.toInt() or raw.substring(1, 7).toInt(16)) else fallbackColor
-                add(AgendaEvent(item.value("path"), caption, date, heading, color))
+                add(AgendaEvent(item.value("path"), caption, date, heading, color, start?.toInstant()))
             }
         }
     }

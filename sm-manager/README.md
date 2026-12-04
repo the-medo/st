@@ -89,9 +89,9 @@ published output goes to a private R2 bucket through a dedicated Worker. See
 CLI, agent skill, configuration and backup guidance.
 
 Agent-created artifacts record their creating conversation automatically. The
-Original conversation action opens saved history in a read-only dialog; later
-edits keep that origin. Artifacts created directly in the library can have no
-conversation. Artifact folders are no longer used.
+Original conversation action opens the normal chat with its message composer;
+Back returns to the artifact, and later edits keep that origin. Artifacts created
+directly in the library can have no conversation. Artifact folders are no longer used.
 
 The Exhibit icon in each project's Conversations row opens its filtered library.
 The Artifacts menu beside Chat / Terminal lists work created in the current

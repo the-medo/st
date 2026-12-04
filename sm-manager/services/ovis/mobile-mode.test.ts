@@ -32,12 +32,12 @@ test("mobile mode gates encrypted phone delivery, survives restart and refuses s
     chat.activity!.status = "blocked";
     await mode.sample();
     expect(phone.received[0]).toMatchObject({vapidValid:true, ttl:90, urgency:"high",
-      payload:{title:"Invoice",body:"Needs your input",url:"/agents?pane=room%3A1&view=chat"}});
+      payload:{title:"Invoice",body:"Needs your input",url:"/agents?saved=chat-1&open=1"}});
     await mode.sample();
     expect(phone.received).toHaveLength(1);
     chat.activity = {revision:3, completionId:"finished", status:"done", unread:true};
     await mode.sample();
-    expect(phone.received[1]!.payload.url).toBe("/agents?saved=chat-1");
+    expect(phone.received[1]!.payload.url).toBe("/agents?saved=chat-1&open=1");
     chat.title = "Renamed";
     await mode.sample();
     expect(phone.received).toHaveLength(2);

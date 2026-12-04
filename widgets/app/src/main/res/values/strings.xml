@@ -2,6 +2,7 @@
     <string name="app_name">S.T. Widgets</string>
     <string name="agenda">Agenda</string>
     <string name="tasks">Upcoming tasks</string>
+    <string name="upcoming">Upcoming</string>
     <string name="agents">Agents</string>
     <string name="mic">Talk to S.T.</string>
     <string name="open_agents">Open Agents</string>
@@ -12,6 +13,13 @@
     <string name="open_tasks">Open upcoming tasks</string>
     <string name="refresh_tasks">Refresh tasks</string>
     <string name="refresh_calendar">Refresh calendar</string>
+    <string name="refreshing">Refreshing…</string>
+    <string name="refresh_start_failed">Couldn’t start refresh · tap to retry</string>
     <string name="add_event">Add event</string>
     <string name="add_task">Add task</string>
+    <string name="open_upcoming">Open planner</string>
+    <string name="refresh_upcoming">Refresh tasks and calendar</string>
+    <string name="add_upcoming">Add to Upcoming</string>
+    <string name="task_choice">Task</string>
+    <string name="event_choice">Calendar event</string>
 </resources>

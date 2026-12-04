@@ -1,6 +1,6 @@
 # S.T. Widgets
 
-Agenda, Upcoming tasks, Agents, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
+Upcoming, Agenda, Upcoming tasks, Agents, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
 
 ## Install
 
@@ -11,7 +11,11 @@ Agenda, Upcoming tasks, Agents, Talk to S.T. and Mobile mode for Android 12 and 
 
 **Agenda** groups events by day in calendar-colored pills. Timed events show the local start time. Tap a pill to open that occurrence, today’s date to open Calendar, or **+** to add an event. **Upcoming tasks** starts with overdue tasks, shows a heading for each day from today through the next six days, and groups the following two weeks under **Other**. Only tasks with a scheduled date appear. Tap a task to open its native detail sheet. Tap the circle to complete the occurrence, the title to rename it, or a field to edit its schedule, project, priority, description, labels, location or deadline. The menu opens the full task in S.T. The priority-colored circle in the widget still completes an occurrence directly. Tap **+** to add a task from the home screen. Choose a project and priority, or open **+** inside the editor for a description or location. P1 is red, P2 orange, P3 blue and P4 neutral. **Date** sets the schedule, time and repeat rule. **Deadline** sets a separate finish-by date. **Agents** shows project icons and conversation titles. Orange titles need input, blue titles are working and bold white titles have a finished, unread reply. Tap a conversation to open it, **+** to start one, or the space left of refresh to open Agents. **Talk to S.T.** starts the system speech recognition activity and returns the reply to this phone. Speech provider and offline language support depend on the handset. The personal phone uses its own S.T. voice endpoint.
 
-The list widgets remember their last data on the phone and refresh about every 30 minutes as Android permits. Tap ↻ for an immediate check. Widget links open the requested page in the installed S.T. web app. Both the normal console address and the paired Tailscale address are supported. If Android has no matching app, the link opens in the default browser.
+**Upcoming** combines scheduled tasks and calendar events in the same day sections as Upcoming tasks, ordered by time. It keeps task priority circles, direct completion and native detail editing, alongside Agenda’s calendar-colored event pills and occurrence links. Ongoing events appear under Today; ended events disappear. The next seven days have individual headings, with the following two weeks under **Other**, including dates on those event pills. Tap **+** and choose **Task** or **Calendar event** to open the existing task sheet or calendar editor. The title opens the planner. The separate Agenda and Upcoming tasks widgets remain available.
+
+The list widgets remember their last data on the phone and refresh about every 30 minutes as Android permits. Tap ↻ or the offline retry message for an immediate check. The refresh button shows a spinner and **Refreshing…** replaces the status while the check is queued or running; saved items stay visible. The spinner clears when the check finishes, and a failed check restores the retry message. Upcoming, Agenda and Upcoming tasks refresh together, including after task creation, edits and completion. Widget links open the requested page in the installed S.T. web app. Both the normal console address and the paired Tailscale address are supported. If Android has no matching app, the link opens in the default browser.
+
+Conversation links from widgets and new phone notifications reopen the conversation with its message composer, including after its previous terminal has ended. Older saved-history links offer **Continue conversation**. Archived or unavailable conversations stay in their history view.
 
 To check link handling, long-press the **S.T. web app** icon, tap **App info → Open by default** and enable **Open supported links**. If **Add link** appears, select the console’s hostname. If App info shows Chrome, open the S.T. home page in Chrome and choose **Install app** from the menu. A plain home-screen shortcut opens in a browser tab.
 
@@ -65,6 +69,12 @@ For a local build, use JDK 17 and Android SDK 36. Run from this directory.
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+With an Android emulator connected, verify Upcoming’s rows, completion and creation flows, plus shared refresh feedback, repeated taps, queued refreshes after edits and offline recovery:
+
+```sh
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.themedo.st.widgets.UpcomingWidgetTest,com.themedo.st.widgets.RefreshStateTest
 ```
 
 The gateway obtains widget data through the owner's existing Tailscale identity and relays task completions with the displayed record version and a stable operation key. Browser navigation uses the web origin returned by the same installation. Production also needs the matching gateway, DAVe web patch, planner adapter and STapp coordinator.

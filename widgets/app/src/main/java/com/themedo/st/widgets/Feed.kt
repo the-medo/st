@@ -10,6 +10,7 @@ import java.util.Locale
 
 enum class Kind(val title: String, val page: String) {
     AGENDA("Agenda", "/planner/calendar"), TASKS("Upcoming tasks", "/planner/tasks"),
+    UPCOMING("Upcoming", "/planner/tasks"),
     AGENTS("Agents", "/agents"), MIC("Talk to S.T.", "/assistant"), MOBILE("Mobile mode", "/agents")
 }
 
@@ -35,8 +36,14 @@ object Feed {
         val today = now.atZone(zone).toLocalDate()
         val rows = mutableListOf<Pair<Instant, JSONObject>>()
         for (r in records.objects()) {
-            val task = kind == Kind.TASKS
-            if (r.value("kind") != (if (task) "task" else "event") || r.optBoolean("done")) continue
+            val task = r.value("kind") == "task"
+            val included = when (kind) {
+                Kind.TASKS -> task
+                Kind.AGENDA -> r.value("kind") == "event"
+                Kind.UPCOMING -> task || r.value("kind") == "event"
+                else -> false
+            }
+            if (!included || r.optBoolean("done")) continue
             val date = r.value(if (task) "due" else "starts")
             val allDay = date.length == 10 || r.optBoolean("all_day")
             val sourceZone = runCatching { ZoneId.of(r.value("zone")) }.getOrDefault(zone)
@@ -67,13 +74,15 @@ object Feed {
                     .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
                 row.put("detail", label + time)
             }
-            val link = linked(kind.page, "item" to r.value("web_uid"), "start" to if (task) "" else date,
+            val link = linked(if (task) Kind.TASKS.page else Kind.AGENDA.page,
+                "item" to r.value("web_uid"), "start" to if (task) "" else date,
                 "calendar" to r.value("web_calendar"))
             row.put("title", r.value("title")).put("path", link)
             rows.add(start to row)
         }
-        // Task sections sort in the phone's current time zone when the widget is drawn.
-        val ordered = (if (kind == Kind.TASKS) rows else rows.sortedBy { it.first }.take(50)).map { it.second }
+        // Upcoming sections sort in the phone's current time zone when drawn. Keep
+        // the complete feed so busy days cannot crowd later days out of the list.
+        val ordered = (if (kind == Kind.AGENDA) rows.sortedBy { it.first }.take(50) else rows).map { it.second }
         return JSONObject().put("rows", JSONArray(ordered))
     }
 
@@ -89,10 +98,7 @@ object Feed {
                 status in setOf("", "idle", "done") && activity?.optBoolean("unread") == true -> "Unread"
                 else -> "Recent"
             }
-            val pane = chat.value("paneId")
-            val path = if (pane.isNotEmpty() && status in setOf("blocked", "working"))
-                linked("/agents", "pane" to pane, "view" to "chat")
-            else linked("/agents", "saved" to chat.getString("id"))
+            val path = linked("/agents", "saved" to chat.getString("id"), "open" to "1")
             val project = projects[chat.value("project")]
             val row = JSONObject().put("title", chat.value("title").ifBlank { "Untitled conversation" })
                 .put("detail", label).put("path", path)

@@ -1308,7 +1308,8 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
           onOpened={(paneId, agentStarted) => { if (agentStarted) actions.agentStarted("local", paneId);
             if (agentStarted && setupGuide.guide?.reopened !== true) { try { armHints(window.localStorage); } catch {} } setupGuide.finish(() => selectTarget("local", paneId)); void load(); }} /></MachineContext.Provider>}
         {newConversation ? <MedoNewConversation key={newConversation.key} projects={catalog?.projects ?? []} initialProject={newConversation.projectId} initialFolder={newConversation.folderId}
-          onClose={() => setNewConversation((current) => current?.key === newConversation.key ? null : current)} onStart={newConversation.start} /> : savedThreadId ? <MedoConversation id={savedThreadId} chat={savedChat} loading={catalog === null} /> : guideShown ? null :
+          onClose={() => setNewConversation((current) => current?.key === newConversation.key ? null : current)} onStart={newConversation.start} /> : savedThreadId ? <MedoConversation key={savedThreadId} id={savedThreadId} chat={savedChat} loading={catalog === null}
+            onOpen={async (paneId, isCurrent) => { await load(); if (!isCurrent()) return; selectTarget("local", paneId, "chat"); setDrawerOpen(false); }} /> : guideShown ? null :
         <div ref={paneAreaRef} className={`pane-split${paneSplit ? " is-split" : ""}${inbox.shown ? " is-under-inbox" : ""}`} onDragEnterCapture={paneDragOver} onDragOverCapture={paneDragOver} onDragLeave={paneDragLeave} onDropCapture={paneDrop}>
           {inboxWide && <ThreadTop note={<HeaderNote note={herdrPrefixWaiting ? t("herdr prefix: press a key") : note} />}
             thread={!inbox.shown && selectedPane !== null && note === null ? { machines, activity, machineId: selectedMachineId, pane: selectedPane, connection: headerConnection, watching: viewOnly(selectedMachineId), severalPcs: sidebarMachines.length > 1 } : null}

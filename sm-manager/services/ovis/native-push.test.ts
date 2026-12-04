@@ -148,10 +148,10 @@ test("a native-only phone receives new completions and input requests with mode 
     chat.activity = {revision: 2, completionId: "fresh", unread: true, status: "done"};
     await mode.sample(); await mode.sample();
     expect(f.sent).toHaveLength(1);
-    expect(f.sent[0].data).toMatchObject({body: "Conversation finished", url: "/agents?saved=chat-1"});
+    expect(f.sent[0].data).toMatchObject({body: "Conversation finished", url: "/agents?saved=chat-1&open=1"});
     chat.activity.status = "blocked";
     await mode.sample();
-    expect(f.sent[1].data.url).toBe("/agents?pane=room%3A1&view=chat");
+    expect(f.sent[1].data.url).toBe("/agents?saved=chat-1&open=1");
     await setMode(false, 1);
     chat.activity.completionId = "off-completion";
     await mode.sample();

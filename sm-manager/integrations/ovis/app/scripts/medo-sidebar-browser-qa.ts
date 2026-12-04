@@ -586,7 +586,7 @@ try {
   if (evidence) await page.screenshot({ path: join(evidence, 'conversation-menu.png') });
   await page.getByRole('menuitem', { name: 'Copy conversation link', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Conversation link copied' }).waitFor();
-  assert.equal(await page.evaluate(() => Reflect.get(window, '__copied')), `http://127.0.0.1:${server.port}/?saved=${sharedId}`);
+  assert.equal(await page.evaluate(() => Reflect.get(window, '__copied')), `http://127.0.0.1:${server.port}/?saved=${sharedId}&open=1`);
   await row('Actions for Automation work').click();
   await page.getByRole('menuitem', { name: 'Copy conversation ID', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Conversation ID copied' }).waitFor();

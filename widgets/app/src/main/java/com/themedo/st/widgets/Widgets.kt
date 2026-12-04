@@ -33,12 +33,14 @@ abstract class WidgetProvider(private val kind: Kind) : AppWidgetProvider() {
 }
 class AgendaWidget : WidgetProvider(Kind.AGENDA)
 class TasksWidget : WidgetProvider(Kind.TASKS)
+class UpcomingWidget : WidgetProvider(Kind.UPCOMING)
 class AgentsWidget : WidgetProvider(Kind.AGENTS)
 class MobileWidget : WidgetProvider(Kind.MOBILE)
 class MicWidget : WidgetProvider(Kind.MIC)
 
 object Widgets {
     private val providers = mapOf(Kind.AGENDA to AgendaWidget::class.java, Kind.TASKS to TasksWidget::class.java,
+        Kind.UPCOMING to UpcomingWidget::class.java,
         Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java, Kind.MOBILE to MobileWidget::class.java)
     fun ids(context: Context, kind: Kind) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, providers.getValue(kind)))
@@ -62,6 +64,7 @@ object Widgets {
                 connected == null -> SetupActivity::class.java
                 kind == Kind.MOBILE && !PushNotifications.ready(c) -> NotificationsActivity::class.java
                 kind == Kind.TASKS && action == "add" -> TaskActivity::class.java
+                kind == Kind.UPCOMING && action == "add" -> UpcomingAddActivity::class.java
                 action == "voice" -> VoiceActivity::class.java
                 else -> TapActivity::class.java
             }
@@ -114,10 +117,15 @@ object Widgets {
         val (pageLabel, refreshLabel, addLabel) = when (kind) {
             Kind.AGENTS -> Triple(R.string.open_agents, R.string.refresh_agents, R.string.new_conversation)
             Kind.AGENDA -> Triple(R.string.open_calendar_date, R.string.refresh_calendar, R.string.add_event)
+            Kind.UPCOMING -> Triple(R.string.open_upcoming, R.string.refresh_upcoming, R.string.add_upcoming)
             else -> Triple(R.string.open_tasks, R.string.refresh_tasks, R.string.add_task)
         }
+        val refreshing = connected != null && RefreshState.isRefreshing(kind)
         views.setContentDescription(R.id.open_page, c.getString(pageLabel, title))
-        views.setContentDescription(R.id.refresh, c.getString(refreshLabel))
+        views.setContentDescription(R.id.refresh, c.getString(if (refreshing) R.string.refreshing else refreshLabel))
+        views.setViewVisibility(R.id.refresh_icon, if (refreshing) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.refresh_progress, if (refreshing) View.VISIBLE else View.GONE)
+        views.setBoolean(R.id.refresh, "setEnabled", !refreshing)
         views.setContentDescription(R.id.add, c.getString(addLabel))
         views.setOnClickPendingIntent(R.id.open_page, tap("page"))
         views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
@@ -125,6 +133,7 @@ object Widgets {
         val problem = prefs.getString("error-$kind", null)
         val message = when {
             connected == null -> "Tap to connect to S.T."
+            refreshing -> c.getString(R.string.refreshing)
             problem != null -> {
                 val at = data?.optLong("at") ?: 0
                 val date = if (at > 0) DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
@@ -137,13 +146,16 @@ object Widgets {
             else -> ""
         }
         views.setTextViewText(R.id.status, message)
+        views.setTextColor(R.id.status, if (refreshing) 0xffffb69d.toInt() else 0xffdebdaf.toInt())
+        views.setBoolean(R.id.status, "setEnabled", !refreshing)
         views.setViewVisibility(R.id.status, if (message.isBlank()) View.GONE else View.VISIBLE)
         views.setOnClickPendingIntent(R.id.status, tap("refresh"))
         views.setPendingIntentTemplate(R.id.list, tap("item", true))
-        if (kind == Kind.TASKS) {
+        if (kind == Kind.TASKS || kind == Kind.UPCOMING) {
             val adapter = Intent(c, TaskListService::class.java).apply {
-                this.data = Uri.parse("st-widget-tasks://list/$id")
+                this.data = Uri.parse("st-widget-tasks://list/$id/$kind")
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                putExtra("kind", kind.name)
             }
             views.setRemoteAdapter(R.id.list, adapter)
             manager.updateAppWidget(id, views)
@@ -177,11 +189,7 @@ object Updates {
             MobileModeWorker.enqueue(c)
             return
         }
-        val group = if (kind == Kind.AGENTS) "agents" else "planner"
-        val job = OneTimeWorkRequest.Builder(RefreshWorker::class.java)
-            .setInputData(Data.Builder().putString("group", group).build()).build()
-        WorkManager.getInstance(c).enqueueUniqueWork("refresh-$group",
-            if (afterWrite) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, job)
+        RefreshState.enqueue(c, kind, afterWrite)
     }
 
     fun completionKey(conn: Connection, id: String, version: String) =
@@ -201,7 +209,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : Worker(context
         val c = applicationContext
         val connection = Connection.current(c) ?: return Result.success()
         val agents = inputData.getString("group") == "agents"
-        val kinds = if (agents) listOf(Kind.AGENTS) else listOf(Kind.AGENDA, Kind.TASKS)
+        val kinds = if (agents) listOf(Kind.AGENTS) else listOf(Kind.AGENDA, Kind.TASKS, Kind.UPCOMING)
         val attempt = preferences(c).edit()
         kinds.forEach { attempt.putLong("attempt-$it", System.currentTimeMillis()) }
         attempt.commit()
@@ -239,8 +247,10 @@ class CompleteWorker(context: Context, params: WorkerParameters) : Worker(contex
                 .put("version", inputData.getString("version")).put("key", inputData.getString("key")))
         } catch (e: Exception) {
             if (Connection.current(c) == conn) {
-                preferences(c).edit().putString("error-TASKS", "Completion unconfirmed · refresh").apply()
-                Widgets.redraw(c, Kind.TASKS)
+                for (kind in listOf(Kind.TASKS, Kind.UPCOMING)) {
+                    preferences(c).edit().putString("error-$kind", "Completion unconfirmed · refresh").apply()
+                    Widgets.redraw(c, kind)
+                }
             }
             return Result.failure()
         }
