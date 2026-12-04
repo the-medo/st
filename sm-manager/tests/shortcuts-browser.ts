@@ -58,7 +58,7 @@ export async function verifyShortcuts(page: Page, base: string) {
       .evaluate((el) => getComputedStyle(el).strokeDashoffset),
     "0px",
   );
-  assert.equal(await page.locator(".st-shortcut-key:visible").count(), 17);
+  assert.equal(await page.locator(".st-shortcut-key:visible").count(), 16);
   if (process.env.ST_SHORTCUT_EVIDENCE)
     await page.screenshot({
       path: `${process.env.ST_SHORTCUT_EVIDENCE}-ready.png`,
@@ -73,7 +73,6 @@ export async function verifyShortcuts(page: Page, base: string) {
     n: "/containers",
     g: "/github",
     s: "/storage",
-    b: "/shopping-stats",
     z: "/zed",
     d: "/dbs",
     f: "/faceplate",
@@ -86,8 +85,6 @@ export async function verifyShortcuts(page: Page, base: string) {
     await armShortcuts(page);
     await page.keyboard.press(key);
     await page.waitForURL(base + path);
-    if (path === "/shopping-stats")
-      await page.getByRole("heading", { name: "Total spent" }).waitFor();
     if (path === "/notes") {
       await page.getByRole("complementary", { name: "Notes navigation" }).waitFor();
       await page.getByText("No notes here yet.", { exact: true }).waitFor();
@@ -295,7 +292,7 @@ export async function verifyShortcuts(page: Page, base: string) {
         [...document.querySelectorAll<HTMLElement>(".st-shortcut-key")].filter(
           (el) => el.getClientRects().length > 0,
         ).length === expected,
-      width === 900 ? 16 : 4,
+      width === 900 ? 15 : 4,
     );
     assert(
       await page

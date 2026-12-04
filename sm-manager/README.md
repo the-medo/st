@@ -917,7 +917,7 @@ these commands on the host or through an owner SSH session. See the
 
 ## Shopping stats
 
-Open **Shopping stats** in the sidebar or under **More** on a phone. Opening the page refreshes Rohlík once per day. **Sync Rohlík** refreshes it on demand. The console service account uses its existing Codex Rohlík MCP login. If needed, sign in as that account with `codex -c 'mcp_servers.rohlik.url="https://mcp.rohlik.cz/mcp"' mcp login rohlik`. Set `shopping_codex_binary` in the private monitor configuration if the CLI lives outside the service PATH and `~/.local/bin`.
+On the homescreen, open **Shopping stats** under **Your services**. It is also available under **More** on a phone. Opening the page refreshes Rohlík once per day. **Sync Rohlík** refreshes it on demand. The console service account uses its existing Codex Rohlík MCP login. If needed, sign in as that account with `codex -c 'mcp_servers.rohlik.url="https://mcp.rohlik.cz/mcp"' mcp login rohlik`. Set `shopping_codex_binary` in the private monitor configuration if the CLI lives outside the service PATH and `~/.local/bin`.
 
 The importer reconciles monthly counts against delivered receipts, saves completed months, and matches catalog photos by product ID. Amounts are historical CZK prices. The dashboard groups dates in Prague time and compares unit prices within the same unit. Choose **All years** for lifetime totals and item price histories. The year calendar follows the merchant and category filters. A period filter changes the trend and rankings while the calendar keeps the whole year in view.
 

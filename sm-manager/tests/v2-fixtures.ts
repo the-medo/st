@@ -125,6 +125,14 @@ export const ui: UiConfig = {
   printer_url: null,
   services: [
     {
+      name: "Shopping stats",
+      url: "/shopping-stats",
+      description: "Explore receipts, item prices and spending trends.",
+      category: "At home",
+      icon: "shopping",
+      tone: "amber",
+    },
+    {
       name: "Books",
       url: "https://books.example.test",
       description: "Your library",

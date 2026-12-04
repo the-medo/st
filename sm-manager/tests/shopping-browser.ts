@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 
 export async function verifyShoppingTooltips(page: Page, base: string) {
-  await page.goto(base + "/shopping-stats");
+  await page.goto(base);
+  const card = page.getByRole("region", { name: "Your services" })
+    .getByRole("link", { name: /Shopping stats/ });
+  assert.equal(await card.getAttribute("href"), "/shopping-stats");
+  assert.equal(await page.locator(".st-sidebar a[href='/shopping-stats']").count(), 0);
+  await card.click();
+  await page.waitForURL(base + "/shopping-stats");
   const plot = page.getByRole("slider", { name: "Spending by month" });
   const tooltip = page.getByRole("tooltip");
   await plot.waitFor();

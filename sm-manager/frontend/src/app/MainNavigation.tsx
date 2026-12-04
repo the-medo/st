@@ -328,7 +328,7 @@ export function MainNavigation({
                 className="nav-agents"
               />
             )}
-            {system.map((item) => (
+            {system.filter((item) => item.path !== "/shopping-stats").map((item) => (
               <DestinationLink
                 key={item.path}
                 item={item}
