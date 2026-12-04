@@ -413,6 +413,24 @@ try {
       ),
     ),
   );
+  const markdown = "# Colleague handoff\n\nRead the **deployment notes**.\n\n" +
+    "| Service | Status |\n| --- | --- |\n| API | Ready |\n\n![Flow](flow.svg)\n";
+  await page.getByRole("button", { name: "Save a file", exact: true }).click();
+  await page.getByLabel("Output files").setInputFiles([
+    { name: "handoff.md", mimeType: "text/markdown", buffer: Buffer.from(markdown) },
+    { name: "flow.svg", mimeType: "image/svg+xml",
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"></svg>') },
+  ]);
+  await page.getByRole("button", { name: "Save artifact", exact: true }).click();
+  const markdownFrame = page.frameLocator(".artifact-preview iframe");
+  await markdownFrame.getByRole("heading", { name: "Colleague handoff" }).waitFor();
+  assert.equal(await markdownFrame.locator("strong").innerText(), "deployment notes");
+  await markdownFrame.getByRole("cell", { name: "Ready" }).waitFor();
+  await markdownFrame.getByRole("img", { name: "Flow" }).evaluate((img: HTMLImageElement) => img.decode());
+  assert.equal(await page.locator(".artifact-preview iframe").getAttribute("sandbox"), "");
+  const download = await page.getByRole("link", { name: "Download", exact: true }).getAttribute("href");
+  assert.equal(await (await page.request.get(base + download)).text(), markdown);
+
   await excalidrawFlow(page, base, config, temporary);
   assert.deepEqual(errors, []);
   console.log(
