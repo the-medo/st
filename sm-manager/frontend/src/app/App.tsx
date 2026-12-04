@@ -12,6 +12,7 @@ import { Agents } from "../features/ovis/Agents";
 import { ShortcutIndicator } from "../components/ShortcutIndicator";
 import { useSidebarShortcuts } from "./useSidebarShortcuts";
 import { MainNavigation, navigation } from "./MainNavigation";
+const ShoppingStats = lazy(() => import("../features/shopping/ShoppingStats"));
 const TokenActivity = lazy(() => import("../features/token-activity/TokenActivity"));
 const Overview = lazy(() =>
   import("../features/Overview").then((m) => ({ default: m.Overview })),
@@ -58,6 +59,7 @@ export function App() {
   const { snapshot: monitor, projects } = useMonitor();
   const planner = location.pathname.startsWith("/planner/");
   const tokenActivity = location.pathname === "/agents/token-activity";
+  const monitorNotices = !tokenActivity && location.pathname !== "/shopping-stats";
   const agents = !tokenActivity && (
     location.pathname === "/agents" || location.pathname.startsWith("/agents/"));
   const notes =
@@ -136,13 +138,13 @@ export function App() {
             <Notice retry={config.refresh}>{config.error}</Notice>
           )}
           <Suspense fallback={<Notice>Loading page…</Notice>}>
-            {monitor.error && !tokenActivity && location.pathname !== "/" && (
+            {monitor.error && monitorNotices && location.pathname !== "/" && (
               <Notice retry={monitor.refresh}>
                 {monitor.error}. Showing any last known readings.
               </Notice>
             )}
-            {!tokenActivity && monitor.data?.stale && <Notice>Monitor samples are stale.</Notice>}
-            {!tokenActivity && location.pathname !== "/" &&
+            {monitorNotices && monitor.data?.stale && <Notice>Monitor samples are stale.</Notice>}
+            {monitorNotices && location.pathname !== "/" &&
               monitor.data?.warnings.map((w) => <Notice key={w}>{w}</Notice>)}
             <Routes>
               <Route
@@ -156,6 +158,7 @@ export function App() {
                 }
               />
               {[
+                ["shopping-stats", <ShoppingStats />],
                 ["overview", <Overview />],
                 ["artifacts", <Artifacts />],
                 ["projects", <Projects />],

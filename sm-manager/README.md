@@ -914,3 +914,13 @@ v2 gateway's loopback API; it supports machine selection, session inspection,
 plans, conversation history, prompt answers and explicit terminal input. Run
 these commands on the host or through an owner SSH session. See the
 [ST CLI guide](../stapp/docs/cli.md) for examples and connection details.
+
+## Shopping stats
+
+Open **Shopping stats** in the sidebar or under **More** on a phone. Opening the page refreshes Rohlík once per day. **Sync Rohlík** refreshes it on demand. The console service account uses its existing Codex Rohlík MCP login. If needed, sign in as that account with `codex -c 'mcp_servers.rohlik.url="https://mcp.rohlik.cz/mcp"' mcp login rohlik`. Set `shopping_codex_binary` in the private monitor configuration if the CLI lives outside the service PATH and `~/.local/bin`.
+
+The importer reconciles monthly counts against delivered receipts, saves completed months, and matches catalog photos by product ID. Amounts are historical CZK prices. The dashboard groups dates in Prague time and compares unit prices within the same unit. Choose **All years** for lifetime totals and item price histories. The year calendar follows the merchant and category filters. A period filter changes the trend and rankings while the calendar keeps the whole year in view.
+
+**Add purchase** accepts a merchant and an itemized receipt or just its total. Name rules apply in priority order, including to existing receipts. The Categories page and S.T.’s `shopping_categories` and `update_shopping_category` tools share versioned rules. An explicit category on a manual receipt takes priority. Items without a category or a matching rule appear in Uncategorized. Receipt-level adjustments and total-only purchases contribute to overall spending.
+
+Private receipts, category definitions, catalog photo URLs and sync checkpoints live in `shopping.sqlite` under the monitor’s configured data directory. Back up the SQLite database with its backup API or with the service stopped.

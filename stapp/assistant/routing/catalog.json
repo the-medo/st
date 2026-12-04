@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-03-v10-droid-delivery",
+  "catalog_version": "2026-12-04-shopping-stats",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
@@ -145,12 +145,15 @@
     },
     {
       "id": "shopping",
-      "description": "Real-world grocery shopping, carts, retailers, or buying real products for the user with money.",
+      "description": "Real-world shopping, groceries, carts, purchase history and rules that categorize spending or receipts.",
       "status": "existing-partial",
       "manuals": [
         "stapp/assistant/manuals/shopping.md"
       ],
-      "tools": [],
+      "tools": [
+        "shopping_categories",
+        "update_shopping_category"
+      ],
       "acknowledgement": "I’ll look into the shopping request."
     },
     {

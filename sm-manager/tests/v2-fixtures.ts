@@ -157,6 +157,11 @@ export function fixtureApi(url: URL, method: string) {
     return { notes: [], total: 0, limit: 100, offset: 0 };
   if (p === "/api/artifacts")
     return { artifacts: [], token: "synthetic-artifacts-token" };
+  if (p === "/api/shopping") return {
+    year: "2026", years: ["2026"], today: "2026-03-15", lastSync: "2026-03-15",
+    categories: [{ id: "other", name: "Uncategorized" }], rules: [], version: 0,
+    receipts: [], sync: { running: false, message: "" }, token: "fixture",
+  };
   if (p === "/api/wren")
     return { connected: false, pending: false, history: [], tokensPerTonne: 5_000_000_000, token: "fixture" };
   if (p === "/api/agent-token-activity") {

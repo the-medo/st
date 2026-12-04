@@ -72,7 +72,7 @@ automatically granted allowlist. Inspect actual runtime capability availability.
 | droid_house | Virtual property manual, originating device, live inventory and active build | Inspect and set virtual objects, queue and steer a build, check progress or return its replay URL. Preview, publish and undo use the owner CLI. |
 | display | `stapp/README.md`, view schemas, selected physical panel identity | `show_view`, `save_view`, `publish_app`, `st night`; arbitrary brightness is not implemented |
 | photos | `stapp/docs/immich.md`, album/search tool schemas, configured account scope | Existing list/search/show; cannot delete/upload photos or alter sharing |
-| shopping | `stapp/assistant/.agents/skills/shopping/SKILL.md`, configured Rohlík tool schemas and cart context | Search/cart when authorized; checkout remains a distinct operation |
+| shopping | `stapp/assistant/.agents/skills/shopping/SKILL.md`, configured Rohlík tool schemas and cart context | Search/cart when authorized; read and edit the versioned Shopping stats categories through the local console |
 | printing | Owner's `3d-print-stuff/AGENTS.md` and linked printer/material notes, selected job/model references | External setup: resolve registered project path; status/upload adapter still needed; physical print requires explicit request |
 | documents | Configured Paperless connector/manual, search terms and selected document references | External setup: homepage link/source alone supplies no document actions |
 | other | Common assistant instructions, small capability summaries and available discovery tools | General reasoning, research, unavailable capabilities, ambiguous or compound requests |
