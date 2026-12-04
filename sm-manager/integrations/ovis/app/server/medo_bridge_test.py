@@ -788,4 +788,128 @@ class AgyProviderTests(unittest.TestCase):
         self.assertIsNone(bridge.agy_sessions.transcript(self.conversation, entry))
 
 
+class CloseDoneTests(unittest.TestCase):
+    """Fake terminals and daemon only; nothing real is closed."""
+    codex, other, claude = '01234567-1234-1234-1234-123456789abc', '11234567-1234-1234-1234-123456789abc', 'claude:21234567-1234-1234-1234-123456789abc'
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        catalog_root = patch.object(bridge.sidebar, 'ROOT', self.root)
+        catalog_root.start()
+        self.addCleanup(catalog_root.stop)
+        self.now = 1_000_000.0
+        clock = patch.object(bridge.time, 'time', side_effect=lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.terminals = {}
+        self.chats = []
+        self.calls = []
+        self.status = 'idle'
+        self.daemon = Mock()
+        self.daemon.rpc.side_effect = lambda method, params: {'thread': {'status': {'type': self.status}}}
+
+    def chat(self, thread, address, *, done=True, state='idle', idle_for=3600, updated_ago=3 * 86400):
+        self.terminals[address] = {'address': address, 'name': 'ovis-' + address, 'state': 'live', 'pid': 7, 'turn': 3,
+                                   'title': thread, 'status': {'state': state}, 'status_ms': (self.now - idle_for) * 1000}
+        self.chats.append({'id': thread, 'paneId': address, 'done': done, 'updated': (self.now - updated_ago) * 1000})
+        organization_file = self.root / 'organization.json'
+        data = json.loads(organization_file.read_text()) if organization_file.exists() else {'revision': 0, 'projects': {}, 'done': {}}
+        if done: data['done'][thread] = True
+        organization_file.write_text(json.dumps(data))
+
+    def hc(self, *args):
+        self.calls.append(args[:2])
+        if args[0] == 'get': return dict(self.terminals[args[1]])
+        if args[0] in ('kill', 'rm'): return {}
+        raise AssertionError(args)
+
+    def sweep(self):
+        with patch.object(bridge, 'handle', return_value={'chats': self.chats}), \
+             patch.object(bridge.sidebar, 'hc', side_effect=self.hc), patch.object(bridge, 'Bridge', return_value=self.daemon):
+            return bridge.close_done(list(self.terminals.values()))
+
+    def closed(self):
+        return [address for command, address in self.calls if command == 'kill']
+
+    def test_closes_only_quiet_idle_terminals_of_done_conversations(self):
+        self.chat(self.codex, 't1')
+        self.chat(self.other, 't2', done=False)
+        self.chat(self.claude, 't3', state='working')
+        self.chat('31234567-1234-1234-1234-123456789abc', 't4', idle_for=60)
+        result = self.sweep()
+        self.assertEqual(result, {'closed': [self.codex], 'due': 1, 'waiting': 2})
+        self.assertEqual(self.calls[-2:], [('kill', 't1'), ('rm', 't1')])
+        self.daemon.rpc.assert_called_once_with('thread/read', {'threadId': self.codex, 'includeTurns': False})
+        self.daemon.process.terminate.assert_called_once()
+
+    def test_claude_and_antigravity_terminals_close_without_asking_codex(self):
+        self.chat(self.claude, 't3')
+        self.assertEqual(self.sweep()['closed'], [self.claude])
+        self.daemon.rpc.assert_not_called()
+
+    def test_a_turn_the_daemon_still_runs_keeps_the_terminal(self):
+        self.chat(self.codex, 't1')
+        self.status = 'active'
+        self.assertEqual(self.sweep()['closed'], [])
+        self.assertEqual(self.closed(), [])
+
+    def test_a_terminal_that_changed_since_the_list_is_left_for_the_next_sweep(self):
+        self.chat(self.codex, 't1')
+        listed = dict(self.terminals['t1'], turn=2)
+        with patch.object(bridge, 'handle', return_value={'chats': self.chats}), \
+             patch.object(bridge.sidebar, 'hc', side_effect=self.hc), patch.object(bridge, 'Bridge', return_value=self.daemon):
+            self.assertEqual(bridge.close_done([listed])['closed'], [])
+        self.assertEqual(self.closed(), [])
+
+    def test_a_terminal_already_gone_is_skipped(self):
+        self.chat(self.codex, 't1')
+        def gone(*args):
+            if args[0] == 'get': raise RuntimeError('no such terminal')
+            return self.hc(*args)
+        with patch.object(bridge, 'handle', return_value={'chats': self.chats}), \
+             patch.object(bridge.sidebar, 'hc', side_effect=gone), patch.object(bridge, 'Bridge', return_value=self.daemon):
+            self.assertEqual(bridge.close_done(list(self.terminals.values()))['closed'], [])
+
+    def test_grace_after_marking_and_a_day_after_reopening(self):
+        self.chat(self.codex, 't1')
+        bridge.lifecycle.mark(self.root, self.codex, True, now=self.now - 60)
+        self.assertEqual(self.sweep()['closed'], [])
+        self.now += bridge.lifecycle.GRACE
+        bridge.lifecycle.opened(self.root, self.codex, now=self.now)
+        self.assertEqual(self.sweep()['closed'], [])
+        self.now += bridge.lifecycle.KEEP
+        self.assertEqual(self.sweep()['closed'], [self.codex])
+
+    def test_older_done_marks_wait_a_day_after_the_last_activity(self):
+        self.chat(self.codex, 't1', updated_ago=3600)
+        self.chat(self.claude, 't3', updated_ago=2 * 86400)
+        self.assertEqual(self.sweep()['closed'], [self.claude])
+
+    def test_each_sweep_closes_a_bounded_batch_oldest_first(self):
+        for index in range(bridge.CLOSE_BATCH + 3):
+            self.chat(f'{index:08x}-1234-1234-1234-123456789abc', f't{index}', updated_ago=2 * 86400 + index)
+        result = self.sweep()
+        self.assertEqual(len(result['closed']), bridge.CLOSE_BATCH)
+        self.assertEqual(result['closed'][0], f'{bridge.CLOSE_BATCH + 2:08x}-1234-1234-1234-123456789abc')
+
+    def test_undone_conversations_lose_their_saved_times(self):
+        self.chat(self.codex, 't1', done=False)
+        bridge.lifecycle.mark(self.root, self.codex, True, now=self.now)
+        self.sweep()
+        self.assertEqual(bridge.lifecycle.load(self.root)['done'], {})
+
+    def test_opening_a_done_conversation_records_the_reopen(self):
+        self.chat(self.codex, 't1')
+        self.chat(self.other, 't2', done=False)
+        row = {'id': self.codex, 'cwd': str(self.root)}
+        for thread in (self.codex, self.other):
+            with patch.object(bridge.sidebar, 'checked_thread', return_value=(dict(row, id=thread), {'project': 'p', 'cwd': str(self.root), 'title': 'T'})), \
+                 patch.object(bridge.sidebar, 'config', return_value={'projects': []}), patch.object(bridge.assistant, 'owns', return_value=False), \
+                 patch.object(bridge, 'launch', return_value={'address': 't9', 'reused': False}):
+                bridge.handle({'operation': 'open', 'threadId': thread})
+        self.assertEqual(bridge.lifecycle.load(self.root)['opened'], {self.codex: self.now})
+
+
 if __name__=='__main__':unittest.main()
