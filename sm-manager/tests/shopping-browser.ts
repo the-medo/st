@@ -10,9 +10,19 @@ export async function verifyShoppingTooltips(page: Page, base: string) {
   const background = () =>
     plot.evaluate((el) => getComputedStyle(el).background);
   const idle = await background();
+  assert.equal(
+    await plot.evaluate((el) => getComputedStyle(el).colorScheme),
+    await page
+      .locator(".shopping-page")
+      .evaluate((el) => getComputedStyle(el).colorScheme),
+    "The spending chart follows the shopping page theme",
+  );
   await plot.hover();
   await tooltip.waitFor();
   assert.equal(await background(), idle);
+  const tipBackground = () =>
+    tooltip.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const chartTipBackground = await tipBackground();
   await plot.press("End");
   assert.match(await tooltip.innerText(), /March 2026\s+72 Kč\s+1 purchase/);
   await plot.press("Escape");
@@ -24,6 +34,7 @@ export async function verifyShoppingTooltips(page: Page, base: string) {
   await plot.press("Home");
   await day.hover();
   await tooltip.waitFor();
+  assert.equal(await tipBackground(), chartTipBackground);
   assert.match(await tooltip.innerText(), /Mar 3, 2026\s+72 Kč\s+1 purchase/);
   assert.equal(
     await day.getAttribute("aria-describedby"),
