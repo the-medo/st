@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 class WidgetApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        RefreshState.observe(this)
         PushNotifications.channel(this)
         // FCM starts this Application before delivering to the service on a cold process.
         preferences(this).getString("push-config", null)?.let { saved ->

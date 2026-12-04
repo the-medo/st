@@ -11,26 +11,27 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-// Load task rows on demand so a long overdue list cannot crowd the next weeks out of the widget update.
+// Both Upcoming widgets load rows on demand so a busy list cannot crowd later days out of the update.
 class TaskListService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory = TaskList(applicationContext,
-        intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID))
+        intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID),
+        if (intent.getStringExtra("kind") == Kind.UPCOMING.name) Kind.UPCOMING else Kind.TASKS)
 
-    private class TaskList(private val context: Context, private val widgetId: Int) : RemoteViewsFactory {
+    private class TaskList(private val context: Context, private val widgetId: Int, private val kind: Kind) : RemoteViewsFactory {
         private var rows = emptyList<TaskRow>()
         private var compact = false
 
         override fun onCreate() = Unit
         override fun onDestroy() { rows = emptyList() }
         override fun onDataSetChanged() {
-            val cached = preferences(context).getString("feed-TASKS", null)
+            val cached = preferences(context).getString("feed-$kind", null)
             val items = cached?.let { JSONObject(it).optJSONArray("rows") }
             rows = TaskRows.upcoming(items, Instant.now(), ZoneId.systemDefault(), Locale.getDefault())
             compact = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
                 .getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) in 1 until 220
         }
         override fun getCount() = rows.size
-        override fun getViewTypeCount() = 2
+        override fun getViewTypeCount() = 3
         override fun hasStableIds() = false
         override fun getItemId(position: Int) = position.toLong()
         override fun getLoadingView(): RemoteViews? = null
@@ -63,6 +64,11 @@ class TaskListService : RemoteViewsService() {
                 setContentDescription(R.id.check, "Complete $title, ${priority.caption} priority")
                 setOnClickFillInIntent(R.id.check, Intent().putExtra("task", task.getString("id"))
                     .putExtra("version", task.getString("version")))
+            }
+            is TaskRow.Event -> AgendaRows.render(context, row.event).apply {
+                fun dp(value: Int) = (value * context.resources.displayMetrics.density + .5f).toInt()
+                setViewPadding(R.id.event_row, dp(10), dp(3), dp(10), dp(2))
+                setOnClickFillInIntent(R.id.open, Intent().putExtra("path", row.event.path))
             }
             null -> null
         }

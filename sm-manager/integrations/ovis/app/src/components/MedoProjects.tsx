@@ -17,7 +17,7 @@ import { MEDO_READ_EVENT, medoActivityOf, useMedoReadState } from '../lib/medoRe
 import { useMedoFolderState } from '../lib/medoFolderState.ts';
 import { pageAddress, pageSearch } from '../lib/pageQuery.ts';
 import { copyText } from '../lib/clipboard.ts';
-import { savedConversationLink } from '../lib/savedConversation.ts';
+import { conversationLink } from '../lib/savedConversation.ts';
 
 type SidebarDrag = { kind: 'folder'; projectId: string; id: string } | { kind: 'chat'; projectId: string; id: string; folderId: string | null };
 type FolderPosition = NonNullable<MedoFolder['position']>;
@@ -213,7 +213,7 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
     finally { donePending.current.delete(chat.id); if (mounted.current) setSavingDone(new Set(donePending.current)); }
   };
   const copyConversation = async (chat: MedoChat, link: boolean) => {
-    const copied = await copyText(link ? savedConversationLink(window.location.href, chat.id) : chat.id);
+    const copied = await copyText(link ? conversationLink(window.location.href, chat.id) : chat.id);
     if (!mounted.current) return;
     setNotice(copied ? `Conversation ${link ? 'link' : 'ID'} copied` : '');
     setError(copied ? '' : 'Could not copy to the clipboard. Please try again.');

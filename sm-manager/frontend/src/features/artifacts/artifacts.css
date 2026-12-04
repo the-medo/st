@@ -572,55 +572,7 @@
   gap: 8px;
   font-size: 13px;
 }
-.st-app .artifact-conversation-dialog {
-  width: min(1100px, 94vw);
-  max-width: 94vw;
-  height: 90dvh;
-  max-height: 94dvh;
-  padding: 0;
-  overflow: hidden;
-}
-.artifact-conversation-dialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-.artifact-conversation-dialog > header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 18px 22px;
-}
-.artifact-conversation-dialog h2 {
-  margin: 0;
-  font-size: 18px;
-}
-.artifact-conversation-dialog header p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-.artifact-conversation-dialog .artifact-actions {
-  margin: 0;
-}
-.artifact-conversation-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 24px;
-  position: relative;
-}
-.artifact-conversation-body .chat-turn {
-  margin: 0 0 24px;
-}
 @media (max-width: 600px) {
-  .artifact-conversation-dialog > header {
-    flex-wrap: wrap;
-    padding: 14px;
-  }
-  .artifact-conversation-body {
-    padding: 16px;
-  }
   .artifact-project-picker {
     min-width: 0;
   }

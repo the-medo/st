@@ -6570,6 +6570,21 @@ live thread title takes over; history and model changes always require that live
 identity. All web instances sharing the catalog serialize launches through its
 `ovis-launch.lock` file.
 
+## S.T. conversation links
+
+Notification, Android widget and copied conversation links carry a stable conversation
+ID and an explicit `open=1` intent. An artifact's **Original conversation** action
+uses the same link, opening the normal chat directly and preserving Workmode;
+Back returns to the artifact. They use the sidebar's existing open operation to
+reuse the current session or resume that conversation, then show its normal composer. This follows
+[Paseo's approach to continuing existing conversations](https://paseo.sh/changelog)
+across mobile reconnects and session restarts. No code or visual assets were copied.
+Plain saved-history links remain passive and offer **Continue conversation** when
+the conversation can be opened. Archived and unavailable histories remain readable.
+Opening errors keep the history visible with a retry action; navigating away discards
+late navigation results. The resolved pane replaces the notification's landing entry
+so Back cannot reopen it in a loop. Opening never submits a message.
+
 ## Hosted S.T. appearance
 
 The S.T. integration supplies an optional host appearance to SettingsProvider.

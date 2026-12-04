@@ -157,6 +157,9 @@ export function useAddressBar({ savedThreadId = null, onSavedThreadChange, inbox
       create: newSessionOpen ? { kind: newTab ? "tab" : "workspace", cwd: newFields?.cwd ?? null, name: newFields?.name ?? null, agent: newFields?.agent ?? null } : null,
     };
     const leftSaved = writtenSaved.current !== null;
+    // A notification's saved ID resolves to its live pane. Replace that landing
+    // entry so Back does not revisit open=1 and reopen the same conversation.
+    const openedConversation = leftSaved && new URLSearchParams(pageSearch()).get('open') === '1';
     writtenSaved.current = null;
     const previous = writtenLink.current;
     writtenLink.current = link;
@@ -171,7 +174,7 @@ export function useAddressBar({ savedThreadId = null, onSavedThreadChange, inbox
     if (search === pageSearch()) return;
     const url = pageAddress(window.location.pathname, search, window.location.hash);
     const moved = leftSaved || (leftInbox ? inboxEnabled && link.pane !== null : previous !== null && !autoSelected && isNavigation(previous, link));
-    if (!popped && !settingsOpen && !newSessionOpen && moved) {
+    if (!popped && !settingsOpen && !newSessionOpen && moved && !openedConversation) {
       const state = leftInbox ? { [NAV_KEY]: true, [INBOX_FROM_KEY]: true } : { [NAV_KEY]: true };
       if (modeOn && !leftInbox) window.history.replaceState(fileLeft ? withoutFile(window.history.state) : window.history.state, "", url);
       else if (fileLeft && !kept && !leftInbox) window.history.replaceState(state, "", url);

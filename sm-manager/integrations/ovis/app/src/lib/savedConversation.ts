@@ -5,6 +5,7 @@ export function savedConversation(search: string): string | null {
 }
 export function withSavedConversation(search: string, id: string | null): string {
   const params = new URLSearchParams(search);
+  if (!id || params.get('saved') !== id) params.delete('open');
   if (id) {
     params.set('saved', id);
     for (const key of ['pane', 'ws', 'view', 'file']) params.delete(key);
@@ -13,10 +14,10 @@ export function withSavedConversation(search: string, id: string | null): string
   return value ? `?${value}` : '';
 }
 
-/** Keep the current app mount, but never share transient pane/settings state. */
-export function savedConversationLink(href: string, id: string): string {
+/** Open the conversation at the current app mount, without transient pane/settings state. */
+export function conversationLink(href: string, id: string): string {
   const url = new URL(href);
-  url.search = withSavedConversation('', id);
+  url.search = new URLSearchParams({ saved: id, open: '1' }).toString();
   url.hash = '';
   return url.href;
 }

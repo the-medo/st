@@ -1,4 +1,5 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/event_row"
     android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
     android:paddingTop="3dp" android:paddingBottom="2dp">
     <TextView android:id="@+id/day_heading" android:layout_width="match_parent" android:layout_height="wrap_content"

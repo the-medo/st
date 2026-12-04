@@ -83,15 +83,19 @@ class TapActivity : Activity() {
                 "add" -> WebLinks.open(this, conn, kind.page + if (kind == Kind.AGENTS) "?compose=1" else "?new=1")
                 "refresh" -> Updates.refresh(this, kind)
                 "item" -> {
+                    val hasTasks = kind == Kind.TASKS || kind == Kind.UPCOMING
                     val task = intent.getStringExtra("task")
                     val version = intent.getStringExtra("version")
-                    if (kind == Kind.TASKS && !task.isNullOrEmpty() && !version.isNullOrEmpty())
+                    if (hasTasks && !task.isNullOrEmpty() && !version.isNullOrEmpty())
                         Updates.complete(this, conn, task, version)
-                    else if (kind == Kind.TASKS && intent.hasExtra("openTask")) {
+                    else if (hasTasks && intent.hasExtra("openTask")) {
                         startActivity(Intent(this, TaskDetailActivity::class.java).setData(intent.data)
                             .putExtra("id", intent.getStringExtra("openTask")).putExtra("path", intent.getStringExtra("path"))
                             .putExtra("title", intent.getStringExtra("title")))
-                    } else intent.getStringExtra("path")?.takeIf { Uri.parse(it).path == kind.page }
+                    } else intent.getStringExtra("path")?.takeIf {
+                        val page = Uri.parse(it).path
+                        page == kind.page || (kind == Kind.UPCOMING && page == Kind.AGENDA.page)
+                    }
                         ?.let { WebLinks.open(this, conn, it) }
                 }
             }
