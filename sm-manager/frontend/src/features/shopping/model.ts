@@ -47,7 +47,7 @@ export type Item = {
   history: { receipt: Receipt; qty: number; amount: number }[];
 };
 export type Grain = "Day" | "Week" | "Month";
-export type Point = { date: string; value: number };
+export type Point = { date: string; value: number; purchases: number };
 export const day = 86400000;
 export const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const number = (n: number, precision = 2) =>
@@ -153,14 +153,19 @@ export function trend(
     const d = asDate(date);
     return iso(d.getTime() - ((d.getUTCDay() + 6) % 7) * day);
   };
-  const points = new Map<string, number>();
-  for (let t = +asDate(start); t <= +asDate(end); t += day)
-    points.set(group(iso(t)), 0);
-  for (const { receipt, spend } of orders) {
-    const g = group(receipt.date);
-    points.set(g, (points.get(g) ?? 0) + spend);
+  const points = new Map<string, Point>();
+  for (let t = +asDate(start); t <= +asDate(end); t += day) {
+    const date = group(iso(t));
+    if (!points.has(date)) points.set(date, { date, value: 0, purchases: 0 });
   }
-  return [...points].map(([date, value]) => ({ date, value }));
+  for (const { receipt, spend } of orders) {
+    const point = points.get(group(receipt.date));
+    if (point) {
+      point.value += spend;
+      point.purchases += 1;
+    }
+  }
+  return [...points.values()];
 }
 export const monthLabel = (month: string) =>
   dateLabel(month + "-01", { month: "long", year: "numeric" });

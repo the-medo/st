@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useCallback, useId, useState, type PointerEvent } from "react";
 import {
   asDate,
   activityLevel,
@@ -14,6 +14,11 @@ import {
   type Summary,
   type Receipt,
 } from "./model";
+
+import { ShoppingTooltip } from "./ShoppingTooltip";
+
+const purchaseCount = (n: number) =>
+  n === 1 ? "1 purchase" : n + " purchases";
 
 export function LineChart({
   points,
@@ -31,7 +36,10 @@ export function LineChart({
   grain?: Grain;
 }) {
   const uid = useId(),
-    [selected, select] = useState<number | null>(null);
+    [selected, select] = useState<number | null>(null),
+    [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+  const dismiss = useCallback(() => setAnchor(null), []);
+  const tipId = uid + "-reading";
   if (!points.length) return <p>No observations in this period.</p>;
   const idx = Math.min(selected ?? points.length - 1, points.length - 1),
     point = points[idx]!;
@@ -48,7 +56,9 @@ export function LineChart({
   const coords = points
     .map((p, i) => x(times[i]!) + "," + y(p.value))
     .join(" ");
-  function inspect(clientX: number, box: DOMRect) {
+  function inspect(event: PointerEvent<HTMLDivElement>) {
+    const { clientX } = event;
+    const box = event.currentTarget.getBoundingClientRect();
     const t =
       first +
       (last - first) *
@@ -79,6 +89,7 @@ export function LineChart({
             day: "numeric",
             year: "numeric",
           });
+  const price = money(point.value) + (unit === "Kč" ? "" : " / " + unit);
   return (
     <div className="shop-chart">
       <div className="shop-plot-grid">
@@ -87,30 +98,49 @@ export function LineChart({
           <span>{money((top + min) / 2, 0).replace(" Kč", "")}</span>
           <span>{money(min, 0).replace(" Kč", "")}</span>
         </div>
-        <button
-          type="button"
+        <div
+          role="slider"
+          tabIndex={0}
           className="shop-plot"
-          aria-label={label + ". Use left and right arrows to inspect points."}
+          aria-label={label}
+          aria-orientation="horizontal"
+          aria-valuemin={1}
+          aria-valuemax={points.length}
+          aria-valuenow={idx + 1}
+          aria-valuetext={reading + " · " + price}
+          aria-describedby={anchor ? tipId : undefined}
           onKeyDown={(e) => {
-            if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
-              e.preventDefault();
-              select(
-                Math.max(
-                  0,
-                  Math.min(
-                    points.length - 1,
-                    idx + (e.key === "ArrowLeft" ? -1 : 1),
-                  ),
-                ),
-              );
-            }
+            const next = {
+              ArrowLeft: idx - 1,
+              ArrowRight: idx + 1,
+              ArrowUp: idx + 1,
+              ArrowDown: idx - 1,
+              Home: 0,
+              End: points.length - 1,
+            }[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            select(Math.min(points.length - 1, Math.max(0, next)));
+            setAnchor(e.currentTarget);
           }}
-          onPointerMove={(e) =>
-            inspect(e.clientX, e.currentTarget.getBoundingClientRect())
-          }
-          onPointerDown={(e) =>
-            inspect(e.clientX, e.currentTarget.getBoundingClientRect())
-          }
+          onFocus={(e) => setAnchor(e.currentTarget)}
+          onBlur={dismiss}
+          onPointerEnter={(e) => {
+            if (e.pointerType === "touch") return;
+            setAnchor(e.currentTarget);
+            inspect(e);
+          }}
+          onPointerMove={(e) => {
+            if (anchor) inspect(e);
+          }}
+          onPointerDown={(e) => {
+            setAnchor(e.currentTarget);
+            inspect(e);
+          }}
+          onPointerCancel={dismiss}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== "touch") dismiss();
+          }}
         >
           <svg
             viewBox="0 0 100 100"
@@ -141,22 +171,34 @@ export function LineChart({
               y1="0"
               y2="100"
               stroke="currentColor"
-              strokeOpacity=".4"
+              strokeOpacity={anchor ? 0.7 : 0.36}
+              strokeDasharray="3 3"
               vectorEffect="non-scaling-stroke"
             />
           </svg>
           <i
             style={{ left: x(times[idx]!) + "%", top: y(point.value) + "%" }}
           />
-        </button>
+        </div>
+        {anchor && (
+          <ShoppingTooltip
+            id={tipId}
+            anchor={anchor}
+            x={x(times[idx]!) / 100}
+            y={y(point.value) / 100}
+            date={reading}
+            value={price}
+            detail={purchaseCount(point.purchases)}
+            dismiss={dismiss}
+          />
+        )}
       </div>
       <div className="shop-ticks">
         <span>{dateLabel(start ?? points[0]!.date)}</span>
         <span>{dateLabel(end ?? points.at(-1)!.date)}</span>
       </div>
-      <div className="shop-reading" aria-live="polite">
-        {reading} · {money(point.value)}
-        {unit !== "Kč" ? " / " + unit : ""}
+      <div className="shop-reading">
+        {reading} · {price}
       </div>
     </div>
   );
@@ -177,7 +219,10 @@ export function ShoppingCalendar({
 }) {
   const [metric, setMetric] = useState("Spend"),
     [picked, pick] = useState(""),
-    [calendarYear, setCalendarYear] = useState(today.slice(0, 4));
+    [calendarYear, setCalendarYear] = useState(today.slice(0, 4)),
+    [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const tipId = useId();
+  const dismiss = useCallback(() => setAnchor(null), []);
   const year = scope === "all" ? calendarYear : scope;
   const first = +asDate(year + "-01-01"),
     last = +asDate(year + "-12-31");
@@ -200,6 +245,8 @@ export function ShoppingCalendar({
       : (days.keys().next().value ??
         (year === today.slice(0, 4) ? today : year + "-12-31")),
     rows = days.get(date) ?? [];
+  const hoverDate = anchor?.dataset.date;
+  const hoverRows = days.get(hoverDate ?? "") ?? [];
   function grid(start: number, end: number) {
     const col = (d: number) => Math.floor(((d - first) / day + offset) / 7);
     const cols = col(end) - col(start) + 1,
@@ -230,7 +277,21 @@ export function ShoppingCalendar({
           }
           tabIndex={d === date ? 0 : -1}
           style={{ gridColumn: c, gridRow: weekday + 2 }}
-          onClick={() => pick(d)}
+          aria-describedby={hoverDate === d ? tipId : undefined}
+          onFocus={(e) => setAnchor(e.currentTarget)}
+          onBlur={dismiss}
+          onPointerEnter={(e) => {
+            if (e.pointerType !== "touch" && !e.currentTarget.disabled)
+              setAnchor(e.currentTarget);
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== "touch") dismiss();
+          }}
+          onPointerCancel={dismiss}
+          onClick={(e) => {
+            pick(d);
+            setAnchor(e.currentTarget);
+          }}
           onKeyDown={(e) => {
             const delta = (
               {
@@ -318,6 +379,29 @@ export function ShoppingCalendar({
         {grid(first, Date.UTC(+year, 5, 30))}
         {grid(Date.UTC(+year, 6, 1), last)}
       </div>
+      {anchor && hoverDate?.startsWith(year) && (
+        <ShoppingTooltip
+          id={tipId}
+          anchor={anchor}
+          date={dateLabel(hoverDate, {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })}
+          value={
+            metric === "Spend"
+              ? money(amount(hoverRows))
+              : purchaseCount(hoverRows.length)
+          }
+          detail={
+            metric === "Spend"
+              ? purchaseCount(hoverRows.length)
+              : money(amount(hoverRows)) + " spent"
+          }
+          dismiss={dismiss}
+        />
+      )}
       <div className="shop-map-foot">
         <div aria-live="polite">
           <strong>{dateLabel(date)}</strong> · {money(amount(rows))} ·{" "}

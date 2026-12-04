@@ -106,10 +106,10 @@ body {
   }
   /* Restored dashboards use their original controls from the shared stylesheet. */
   button:not(.workmode-toggle):not(
-      :where(#air-quality-section *, .history-panel *, .token-page *, .wren-panel *)
+      :where(#air-quality-section *, .history-panel *, .token-page *, .wren-panel *, .shopping-page *)
     ),
   input:not([type="checkbox"]),
-  select:not(:where(#air-quality-section *, .history-panel *, .token-page *)),
+  select:not(:where(#air-quality-section *, .history-panel *, .token-page *, .shopping-page *)),
   textarea {
     border: 1px solid #374556;
     border-radius: 3px;
@@ -123,7 +123,7 @@ body {
       sans-serif;
   }
   button:not(.workmode-toggle):not(
-      :where(#air-quality-section *, .history-panel *, .token-page *, .wren-panel *)
+      :where(#air-quality-section *, .history-panel *, .token-page *, .wren-panel *, .shopping-page *)
     ):hover:not(:disabled) {
     background: var(--hover-bg);
     border-color: var(--hover-line);
@@ -132,7 +132,7 @@ body {
     accent-color: var(--accent);
   }
   button[aria-pressed="true"]:not(
-      :where(#air-quality-section *, .history-panel *, .token-page *, .wren-panel *)
+      :where(#air-quality-section *, .history-panel *, .token-page *, .wren-panel *, .shopping-page *)
     ) {
     color: var(--selected-ink);
     background: var(--selected-bg);

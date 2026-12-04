@@ -160,7 +160,10 @@ export function fixtureApi(url: URL, method: string) {
   if (p === "/api/shopping") return {
     year: "2026", years: ["2026"], today: "2026-03-15", lastSync: "2026-03-15",
     categories: [{ id: "other", name: "Uncategorized" }], rules: [], version: 0,
-    receipts: [], sync: { running: false, message: "" }, token: "fixture",
+    receipts: [{
+      id: "fixture-receipt", date: "2026-03-03", merchant: "Test shop", total: 7200, charges: {},
+      lines: [{ key: "tea", name: "Fixture tea", qty: 2, unit: "pack", amount: 7200 }],
+    }], sync: { running: false, message: "" }, token: "fixture",
   };
   if (p === "/api/wren")
     return { connected: false, pending: false, history: [], tokensPerTonne: 5_000_000_000, token: "fixture" };

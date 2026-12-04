@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, RefreshCw } from "lucide-react";
+import {
+  ArrowUpRight,
+  ChartNoAxesCombined,
+  Package,
+  Plus,
+  ReceiptText,
+  RefreshCw,
+  Tags,
+} from "lucide-react";
 import { api } from "../../lib/api";
 import { Notice } from "../../components/Ui";
 import { dateLabel } from "../token-activity/calendar";
@@ -23,7 +31,12 @@ import { Shot, ItemExplorer, PurchaseHistory } from "./Details";
 import { CategoryEditor, PurchaseForm } from "./Editors";
 import "./shopping.css";
 
-const views = ["Overview", "Items", "Purchases", "Categories"] as const;
+const views = [
+  { name: "Overview", icon: ChartNoAxesCombined },
+  { name: "Items", icon: Package },
+  { name: "Purchases", icon: ReceiptText },
+  { name: "Categories", icon: Tags },
+] as const;
 const grains: Grain[] = ["Day", "Week", "Month"];
 function Overview({
   data,
@@ -138,14 +151,14 @@ function Overview({
           <header>
             <h2>Frequently bought</h2>
             <button className="shop-link" onClick={() => openItem("")}>
-              All items →
+              All items <ArrowUpRight size={13} aria-hidden="true" />
             </button>
           </header>
           <div>
-            {frequent.map((item, i) => (
+            {frequent.map((item) => (
               <button
                 key={item.key}
-                className={"shop-tile tint-" + i}
+                className="shop-tile"
                 onClick={() => openItem(item.key)}
               >
                 <Shot src={item.image} />
@@ -243,7 +256,7 @@ export default function ShoppingStats() {
     [report, setReport] = useState<Report | null>(null),
     [status, setStatus] = useState<Status>({ running: false, message: "" }),
     [error, setError] = useState("");
-  const [view, setView] = useState<(typeof views)[number]>("Overview"),
+  const [view, setView] = useState<(typeof views)[number]["name"]>("Overview"),
     [merchant, setMerchant] = useState("Rohlík"),
     [category, setCategory] = useState(""),
     [month, setMonth] = useState(""),
@@ -459,9 +472,14 @@ export default function ShoppingStats() {
         </p>
       )}
       <nav className="shop-tabs" aria-label="Shopping views">
-        {views.map((v) => (
-          <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
-            {v}
+        {views.map(({ name, icon: Icon }) => (
+          <button
+            key={name}
+            aria-pressed={view === name}
+            onClick={() => setView(name)}
+          >
+            <Icon size={15} aria-hidden="true" />
+            {name}
           </button>
         ))}
       </nav>
@@ -476,7 +494,7 @@ export default function ShoppingStats() {
       {view !== "Categories" && (
         <div className="shop-filters">
           <label>
-            Year
+            <span>Year</span>
             <select
               aria-label="Year"
               value={year}
@@ -493,7 +511,7 @@ export default function ShoppingStats() {
             </select>
           </label>
           <label>
-            Period
+            <span>Period</span>
             <select
               disabled={year === "all"}
               aria-label="Period"
@@ -516,7 +534,7 @@ export default function ShoppingStats() {
             </select>
           </label>
           <label>
-            Merchant
+            <span>Merchant</span>
             <select
               aria-label="Merchant"
               value={effectiveMerchant}
@@ -534,7 +552,7 @@ export default function ShoppingStats() {
             </select>
           </label>
           <label>
-            Category
+            <span>Category</span>
             <select
               aria-label="Category"
               value={category}

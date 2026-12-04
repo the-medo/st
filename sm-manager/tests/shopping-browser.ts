@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
+
+export async function verifyShoppingTooltips(page: Page, base: string) {
+  await page.goto(base + "/shopping-stats");
+  const plot = page.getByRole("slider", { name: "Spending by month" });
+  const tooltip = page.getByRole("tooltip");
+  await plot.waitFor();
+  await page.getByRole("heading", { name: "Shopping stats" }).hover();
+  const background = () =>
+    plot.evaluate((el) => getComputedStyle(el).background);
+  const idle = await background();
+  await plot.hover();
+  await tooltip.waitFor();
+  assert.equal(await background(), idle);
+  await plot.press("End");
+  assert.match(await tooltip.innerText(), /March 2026\s+72 Kč\s+1 purchase/);
+  await plot.press("Escape");
+  await tooltip.waitFor({ state: "hidden" });
+
+  const day = page.locator(
+    '.shop-cells button[data-date="2026-03-03"]:visible',
+  );
+  await plot.press("Home");
+  await day.hover();
+  await tooltip.waitFor();
+  assert.match(await tooltip.innerText(), /Mar 3, 2026\s+72 Kč\s+1 purchase/);
+  assert.equal(
+    await day.getAttribute("aria-describedby"),
+    await tooltip.getAttribute("id"),
+  );
+  await day.press("ArrowDown");
+  assert.match(await tooltip.innerText(), /Mar 4, 2026\s+0 Kč\s+0 purchases/);
+  await page.getByRole("heading", { name: "Shopping calendar" }).hover();
+  await tooltip.waitFor({ state: "hidden" });
+
+  await page
+    .locator(".shop-tabs")
+    .getByRole("button", { name: "Items" })
+    .click();
+  await page.getByRole("slider", { name: "Price per pack" }).focus();
+  await tooltip.waitFor();
+  assert.match(await tooltip.innerText(), /36 Kč \/ pack\s+1 purchase/);
+}

@@ -39,6 +39,7 @@ test("name rules aggregate matching lines while whole receipts include fees", ()
   expect(dairy.items[0]?.history.length).toBe(1);
   const points = trend(dairy.orders, "2025-03-29", "2025-03-31", "Day");
   expect(points.map((r) => r.value)).toEqual([0, 9000, 0]);
+  expect(points.map((r) => r.purchases)).toEqual([0, 1, 0]);
   expect(bounds("2024", "2024-02", "2026-01-01").end).toBe("2024-02-29");
 });
 

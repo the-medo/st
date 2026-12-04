@@ -56,11 +56,15 @@ export function ItemExplorer({
   const item = visible.find((i) => i.key === selected) ?? visible[0],
     history = item?.history ?? [],
     dates = [...new Set(history.map((h) => h.receipt.date))];
-  const prices = new Map<string, { qty: number; amount: number }>();
+  const prices = new Map<
+    string,
+    { qty: number; amount: number; purchases: number }
+  >();
   for (const h of history) {
-    const p = prices.get(h.receipt.date) ?? { qty: 0, amount: 0 };
+    const p = prices.get(h.receipt.date) ?? { qty: 0, amount: 0, purchases: 0 };
     p.qty += h.qty;
     p.amount += h.amount;
+    p.purchases += 1;
     prices.set(h.receipt.date, p);
   }
   return (
@@ -157,7 +161,11 @@ export function ItemExplorer({
             label={"Price per " + item.unit}
             points={[...prices]
               .reverse()
-              .map(([date, p]) => ({ date, value: p.amount / p.qty }))}
+              .map(([date, p]) => ({
+                date,
+                value: p.amount / p.qty,
+                purchases: p.purchases,
+              }))}
           />
           <div className="shop-tablewrap">
             <table>
