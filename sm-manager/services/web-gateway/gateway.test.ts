@@ -445,7 +445,7 @@ test("widget reads and completions use the private identity and a fixed upstream
   } finally { gateway.stop(true); backend.stop(true); }
 });
 
-test("Wren card endpoints require the owner and reach the monitor with a private host", async () => {
+test("Wren and shopping endpoints require the owner and reach the monitor with a private host", async () => {
   const backend = Bun.serve({ hostname: "127.0.0.1", port: 0,
     fetch: (r) => Response.json({ host: r.headers.get("host"), path: new URL(r.url).pathname }),
   });
@@ -455,7 +455,10 @@ test("Wren card endpoints require the owner and reach the monitor with a private
       const gateway = createGateway({ port: 0, monitorOrigin: base, ovisOrigin: base,
         publicOrigin: "https://st.example.test", ownerLogin });
       try {
-        for (const [path, method] of [["/api/wren", "GET"], ["/api/wren/offset", "POST"]] as const) {
+        for (const [path, method] of [
+          ["/api/wren", "GET"], ["/api/wren/offset", "POST"],
+          ["/api/shopping", "GET"], ["/api/shopping/categories", "GET"], ["/api/shopping/purchases", "POST"],
+        ] as const) {
           const url = `http://127.0.0.1:${gateway.port}${path}`;
           for (const login of ["", "guest@example.test", "owner@example.test"]) {
             const r = await fetch(url, { method, headers: { host: "st.example.test", "tailscale-user-login": login } });

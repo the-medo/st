@@ -22,6 +22,7 @@ import {
   MoreHorizontal,
   NotebookPen,
   PanelsTopLeft,
+  ShoppingBasket,
   Wind,
   X,
 } from "lucide-react";
@@ -44,11 +45,13 @@ export const navigation = [
   ["containers", "Containers", "containers", "N"],
   ["github", "GitHub", "github", "G"],
   ["storage", "Storage", "storage", "S"],
+  ["shopping-stats", "Shopping stats", "shopping", "B"],
   ["notes", "Notes", "notes", "E"],
   ["zed", "Zed", "/zed.svg", "Z"],
   ["dbs", "DBs", "/db.svg", "D"],
 ] as const;
 const icons = {
+  shopping: ShoppingBasket,
   artifacts: ArtifactIcon,
   overview: LayoutDashboard,
   projects: FolderGit2,
@@ -325,7 +328,7 @@ export function MainNavigation({
                 className="nav-agents"
               />
             )}
-            {system.map((item) => (
+            {system.filter((item) => item.path !== "/shopping-stats").map((item) => (
               <DestinationLink
                 key={item.path}
                 item={item}

@@ -56,6 +56,7 @@ def services(config, *, console=False):
     if console:
         services.extend(deployed_services(services))
         services.extend([
+            dict(name="Shopping stats", url="/shopping-stats", description="Explore receipts, item prices and spending trends.", category="At home", icon="shopping", tone="amber"),
             dict(name="Notes", url="/notes", description="Open your notebooks and pinned notes.", category="Organize", icon="notes", tone="amber"),
             dict(name="Artifacts", url="/artifacts", description="Browse saved diagrams, reports and files.", category="Library", icon="artifacts", tone="blue"),
         ])

@@ -1,0 +1,8 @@
+{"id":"shop-stats-en-1","transcript":"In Shopping stats, file any Star Wars booster purchases under trading cards.","expected_route":"shopping","language":"en","tag":"category-rule"}
+{"id":"shop-stats-en-2","transcript":"Rename my receipt category Household to Home supplies.","expected_route":"shopping","language":"en","tag":"category-rename"}
+{"id":"shop-stats-en-3","transcript":"Remind me on Tuesday to buy milk.","expected_route":"planner","language":"en","tag":"neighbor"}
+{"id":"shop-stats-en-4","transcript":"What is the difference between a solstice and an equinox?","expected_route":"other","language":"en","tag":"outside"}
+{"id":"shop-stats-cs-1","transcript":"Ve statistikách nákupů zařaď všechny kartičky Star Wars do sběratelství.","expected_route":"shopping","language":"cs","tag":"category-rule"}
+{"id":"shop-stats-cs-2","transcript":"Přejmenuj kategorii mých nákupů z domácnosti na vybavení bytu.","expected_route":"shopping","language":"cs","tag":"category-rename"}
+{"id":"shop-stats-cs-3","transcript":"Ulož mi poznámku, že ten nový čaj chutná po citronu.","expected_route":"notes","language":"cs","tag":"neighbor"}
+{"id":"shop-stats-cs-4","transcript":"Ukaž mi album fotek z poslední dovolené.","expected_route":"photos","language":"cs","tag":"neighbor"}

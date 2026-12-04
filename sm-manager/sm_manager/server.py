@@ -15,6 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .shopping import http as shopping_http
+from .shopping.ledger import Ledger
+from .shopping.sync import Sync
 from .collector import Collector, cleanup_plan
 from .air_quality import AirQuality
 from .config import config_path
@@ -75,6 +78,8 @@ def read_faceplate_frame(path):
 
 def handler_for(collector, config, air_quality=None, night_control=night_request, github=None, token_activity=None, wren_offsets=None):
     github = github if github is not None else GitHubDashboard(config)
+    shopping = Ledger(config.get("data_dir", config_path().parent))
+    shopping_sync = Sync(shopping, config.get("shopping_codex_binary"))
     wren_session = secrets.token_urlsafe(32)
     token = secrets.token_urlsafe(32)
     dave = DaveBridge(config["dave_port"], config["dave_credentials_path"]) if config.get("dave_port") else None
@@ -113,7 +118,7 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                 # Ovis renders local file blobs and runs syntax/diff workers. These
                 # capabilities apply only to the v2 app, not sandboxed project icons.
                 policy = policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
-                policy = policy.replace("img-src 'self' data:", "img-src 'self' data: blob:")
+                policy = policy.replace("img-src 'self' data:", "img-src 'self' data: blob: https://cdn.rohlik.cz")
                 policy += "; worker-src 'self' blob:; font-src 'self' data:; media-src 'self' blob: data:"
             url = urlsplit(self.path)
             if (not icon and status == 200 and content_type.startswith("text/html") and
@@ -272,6 +277,8 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
             path = urlsplit(self.path).path
             if path.startswith("/api/wren/"):
                 return self.wren(path)
+            if shopping_http.request(self, shopping, shopping_sync, token):
+                return
             if artifact_http.request(self, config, token):
                 return
             if urlsplit(self.path).path == "/api/assistant":
@@ -312,6 +319,8 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
         def do_GET(self):
             if error := self.access_error():
                 return self.respond(403, {"error": error})
+            if shopping_http.request(self, shopping, shopping_sync, token):
+                return
             if artifact_http.request(self, config, token):
                 return
             url = urlsplit(self.path)
