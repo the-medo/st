@@ -50,6 +50,12 @@ directory. After successful ingestion Paperless removes the inbox copy and
 keeps the original under its managed `media` directory. Existing NAS folders
 are not scanned. Do not manually reorganize or delete managed media files.
 
+Paperless 3.x accepts a byte-identical file again unless
+`PAPERLESS_CONSUMER_DELETE_DUPLICATES=true`. The installer sets it, so a
+file matching an existing original or archive checksum, including one in the
+trash, is rejected and its inbox copy removed. A rejected mail attachment marks
+its mail as failed in Processed Mail, so it is not fetched again.
+
 The NAS inbox is polled every 15 seconds and a file must remain unchanged for
 10 seconds before ingestion. Nested inbox folders are supported. OCR languages
 are configured with `--ocr`, for example `eng+ces+slk`. One worker with two
@@ -179,6 +185,15 @@ idle_once). It re-enables the rule after two consecutive empty-queue checks and
 disables its own timer, and starts a fresh backup. It checks both tracked tasks and the Redis broker queues,
 including untracked Gmail label callbacks. Monitor the timer and its state file
 if a worker is interrupted; do not assume a stale task record will clear itself.
+
+An empty queue does not prove every mail was labeled. Paperless keeps Celery
+results, including each mail's chord counter, for one hour. A mail whose
+attachments are consumed more than an hour after it was queued never runs its
+label callback and is fetched again when the rule resumes. The 2026-11-23 backlog
+lost about 950 callbacks this way and imported 1,434 duplicate documents.
+Keep duplicate rejection enabled: re-fetched attachments are then rejected and
+their mails recorded instead of imported again. Prefer backlog batches that the
+single worker can consume within an hour.
 
 Verify address/attachment handling with:
 
