@@ -240,6 +240,16 @@ launcher updates. Diagnose screen/controller detection with
 account. Launcher checks use `python3 tests/doom_launcher.py -v` and require
 neither a physical display nor a gamepad.
 
+## Devices
+
+S.T. keeps a knowledgebase of owned devices: details and warranty in its
+database, manuals and invoices in Paperless, and one note per device in the
+**Devices** notebook. Use the SM Manager **Devices** page, the
+[`st devices` commands](docs/cli.md#devices), or ask the assistant
+(“when does the NAS warranty end?”). Agents add devices from product links and
+answer questions from the manuals with the `st-devices` skill in
+`.agents/skills/`.
+
 ## Optional integrations
 
 ### Immich photos
