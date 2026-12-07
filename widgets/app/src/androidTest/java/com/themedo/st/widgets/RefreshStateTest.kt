@@ -24,7 +24,7 @@ class RefreshStateTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val manager = WorkManager.getInstance(context)
-    private val kinds = listOf(Kind.AGENDA, Kind.TASKS, Kind.UPCOMING, Kind.AGENTS)
+    private val kinds = listOf(Kind.AGENDA, Kind.TASKS, Kind.UPCOMING, Kind.AGENTS, Kind.USAGE)
     private lateinit var host: AppWidgetHost
     private val views = mutableMapOf<Kind, AppWidgetHostView>()
 
@@ -43,7 +43,7 @@ class RefreshStateTest {
             host = AppWidgetHost(context, 5354)
             host.startListening()
             val widgets = AppWidgetManager.getInstance(context)
-            listOf(AgendaWidget::class.java, TasksWidget::class.java, UpcomingWidget::class.java, AgentsWidget::class.java)
+            listOf(AgendaWidget::class.java, TasksWidget::class.java, UpcomingWidget::class.java, AgentsWidget::class.java, UsageWidget::class.java)
                 .zip(kinds).forEach { (provider, kind) ->
                     val id = host.allocateAppWidgetId()
                     assertTrue(widgets.bindAppWidgetIdIfAllowed(id, ComponentName(context, provider), Bundle().apply {
@@ -107,6 +107,34 @@ class RefreshStateTest {
                 .any { it.state.isFinished }
         }
         await { idle(Kind.AGENTS) && status(Kind.AGENTS).startsWith("Offline · tap to retry") }
+    }
+
+    @Test fun usageRefreshKeepsItsCacheAndRunsIndependently() {
+        queue("usage")
+        instrumentation.runOnMainSync { Updates.refresh(context, Kind.USAGE, manual = true) }
+        await { loading(Kind.USAGE) }
+        assertFalse(RefreshState.isRefreshing(Kind.AGENTS))
+        assertFalse(RefreshState.isRefreshing(Kind.TASKS))
+        manager.cancelUniqueWork("refresh-usage").result.get(10, TimeUnit.SECONDS)
+        await { idle(Kind.USAGE) }
+        instrumentation.runOnMainSync { Updates.refresh(context, Kind.USAGE, manual = true) }
+        await { idle(Kind.USAGE) && status(Kind.USAGE).startsWith("Offline · tap to retry") }
+        assertEquals("{\"rows\":[],\"at\":1}", preferences(context).getString("feed-USAGE", null))
+    }
+
+    @Test fun periodButtonSwitchesOfflineAndSurvivesWidgetRedraws() {
+        val widget = views.getValue(Kind.USAGE)
+        fun button() = widget.findViewById<TextView>(R.id.usage_period)
+        instrumentation.runOnMainSync {
+            assertEquals("Weekly", button().text.toString())
+            assertTrue(button().performClick())
+        }
+        await { button().text.toString() == "Session" }
+        instrumentation.runOnMainSync { Widgets.redraw(context, Kind.USAGE) }
+        assertEquals(UsagePeriod.SESSION, UsageWidget.period(context, widget.appWidgetId))
+        instrumentation.runOnMainSync { assertTrue(button().performClick()) }
+        await { button().text.toString() == "Weekly" }
+        assertTrue(status(Kind.USAGE).startsWith("Offline"))
     }
 
     private fun queue(group: String): OneTimeWorkRequest {

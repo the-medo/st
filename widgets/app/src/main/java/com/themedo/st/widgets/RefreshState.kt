@@ -36,7 +36,11 @@ object RefreshState {
         }
     }
 
-    private val groups = listOf(Group("planner", listOf(Kind.AGENDA, Kind.TASKS, Kind.UPCOMING)), Group("agents", listOf(Kind.AGENTS)))
+    private val groups = listOf(
+        Group("planner", listOf(Kind.AGENDA, Kind.TASKS, Kind.UPCOMING)),
+        Group("agents", listOf(Kind.AGENTS)), Group("usage", listOf(Kind.USAGE))
+    )
+    fun kinds(name: String?) = groups.firstOrNull { it.name == name }?.kinds.orEmpty()
     private fun group(kind: Kind) = groups.firstOrNull { kind in it.kinds }
 
     fun isRefreshing(kind: Kind) = group(kind)?.busy == true
@@ -44,7 +48,7 @@ object RefreshState {
     // Application-scoped observers also recover the indicator after process recreation.
     fun observe(c: Context) = groups.forEach { it.observe(c.applicationContext) }
 
-    fun enqueue(context: Context, kind: Kind, afterWrite: Boolean) {
+    fun enqueue(context: Context, kind: Kind, afterWrite: Boolean, manual: Boolean) {
         val c = context.applicationContext
         val group = group(kind) ?: return
         val start = Runnable {
@@ -54,7 +58,7 @@ object RefreshState {
             val generation = ++group.generation
             group.show(c, true)
             val job = OneTimeWorkRequest.Builder(RefreshWorker::class.java)
-                .setInputData(Data.Builder().putString("group", group.name).build()).build()
+                .setInputData(Data.Builder().putString("group", group.name).putBoolean("manual", manual).build()).build()
             try {
                 val operation = WorkManager.getInstance(c).enqueueUniqueWork("refresh-${group.name}",
                     if (afterWrite) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, job)

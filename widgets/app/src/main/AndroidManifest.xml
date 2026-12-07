@@ -43,9 +43,26 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/agents" />
         </receiver>
+        <receiver android:name=".UsageWidget" android:label="@string/agent_usage" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/usage" />
+        </receiver>
+        <activity android:name=".GalleryPickerActivity" android:exported="false" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <receiver android:name=".GalleryWidget" android:label="@string/gallery" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/gallery" />
+        </receiver>
         <receiver android:name=".MobileWidget" android:label="@string/mobile_mode" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/mobile_mode" />
+        </receiver>
+        <activity android:name=".AddNoteActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+        <receiver android:name=".AddNoteWidget" android:label="@string/add_note" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/add_note" />
         </receiver>
         <receiver android:name=".MicWidget" android:label="@string/mic" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

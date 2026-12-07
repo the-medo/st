@@ -445,6 +445,46 @@ test("widget reads and completions use the private identity and a fixed upstream
   } finally { gateway.stop(true); backend.stop(true); }
 });
 
+test("gallery widget reads use the paired owner and only the dedicated gallery routes", async () => {
+  const id = "550e8400-e29b-41d4-a716-446655440000";
+  const requests: string[] = [];
+  const page = {items: [{id, name: "test.jpg", data: "thumb"}], nextCursor: null};
+  const backend = Bun.serve({hostname: "127.0.0.1", port: 0, fetch(request) {
+    const url = new URL(request.url);
+    requests.push(url.pathname + url.search);
+    if (request.headers.get("authorization") !== "Bearer fixture") return new Response(null, {status: 401});
+    if (url.pathname.endsWith("/photos")) return Response.json(page);
+    if (url.pathname.endsWith("/next")) return Response.json(null);
+    if (url.searchParams.get("cached") === "1") return Response.json({id});
+    return new Response("private upstream error", {status: 502});
+  }});
+  const base = `http://127.0.0.1:${backend.port}`;
+  const gateway = createGateway({publicOrigin: "https://console.example", port: 0, monitorOrigin: base, ovisOrigin: base,
+    stappOrigin: base, stappToken: "fixture", ownerLogin: "owner", ownerAuth: {origin: "https://identity.example", sessionSecret: "x".repeat(32)}});
+  const call = (path: string, extra: Record<string,string> = {}, method = "GET") => fetch(
+    `http://127.0.0.1:${gateway.port}/api/widgets/gallery/${path}`, {method,
+      headers: {host: "identity.example", "tailscale-user-login": "owner", "x-st-widget": "1", ...extra}});
+  try {
+    expect((await call("photos", {"tailscale-user-login": "guest"})).status).toBe(403);
+    expect((await call("photos", {"x-st-widget": ""})).status).toBe(403);
+    expect((await call("photo?id=invalid")).status).toBe(400);
+    expect((await call("next?previous=invalid")).status).toBe(400);
+    expect((await call("photos?cursor=")).status).toBe(400);
+    expect((await call("photos", {}, "POST")).status).toBe(405);
+    expect(requests).toEqual([]);
+    const photos = await call("photos?cursor=a%2Bb&album=other");
+    expect(photos.headers.get("cache-control")).toBe("no-store");
+    expect(await photos.json()).toEqual(page);
+    expect(await (await call("next?previous=" + id)).json()).toEqual({photo: null});
+    expect(await (await call("photo?id=" + id + "&cached=1")).json()).toEqual({photo: {id}});
+    const error = await call("photo?id=" + id);
+    expect(error.status).toBe(502);
+    expect(await error.json()).toEqual({error: "Gallery unavailable"});
+    expect(requests).toEqual(["/api/asset/gallery/photos?cursor=a%2Bb", "/api/asset/gallery/next?previous=" + id,
+      "/api/asset/gallery/photo/" + id + "?cached=1", "/api/asset/gallery/photo/" + id]);
+  } finally { gateway.stop(true); backend.stop(true); }
+});
+
 test("Wren and shopping endpoints require the owner and reach the monitor with a private host", async () => {
   const backend = Bun.serve({ hostname: "127.0.0.1", port: 0,
     fetch: (r) => Response.json({ host: r.headers.get("host"), path: new URL(r.url).pathname }),

@@ -824,6 +824,24 @@ class Daemon(unittest.TestCase):
             json.loads(self.http("/api/frame", "test-panel")[0])["display"], "SCR-SM1"
         )
 
+    def test_quick_note_retry_creates_one_note(self):
+        payload = {"client_id": str(uuid.uuid4()), "title": "Supplies", "body": "Supplies\nPick up envelopes"}
+        def create():
+            req = urllib.request.Request(
+                self.url + "/api/notes", data=json.dumps(payload).encode(),
+                headers={"Authorization": "Bearer test-panel", "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req) as response:
+                return json.load(response)
+
+        note = create()
+        self.assertEqual(note["notebook_name"], "Inbox")
+        self.assertEqual(note["content_md"], payload["body"])
+        self.assertEqual(create()["id"], note["id"])
+        self.assertEqual(json.loads(self.http("/api/notes/sidebar", "test-panel")[0])["counts"]["all"], 1)
+        payload["client_id"] = str(uuid.uuid4())
+        self.assertNotEqual(create()["id"], note["id"])
+
     def test_notes_http_api_and_attachments(self):
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/api/notes",

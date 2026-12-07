@@ -157,6 +157,56 @@ async fn snapshot(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, Htt
     auth(&a, &h)?;
     Ok(Json(display_snapshot(&a).await.map_err(err)?))
 }
+async fn gallery_next(
+    State(a): State<App>,
+    h: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, HttpError> {
+    auth(&a, &h)?;
+    let previous = params
+        .get("previous")
+        .map(|id| uuid::Uuid::parse_str(id))
+        .transpose()
+        .map_err(err)?;
+    gallery_response(
+        "gallery_next",
+        json!({"previous":previous.map(|id| id.to_string())}),
+    )
+    .await
+}
+async fn gallery_page(
+    State(a): State<App>,
+    h: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, HttpError> {
+    auth(&a, &h)?;
+    let cursor = params.get("cursor");
+    if cursor.is_some_and(|s| s.is_empty() || s.len() > 1024) {
+        return Err(err("Invalid gallery cursor"));
+    }
+    gallery_response("gallery_page", json!({"cursor":cursor})).await
+}
+async fn gallery_photo(
+    State(a): State<App>,
+    h: HeaderMap,
+    Param(id): Param<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Response, HttpError> {
+    auth(&a, &h)?;
+    let id = uuid::Uuid::parse_str(&id).map_err(err)?;
+    let cached = params.get("cached").is_some_and(|s| s == "1");
+    gallery_response(
+        "gallery_photo",
+        json!({"id":id.to_string(), "cached":cached}),
+    )
+    .await
+}
+async fn gallery_response(name: &str, args: Value) -> Result<Response, HttpError> {
+    let value = photos::request(&json!({"name":name, "args":args}))
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(value)).into_response())
+}
 async fn replay_release(
     Param(revision): Param<String>,
 ) -> Result<axum::response::Html<String>, StatusCode> {
@@ -785,6 +835,9 @@ async fn main() -> Result<()> {
         .route("/api/planner", get(planner_read).post(planner_write))
         .route("/api/events", get(updates))
         .route("/api/frame", get(frame).post(upload_frame))
+        .route("/api/asset/gallery/next", get(gallery_next))
+        .route("/api/asset/gallery/photos", get(gallery_page))
+        .route("/api/asset/gallery/photo/{id}", get(gallery_photo))
         .route("/api/asset/{kind}/{name}", get(asset))
         .route(
             "/droid-world/replay-release/{revision}/index.html",

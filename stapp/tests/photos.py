@@ -1,5 +1,6 @@
 """Real daemon/CLI with an isolated mock Immich server; no live libraries touched."""
 
+import base64
 import importlib.util
 import json
 import os
@@ -37,7 +38,12 @@ class Photos(unittest.TestCase):
         self.data = Path(self.temp.name)
         self.requests = []
         self.response_code = 200
+        self.missing = set()
         self.visibility = "timeline"
+        self.albums = [{"id": ASSET, "albumName": "Holiday", "assetCount": 1}]
+        self.gallery_assets = []
+        self.gallery_cursor = None
+        self.asset_albums = []
         test = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -57,10 +63,15 @@ class Photos(unittest.TestCase):
                     "/api/server/ping": {"res": "pong"},
                     "/api/server/version": {"major": 3, "minor": 4, "patch": 2},
                     "/api/users/me": {"name": "Test owner"},
-                    "/api/albums": [{"id": ASSET, "albumName": "Holiday", "assetCount": 1}],
-                    "/api/assets/" + ASSET: {"visibility": test.visibility},
+                    "/api/albums": test.albums,
+                    "/api/search/random": test.gallery_assets,
+                    "/api/assets/" + ASSET: {"visibility": test.visibility, "type": "IMAGE"},
                 }.get(self.path, {"assets": {"items": [{"id": ASSET, "originalFileName": "beach.jpg", "type": "IMAGE"}], "nextPage": "2", "total": 1}})
-                self.send_response(test.response_code)
+                if self.path == "/api/search/metadata" and "filter" in body:
+                    data = {"assets": {"items": test.gallery_assets, "nextCursor": test.gallery_cursor}}
+                if self.path.startswith("/api/albums?assetId="):
+                    data = test.asset_albums
+                self.send_response(404 if self.path in test.missing else test.response_code)
                 if test.response_code == 302:
                     self.send_header("Location", test.api + "/do-not-follow")
                 self.end_headers()
@@ -129,6 +140,75 @@ class Photos(unittest.TestCase):
         with self.assertRaises(Exception):
             self.tool("photos_show", id="../../secrets")
         self.assertFalse((self.data / "photos").exists())
+
+    def test_gallery_serves_only_album_previews_and_skips_current_photo(self):
+        path = "/api/asset/gallery/next"
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            self.http(path)
+        with denied.exception as response:
+            self.assertEqual(response.status, 401)
+        self.assertEqual(self.requests, [])
+        self.assertIsNone(json.loads(self.http(path, "test-panel")[0]))
+        self.assertEqual([r[0] for r in self.requests], ["/api/albums"])
+
+        album_id = "550e8400-e29b-41d4-a716-446655440001"
+        other = "550e8400-e29b-41d4-a716-446655440002"
+        self.albums.append({"id": album_id, "albumName": "Faceplate"})
+        self.asset_albums = [{"id": album_id}]
+        first = {"id": ASSET, "type": "IMAGE", "visibility": "timeline"}
+        self.gallery_assets = [first, dict(first, id=other, visibility="archive")]
+        body, headers = self.http(path + "?previous=" + ASSET, "test-panel")
+        self.assertIn("no-store", headers["Cache-Control"])
+        self.assertEqual(json.loads(body), {"id": other, "data": base64.b64encode(JPEG).decode()})
+        self.assertEqual(self.requests[-3], ("/api/search/random", "private-test-key", {
+            "size": 2, "filter": {"albumIds": {"any": [album_id]}, "type": {"eq": "IMAGE"},
+                                  "visibility": {"in": ["timeline", "archive"]}, "trashedAt": {"eq": None}}}))
+        self.assertEqual(self.requests[-1][0], f"/api/assets/{other}/thumbnail?size=preview")
+        self.asset_albums = []
+        self.assertIsNone(json.loads(self.http(path, "test-panel")[0]))
+        self.assertEqual(self.requests[-1][0], "/api/albums?assetId=" + other)
+        self.gallery_assets = [first]
+        self.assertIsNone(json.loads(self.http(path + "?previous=" + ASSET, "test-panel")[0]))
+        self.asset_albums = [{"id": album_id}]
+        self.assertEqual(json.loads(self.http(path + "?previous=" + ASSET, "test-panel")[0]), {"id": ASSET})
+        self.assertEqual(self.requests[-1][0], "/api/albums?assetId=" + ASSET)
+        for ineligible in [[], [dict(first, type="VIDEO")], [dict(first, visibility="locked")], [dict(first, isTrashed=True)]]:
+            self.gallery_assets = ineligible
+            self.assertIsNone(json.loads(self.http(path, "test-panel")[0]))
+            self.assertEqual(self.requests[-1][0], "/api/search/random")
+        self.assertFalse((self.data / "photos").exists())
+
+    def test_gallery_picker_and_pins_stay_in_the_dedicated_album(self):
+        page = "/api/asset/gallery/photos?cursor=test-token"
+        pin = "/api/asset/gallery/photo/" + ASSET
+        album_id = "550e8400-e29b-41d4-a716-446655440001"
+        asset = {"id": ASSET, "type": "IMAGE", "visibility": "archive", "originalFileName": "fixture.jpg"}
+        self.albums.append({"id": album_id, "albumName": "Faceplate"})
+        self.gallery_assets = [asset, dict(asset, visibility="locked"), dict(asset, isTrashed=True), dict(asset, type="VIDEO")]
+        self.gallery_cursor = "another-page"
+        for path in (page, pin):
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                self.http(path)
+            denied.exception.close()
+        self.assertFalse(self.requests)
+        self.assertEqual(json.loads(self.http(page, "test-panel")[0])["items"], [])
+        self.assertIsNone(json.loads(self.http(pin, "test-panel")[0]))
+        self.assertFalse(any("thumbnail?" in path for path, _, _ in self.requests))
+        self.asset_albums = [{"id": album_id}]
+        result = json.loads(self.http(page, "test-panel")[0])
+        self.assertEqual(result, {"items": [{"id": ASSET, "name": "fixture.jpg", "data": base64.b64encode(JPEG).decode()}],
+                                  "nextCursor": "another-page"})
+        query = next(body for path, _, body in self.requests if path == "/api/search/metadata")
+        self.assertEqual(query["filter"]["albumIds"], {"any": [album_id]})
+        self.assertEqual(query["cursor"], "test-token")
+        self.assertEqual(json.loads(self.http(pin, "test-panel")[0])["id"], ASSET)
+        self.assertEqual(json.loads(self.http(pin + "?cached=1", "test-panel")[0]), {"id": ASSET})
+        self.assertNotIn("thumbnail", self.requests[-1][0])
+        self.visibility = "hidden"
+        self.assertIsNone(json.loads(self.http(pin + "?cached=1", "test-panel")[0]))
+        self.visibility = "timeline"
+        self.missing.add("/api/assets/" + ASSET)
+        self.assertIsNone(json.loads(self.http(pin + "?cached=1", "test-panel")[0]))
 
     def test_redirects_and_upstream_errors_are_bounded_and_sanitized(self):
         for code in [302, 401, 503]:
