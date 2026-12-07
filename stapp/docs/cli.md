@@ -236,6 +236,35 @@ with DAVe, other archived content.
 are equivalent to the top-level commands. `st planner list` returns the combined
 task, event and local-note listing.
 
+## Devices
+
+```sh
+st devices list [--search nas] [--category Network] [--status owned]
+st devices get DEVICE_ID
+st devices add "Synology DS925neo+" --brand Synology --model DS925neo+ --category Network \
+  --shop Alza --bought 2026-11-19 --price 12990 --currency CZK --warranty-until 2028-11-19 \
+  --product-url https://www.synology.com/... [--body-file ./setup.txt]
+st devices edit DEVICE_ID --location "Living room" [--serial SN] [--clear serial_number] [--version N]
+st devices delete DEVICE_ID
+st devices save @device.json      # save_device fields as JSON; include id to edit
+st devices docs add DEVICE_ID PAPERLESS_ID --kind manual --title "User guide" --language en \
+  [--source-url https://vendor.example/guide.pdf]
+st devices docs remove DEVICE_ID PAPERLESS_ID
+```
+
+Each device has structured fields (status: planned, ordered, owned, rented,
+returned, sold or retired; dates as YYYY-MM-DD) and one note in the **Devices**
+notebook with the `devices` tag. The note starts with a **Device details** block
+rendered from the fields and linked Paperless documents; S.T. replaces that
+block on every device change. Text below its line is yours: setup notes, fixes
+and answered questions. Deleting a device moves its note to the trash.
+
+Documents stay in Paperless. `docs add` links an existing Paperless document by
+its ID; it does not upload. Links use `STAPP_PAPERLESS_URL`, or the `url` in
+`~/.config/stapp/paperless-deployment.json`. The SM Manager **Devices** page
+shows the same data. Agents add devices and manuals with the `st-devices` skill
+in `.agents/skills/`.
+
 ## Edits and retrying a lost reply
 
 Edits, completions and deletions read the current record and send its version.

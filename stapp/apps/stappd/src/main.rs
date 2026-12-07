@@ -1,4 +1,7 @@
 mod assistant;
+mod devices;
+mod devices_http;
+mod devices_store;
 mod droid;
 mod droid_proposals;
 mod enex;
@@ -94,7 +97,9 @@ async fn headers(State(a): State<App>, req: axum::extract::Request, next: Next) 
     let host = h.get("host").and_then(|x| x.to_str().ok()).unwrap_or("");
     let loopback_host =
         host.split(':').next() == Some("127.0.0.1") || host.split(':').next() == Some("localhost");
-    let trusted_notes_proxy = path.starts_with("/api/notes") && loopback_host && is_gateway(&a, h);
+    let trusted_notes_proxy = (path.starts_with("/api/notes") || path.starts_with("/api/devices"))
+        && loopback_host
+        && is_gateway(&a, h);
     let faceplate_shell = path == "/";
     let preview_page = faceplate_shell || path == "/droid-world/workshop/index.html";
     // Chromium forwards the shell navigation through its offline service worker
@@ -588,6 +593,9 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
         ) {
             return a.store.lock().unwrap().notes(device, v);
         }
+        if devices::is_device_tool(name) {
+            return a.store.lock().unwrap().devices(device, v);
+        }
         if matches!(
             name,
             "photos_status" | "photos_albums" | "photos_recent" | "photos_search" | "photos_show"
@@ -847,6 +855,7 @@ async fn main() -> Result<()> {
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024));
     let routes = Router::new()
         .merge(notes_http::router())
+        .merge(devices_http::router())
         .merge(display_routes)
         .layer(middleware::from_fn_with_state(app.clone(), headers))
         .with_state(app);

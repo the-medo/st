@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-04-shopping-stats",
+  "catalog_version": "2026-12-07-devices",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
@@ -165,6 +165,25 @@
       ],
       "tools": [],
       "acknowledgement": "I’ll look into the printing request."
+    },
+    {
+      "id": "devices",
+      "description": "Owned devices, appliances or gear: model, purchase, warranty, user guides, setup or troubleshooting.",
+      "status": "existing-partial",
+      "manuals": [
+        "stapp/assistant/manuals/devices.md"
+      ],
+      "tools": [
+        "list_devices",
+        "get_device",
+        "save_device",
+        "attach_device_document",
+        "get_note",
+        "save_note",
+        "list_projects",
+        "start_project_task"
+      ],
+      "acknowledgement": "I’ll check your devices."
     },
     {
       "id": "documents",

@@ -74,6 +74,7 @@ automatically granted allowlist. Inspect actual runtime capability availability.
 | photos | `stapp/docs/immich.md`, album/search tool schemas, configured account scope | Existing list/search/show; cannot delete/upload photos or alter sharing |
 | shopping | `stapp/assistant/.agents/skills/shopping/SKILL.md`, configured Rohlík tool schemas and cart context | Search/cart when authorized; read and edit the versioned Shopping stats categories through the local console |
 | printing | Owner's `3d-print-stuff/AGENTS.md` and linked printer/material notes, selected job/model references | External setup: resolve registered project path; status/upload adapter still needed; physical print requires explicit request |
+| devices | `stapp/assistant/manuals/devices.md`, device schemas in `stapp/runtime/mcp.py`, the selected device and its note | List, read and edit owned devices and their Paperless links; manual text and uploads go through the `st-devices` agent skill |
 | documents | Configured Paperless connector/manual, search terms and selected document references | External setup: homepage link/source alone supplies no document actions |
 | other | Common assistant instructions, small capability summaries and available discovery tools | General reasoning, research, unavailable capabilities, ambiguous or compound requests |
 

@@ -54,7 +54,7 @@ pub struct Body {
     body_file: Option<PathBuf>,
 }
 impl Body {
-    fn apply(self, args: &mut Value) -> Result<()> {
+    pub(crate) fn apply(self, args: &mut Value) -> Result<()> {
         if let Some(body) = self.body {
             args["body"] = json!(body);
         }
@@ -516,7 +516,7 @@ fn is_note_tool(name: &str) -> bool {
             | "add_attachment"
             | "delete_attachment"
             | "import_enex"
-    )
+    ) || crate::devices::is_device_tool(name)
 }
 
 impl Client<'_> {
@@ -527,7 +527,7 @@ impl Client<'_> {
             self.device,
         )
     }
-    fn write(&self, name: &str, args: Value) -> Result<Value> {
+    pub(crate) fn write(&self, name: &str, args: Value) -> Result<Value> {
         let request = json!({"op":"tools","name":name,"args":args,"planner": !is_note_tool(name),"key":Uuid::new_v4().to_string()});
         st_core::exchange(&request, self.ssh, self.device).with_context(|| {
             // Keep the exact version and key after a lost response; never re-read and
