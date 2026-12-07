@@ -32,7 +32,7 @@ class Photos:
                 raise ValueError("Invalid Immich URL in private configuration")
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
-    def request(self, path, body=None, authenticated=True, binary=False):
+    def request(self, path, body=None, authenticated=True, binary=False, missing_ok=False):
         if authenticated and not self.key:
             raise ValueError("Create a read-only Immich API key and save it in the host photo configuration")
         headers = {"Accept": "application/json"}
@@ -48,6 +48,8 @@ class Photos:
         except urllib.error.HTTPError as exc:
             code = exc.code
             exc.close()
+            if code == 404 and missing_ok:
+                return None
             raise ValueError(f"Immich returned HTTP {code}; check availability and API key permissions") from None
         except TimeoutError:
             raise ValueError("Immich timed out; initial model loading/indexing may still be running. Retry shortly") from None
@@ -63,7 +65,84 @@ class Photos:
                 "type": item.get("type"), "taken": item.get("fileCreatedAt"),
                 "url": f"{self.public}/photos/{asset_id}"}
 
+    def preview(self, asset_id):
+        data = self.request(f"/assets/{asset_id}/thumbnail?size=preview", binary=True)
+        if not data.startswith(b"\xff\xd8\xff"):
+            raise ValueError("Faceplate needs a JPEG preview; select JPEG in Immich preview settings")
+        return {"id": asset_id, "data": base64.b64encode(data).decode()}
+
+    def gallery_album(self):
+        albums = [a for a in self.request("/albums") if a["albumName"] == "Faceplate"]
+        if not albums:
+            return None
+        if len(albums) != 1:
+            raise ValueError("Multiple Immich albums are named Faceplate")
+        return albums[0]["id"]
+
+    @staticmethod
+    def gallery_filter(album_id):
+        return {"albumIds": {"any": [album_id]}, "type": {"eq": "IMAGE"},
+                "visibility": {"in": ["timeline", "archive"]}, "trashedAt": {"eq": None}}
+
+    @staticmethod
+    def gallery_image(asset):
+        return (asset.get("type") == "IMAGE" and asset.get("visibility") in {"timeline", "archive"}
+                and not asset.get("isTrashed") and not asset.get("trashedAt"))
+
+    def gallery_member(self, album_id, asset_id):
+        albums = self.request(f"/albums?assetId={asset_id}", missing_ok=True)
+        return any(a["id"] == album_id for a in albums or [])
+
+    def gallery_next(self, previous):
+        album_id = self.gallery_album()
+        if not album_id:
+            return None
+        # Two random candidates guarantee a different photo when the album has a choice.
+        assets = self.request("/search/random", {"size": 2, "filter": self.gallery_filter(album_id)})
+        ids = [str(uuid.UUID(a["id"])) for a in assets if self.gallery_image(a)]
+        for asset_id in ids:
+            if asset_id != previous:
+                # Check membership before serving bytes, including if Immich ignored a filter.
+                if self.gallery_member(album_id, asset_id):
+                    return self.preview(asset_id)
+        return {"id": previous} if previous in ids and self.gallery_member(album_id, previous) else None
+
+    def gallery_page(self, cursor):
+        album_id = self.gallery_album()
+        if not album_id:
+            return {"items": [], "nextCursor": None}
+        query = {"size": 6, "filter": self.gallery_filter(album_id)}
+        if cursor is not None:
+            if not isinstance(cursor, str) or not 1 <= len(cursor) <= 1024:
+                raise ValueError("Invalid gallery cursor")
+            query["cursor"] = cursor
+        page = self.request("/search/metadata", query)["assets"]
+        items = []
+        for asset in page["items"][:6]:
+            asset_id = str(uuid.UUID(asset["id"]))
+            if not self.gallery_image(asset) or not self.gallery_member(album_id, asset_id):
+                continue
+            data = self.request(f"/assets/{asset_id}/thumbnail?size=thumbnail", binary=True, missing_ok=True)
+            items.append({"id": asset_id, "name": asset.get("originalFileName") or "Photo",
+                          "data": base64.b64encode(data).decode() if data and len(data) <= 500_000 else None})
+        return {"items": items, "nextCursor": page.get("nextCursor")}
+
+    def gallery_photo(self, asset_id, cached=False):
+        asset_id = str(uuid.UUID(asset_id))
+        album_id = self.gallery_album()
+        if not album_id or not self.gallery_member(album_id, asset_id):
+            return None
+        if not self.gallery_image(self.request(f"/assets/{asset_id}", missing_ok=True) or {}):
+            return None
+        return {"id": asset_id} if cached else self.preview(asset_id)
+
     def call(self, action, args):
+        if action == "gallery_next":
+            return self.gallery_next(args.get("previous"))
+        if action == "gallery_page":
+            return self.gallery_page(args.get("cursor"))
+        if action == "gallery_photo":
+            return self.gallery_photo(args["id"], cached=args.get("cached") is True)
         if action == "photos_status":
             ping = self.request("/server/ping", authenticated=False)
             version = self.request("/server/version", authenticated=False)
@@ -100,10 +179,7 @@ class Photos:
             info = self.request(f"/assets/{asset_id}")
             if info.get("visibility") in {"locked", "hidden"} or info.get("isTrashed"):
                 raise ValueError("Hidden, locked or trashed photos cannot be shown on the faceplate")
-            data = self.request(f"/assets/{asset_id}/thumbnail?size=preview", binary=True)
-            if not data.startswith(b"\xff\xd8\xff"):
-                raise ValueError("Faceplate needs a JPEG preview; select JPEG in Immich preview settings")
-            return {"id": asset_id, "data": base64.b64encode(data).decode()}
+            return self.preview(asset_id)
         raise ValueError("Unknown photo action")
 
 

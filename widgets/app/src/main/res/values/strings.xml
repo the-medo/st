@@ -4,6 +4,15 @@
     <string name="tasks">Upcoming tasks</string>
     <string name="upcoming">Upcoming</string>
     <string name="agents">Agents</string>
+    <string name="agent_usage">Agent usage</string>
+    <string name="gallery">Gallery</string>
+    <string name="gallery_description">Photos from your Faceplate album in Immich</string>
+    <string name="choose_gallery_photo">Choose a gallery photo</string>
+    <string name="next_gallery_photo">Show another random photo</string>
+    <string name="usage_description">Remaining provider allowances and reset times</string>
+    <string name="refresh_usage">Refresh usage</string>
+    <string name="switch_usage_period">%1$s usage. Switch to %2$s</string>
+    <string name="open_usage">Usage left, open New conversation</string>
     <string name="mic">Talk to S.T.</string>
     <string name="open_agents">Open Agents</string>
     <string name="refresh_agents">Refresh conversations</string>

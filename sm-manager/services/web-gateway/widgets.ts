@@ -48,7 +48,42 @@ export async function widgetRequest(request: Request, config: GatewayConfig) {
       (!atIdentity || !owner || request.headers.get("x-st-widget") !== "1")) {
     return json({ error: "Owner connection required" }, 403);
   }
-  if (!config.stappOrigin || !config.stappToken) return json({error: "Planner unavailable"}, 503);
+  const gallery = path.startsWith("/api/widgets/gallery/");
+  if (!config.stappOrigin || !config.stappToken) return json({error: gallery ? "Gallery unavailable" : "Planner unavailable"}, 503);
+  if (gallery) {
+    if (request.method !== "GET") return json({error: "Use GET"}, 405);
+    const query = new URL(request.url).searchParams;
+    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+    const target = new URL("/api/asset/gallery/", config.stappOrigin);
+    const list = path === "/api/widgets/gallery/photos";
+    if (list) {
+      target.pathname += "photos";
+      const cursor = query.get("cursor");
+      if (cursor !== null) {
+        if (!cursor || cursor.length > 1024) return json({error: "Invalid gallery cursor"}, 400);
+        target.searchParams.set("cursor", cursor);
+      }
+    } else if (path === "/api/widgets/gallery/next") {
+      target.pathname += "next";
+      const previous = query.get("previous");
+      if (previous !== null) {
+        if (!uuid.test(previous)) return json({error: "Invalid previous photo"}, 400);
+        target.searchParams.set("previous", previous);
+      }
+    } else if (path === "/api/widgets/gallery/photo") {
+      const id = query.get("id") ?? "";
+      if (!uuid.test(id)) return json({error: "Invalid photo"}, 400);
+      target.pathname += "photo/" + id;
+      if (query.get("cached") === "1") target.searchParams.set("cached", "1");
+    } else return json({error: "Unknown gallery operation"}, 404);
+    try {
+      const result = await fetch(target, {redirect: "error", signal: AbortSignal.timeout(32000),
+        headers: {authorization: "Bearer " + config.stappToken}});
+      if (!result.ok) return json({error: "Gallery unavailable"}, result.status);
+      const value = await result.json();
+      return json(list ? value : {photo: value});
+    } catch { return json({error: "Gallery temporarily unavailable"}, 503); }
+  }
   const singleTask = path === "/api/widgets/task";
   const id = singleTask ? new URL(request.url).searchParams.get("id") : null;
   if (singleTask && !id?.trim()) return json({error: "Task ID required"}, 400);

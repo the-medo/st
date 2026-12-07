@@ -79,9 +79,9 @@ class TapActivity : Activity() {
                     if (PushNotifications.ready(this)) MobileModeWorker.enqueue(this, tapped = true)
                     else startActivity(Intent(this, NotificationsActivity::class.java))
                 }
-                "page" -> WebLinks.open(this, conn, kind.page)
+                "page" -> WebLinks.open(this, conn, if (kind == Kind.USAGE) UsageRows.page else kind.page)
                 "add" -> WebLinks.open(this, conn, kind.page + if (kind == Kind.AGENTS) "?compose=1" else "?new=1")
-                "refresh" -> Updates.refresh(this, kind)
+                "refresh" -> Updates.refresh(this, kind, manual = true)
                 "item" -> {
                     val hasTasks = kind == Kind.TASKS || kind == Kind.UPCOMING
                     val task = intent.getStringExtra("task")

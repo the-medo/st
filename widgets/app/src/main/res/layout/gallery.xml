@@ -1,0 +1,18 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/surface" android:clipToOutline="true">
+    <ImageView android:id="@+id/gallery_photo" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="centerCrop" android:contentDescription="@string/choose_gallery_photo" />
+    <TextView android:id="@+id/gallery_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:layout_marginHorizontal="12dp" android:gravity="center"
+        android:background="#BB232022" android:padding="6dp" android:textColor="#FAF4EB" android:textSize="13sp" />
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end" android:layout_marginEnd="4dp" android:layout_marginBottom="3dp">
+        <ImageView android:id="@+id/gallery_next" android:layout_width="40dp" android:layout_height="40dp"
+            android:background="@drawable/gallery_control" android:scaleType="center" android:src="@drawable/gallery_shuffle"
+            android:contentDescription="@string/next_gallery_photo" />
+        <ImageView android:id="@+id/gallery_choose" android:layout_width="40dp" android:layout_height="40dp"
+            android:background="@drawable/gallery_control" android:scaleType="center" android:src="@drawable/gallery_choose"
+            android:contentDescription="@string/choose_gallery_photo" />
+    </LinearLayout>
+</FrameLayout>

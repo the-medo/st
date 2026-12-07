@@ -40,7 +40,8 @@ class MicWidget : WidgetProvider(Kind.MIC)
 
 object Widgets {
     private val providers = mapOf(Kind.AGENDA to AgendaWidget::class.java, Kind.TASKS to TasksWidget::class.java,
-        Kind.UPCOMING to UpcomingWidget::class.java,
+        Kind.UPCOMING to UpcomingWidget::class.java, Kind.USAGE to UsageWidget::class.java,
+        Kind.GALLERY to GalleryWidget::class.java,
         Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java, Kind.MOBILE to MobileWidget::class.java)
     fun ids(context: Context, kind: Kind) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, providers.getValue(kind)))
@@ -48,6 +49,7 @@ object Widgets {
     fun redraw(context: Context, kind: Kind) = ids(context, kind).forEach { draw(context, kind, it) }
 
     fun draw(c: Context, kind: Kind, id: Int) {
+        if (kind == Kind.GALLERY) return GalleryWidget.draw(c, id)
         val prefs = preferences(c)
         val connected = Connection.current(c)
         val data = prefs.getString("feed-$kind", null)?.let { JSONObject(it) }
@@ -109,12 +111,14 @@ object Widgets {
             // Stack the actions below the planner title when the two cannot fit side by side.
             val minWidth = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val narrow = minWidth in 1 until 160
-            views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else R.dimen.widget_actions_width)
+            val actionsWidth = if (kind == Kind.USAGE) R.dimen.widget_refresh_width else R.dimen.widget_actions_width
+            views.setViewLayoutMarginDimen(R.id.title_slot, RemoteViews.MARGIN_END, if (narrow) 0 else actionsWidth)
             views.setViewLayoutMarginDimen(R.id.header_actions, RemoteViews.MARGIN_TOP, if (narrow) R.dimen.widget_compact_title_height else 0)
             views.setViewLayoutHeightDimen(R.id.title_slot, if (narrow) R.dimen.widget_compact_title_height else R.dimen.widget_header_height)
             views.setTextViewText(R.id.open_page, title)
         }
         val (pageLabel, refreshLabel, addLabel) = when (kind) {
+            Kind.USAGE -> Triple(R.string.open_usage, R.string.refresh_usage, null)
             Kind.AGENTS -> Triple(R.string.open_agents, R.string.refresh_agents, R.string.new_conversation)
             Kind.AGENDA -> Triple(R.string.open_calendar_date, R.string.refresh_calendar, R.string.add_event)
             Kind.UPCOMING -> Triple(R.string.open_upcoming, R.string.refresh_upcoming, R.string.add_upcoming)
@@ -126,10 +130,13 @@ object Widgets {
         views.setViewVisibility(R.id.refresh_icon, if (refreshing) View.GONE else View.VISIBLE)
         views.setViewVisibility(R.id.refresh_progress, if (refreshing) View.VISIBLE else View.GONE)
         views.setBoolean(R.id.refresh, "setEnabled", !refreshing)
-        views.setContentDescription(R.id.add, c.getString(addLabel))
+        if (addLabel == null) views.setViewVisibility(R.id.add, View.GONE)
+        else {
+            views.setContentDescription(R.id.add, c.getString(addLabel))
+            views.setOnClickPendingIntent(R.id.add, tap("add"))
+        }
         views.setOnClickPendingIntent(R.id.open_page, tap("page"))
         views.setOnClickPendingIntent(R.id.refresh, tap("refresh"))
-        views.setOnClickPendingIntent(R.id.add, tap("add"))
         val problem = prefs.getString("error-$kind", null)
         val message = when {
             connected == null -> "Tap to connect to S.T."
@@ -170,6 +177,13 @@ object Widgets {
         }
         if (kind == Kind.AGENDA) {
             agenda.forEachIndexed { index, event -> addRow(index, AgendaRows.render(c, event), event.path) }
+        } else if (kind == Kind.USAGE) {
+            val usagePeriod = UsageWidget.period(c, id)
+            views.setViewVisibility(R.id.usage_period, View.VISIBLE)
+            views.setTextViewText(R.id.usage_period, usagePeriod.label)
+            views.setContentDescription(R.id.usage_period, c.getString(R.string.switch_usage_period, usagePeriod.label, usagePeriod.other().label))
+            views.setOnClickPendingIntent(R.id.usage_period, UsageWidget.switchIntent(c, id))
+            items?.objects()?.forEachIndexed { index, item -> addRow(index, UsageRows.render(c, item, usagePeriod), UsageRows.page) }
         } else if (items != null) {
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
@@ -183,13 +197,17 @@ object Widgets {
 }
 
 object Updates {
-    fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false) {
+    fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false, manual: Boolean = false) {
         if (kind == Kind.MIC || Connection.current(c) == null) return
+        if (kind == Kind.GALLERY) {
+            Widgets.ids(c, kind).forEach { GalleryWidget.refresh(c, it, replace = afterWrite) }
+            return
+        }
         if (kind == Kind.MOBILE) {
             MobileModeWorker.enqueue(c)
             return
         }
-        RefreshState.enqueue(c, kind, afterWrite)
+        RefreshState.enqueue(c, kind, afterWrite, manual)
     }
 
     fun completionKey(conn: Connection, id: String, version: String) =
@@ -208,25 +226,38 @@ class RefreshWorker(context: Context, params: WorkerParameters) : Worker(context
     override fun doWork(): Result {
         val c = applicationContext
         val connection = Connection.current(c) ?: return Result.success()
-        val agents = inputData.getString("group") == "agents"
-        val kinds = if (agents) listOf(Kind.AGENTS) else listOf(Kind.AGENDA, Kind.TASKS, Kind.UPCOMING)
+        val group = inputData.getString("group")
+        val kinds = RefreshState.kinds(group)
         val attempt = preferences(c).edit()
         kinds.forEach { attempt.putLong("attempt-$it", System.currentTimeMillis()) }
         attempt.commit()
         try {
-            val reply = connection.request(if (agents) "/agents/api/medo/catalog" else "/api/widgets/planner")
+            val reply = when (group) {
+                "usage" -> {
+                    val options = connection.request("/agents/api/medo/providers")
+                    val path = if (inputData.getBoolean("manual", false)) "/agents/api/usage?refresh=1" else "/agents/api/usage"
+                    // Antigravity can spend 35 seconds waiting for its CLI quota fallback.
+                    UsageRows.feed(options, connection.request(path, readTimeoutMs = 60_000))
+                }
+                "agents" -> connection.request("/agents/api/medo/catalog")
+                "planner" -> connection.request("/api/widgets/planner")
+                else -> return Result.failure()
+            }
             val edit = preferences(c).edit()
             for (kind in kinds) {
-                val feed = if (agents) Feed.agents(reply) else Feed.planner(reply.getJSONArray("records"), kind)
-                if (agents) {
-                    val previous = preferences(c).getString("feed-$kind", null)?.let { JSONObject(it).optJSONObject("icons") }
-                    AgentRows.loadIcons(connection, feed, previous)
+                val feed = when (kind) {
+                    Kind.USAGE -> reply
+                    Kind.AGENTS -> Feed.agents(reply).also { feed ->
+                        val previous = preferences(c).getString("feed-$kind", null)?.let { JSONObject(it).optJSONObject("icons") }
+                        AgentRows.loadIcons(connection, feed, previous)
+                    }
+                    else -> Feed.planner(reply.getJSONArray("records"), kind)
                 }
                 edit.putString("feed-$kind", feed.put("at", System.currentTimeMillis()).toString()).remove("error-$kind")
             }
             if (Connection.current(c) == connection) {
                 edit.commit()
-                if (agents) reply.optJSONObject("mobileMode")?.let { MobileModeWorker.remember(c, connection, it) }
+                if (group == "agents") reply.optJSONObject("mobileMode")?.let { MobileModeWorker.remember(c, connection, it) }
             }
         } catch (e: Exception) {
             if (Connection.current(c) == connection) for (kind in kinds) preferences(c).edit()

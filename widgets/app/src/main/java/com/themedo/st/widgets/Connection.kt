@@ -34,9 +34,10 @@ data class Connection(val api: String, val web: String) {
         }
     }
 
-    fun request(path: String, body: JSONObject? = null, token: String? = null): JSONObject {
+    fun request(path: String, body: JSONObject? = null, token: String? = null, readTimeoutMs: Int? = null): JSONObject {
         val http = open(path, "application/json")
         try {
+            if (readTimeoutMs != null) http.readTimeout = readTimeoutMs
             if (token != null) http.setRequestProperty("X-SM-Token", token)
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)

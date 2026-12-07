@@ -1,6 +1,6 @@
 # S.T. Widgets
 
-Upcoming, Agenda, Upcoming tasks, Agents, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
+Upcoming, Agenda, Upcoming tasks, Agents, Agent usage, Gallery, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
 
 ## Install
 
@@ -13,7 +13,11 @@ Upcoming, Agenda, Upcoming tasks, Agents, Talk to S.T. and Mobile mode for Andro
 
 **Upcoming** combines scheduled tasks and calendar events in the same day sections as Upcoming tasks, ordered by time. It keeps task priority circles, direct completion and native detail editing, alongside Agenda’s calendar-colored event pills and occurrence links. Ongoing events appear under Today; ended events disappear. The next seven days have individual headings, with the following two weeks under **Other**, including dates on those event pills. Tap **+** and choose **Task** or **Calendar event** to open the existing task sheet or calendar editor. The title opens the planner. The separate Agenda and Upcoming tasks widgets remain available.
 
+**Agent usage** starts in Weekly view for the Codex, Claude and Antigravity accounts used by New conversation. Tap **Weekly** beside **Usage left** to see Session, then tap **Session** to switch back. Each widget remembers its selection and switches immediately using the saved readings. Each meter shows the percentage left and the reset time on your phone’s clock. One-off limit resets show their remaining count and next expiry in either view. The compact view omits Claude usage credits and Antigravity’s “Other models” session and weekly limits. Tap a provider or the title to open New conversation, or tap refresh to check usage now.
+
 The list widgets remember their last data on the phone and refresh about every 30 minutes as Android permits. Tap ↻ or the offline retry message for an immediate check. The refresh button shows a spinner and **Refreshing…** replaces the status while the check is queued or running; saved items stay visible. The spinner clears when the check finishes, and a failed check restores the retry message. Upcoming, Agenda and Upcoming tasks refresh together, including after task creation, edits and completion. Widget links open the requested page in the installed S.T. web app. Both the normal console address and the paired Tailscale address are supported. If Android has no matching app, the link opens in the default browser.
+
+**Gallery** shows photos from the dedicated **Faceplate** album in Immich. It starts in shuffle mode and changes photos about every 30 minutes as Android permits. Tap the shuffle icon for another photo now. Tap the picture or the gallery icon to browse thumbnails and pin a favorite. Choose **Switch to shuffle** in the picker to resume rotation. Each widget remembers its own choice and keeps the last photo available offline. Gallery requires the matching S.T. gateway and STapp coordinator.
 
 Conversation links from widgets and new phone notifications reopen the conversation with its message composer, including after its previous terminal has ended. Older saved-history links offer **Continue conversation**. Archived or unavailable conversations stay in their history view.
 
