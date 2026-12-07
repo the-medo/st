@@ -755,6 +755,29 @@ class Daemon(unittest.TestCase):
             urllib.request.urlopen(f"{self.url}/api/devices")
         self.assertEqual(anonymous.exception.code, 401)
 
+        # Thumbnails: a local file from the CLI, raw bytes over HTTP, then removal.
+        png = self.data / "router.png"
+        png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
+        thumbed = cli("devices", "thumbnail", str(nas["id"]), str(png))
+        thumb_url = thumbed["thumbnail_url"]
+        self.assertRegex(thumb_url, r"^/notes/api/attachments/[0-9a-f-]+$")
+        image, headers = self.http(thumb_url.replace("/notes/api", "/api/notes"), "test-panel")
+        self.assertTrue(image.startswith(b"\x89PNG"))
+        self.assertEqual(headers["Content-Type"], "image/png")
+        webp = b"RIFF\x10\0\0\0WEBPVP8 " + b"\0" * 8
+        put = urllib.request.Request(f"{self.url}/api/devices/{nas['id']}/thumbnail?version={thumbed['version']}",
+                                     method="PUT", data=webp,
+                                     headers={"Authorization": "Bearer test-panel", "Content-Type": "image/webp"})
+        with urllib.request.urlopen(put) as resp:
+            replaced = json.loads(resp.read())
+        self.assertNotEqual(replaced["thumbnail_url"], thumb_url)
+        with self.assertRaises(urllib.error.HTTPError) as svg:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{self.url}/api/devices/{nas['id']}/thumbnail", method="PUT", data=b"<svg onload=alert(1)/>",
+                headers={"Authorization": "Bearer test-panel", "Content-Type": "image/svg+xml"}))
+        self.assertEqual(svg.exception.code, 400)
+        self.assertIsNone(cli("devices", "thumbnail", str(nas["id"]), "--clear")["thumbnail_url"])
+
         removed = cli("devices", "delete", str(first["id"]))
         self.assertTrue(removed["note_trashed"])
         self.assertEqual(cli("notes", "list", "--trashed")[0]["id"], first["note_id"])

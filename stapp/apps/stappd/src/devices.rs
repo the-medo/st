@@ -2,7 +2,7 @@
 //! tools). Writes keep durable operation receipts like notes do.
 use crate::devices_store::{
     attach_document, create_device, delete_device, detach_document, get_device, list_devices,
-    log_note, update_device, ListParams,
+    log_note, set_thumbnail, update_device, ListParams, MAX_THUMBNAIL_BYTES,
 };
 use crate::store::Store;
 use anyhow::{anyhow, ensure, Context, Result};
@@ -20,6 +20,7 @@ pub fn is_device_tool(name: &str) -> bool {
             | "attach_device_document"
             | "detach_device_document"
             | "log_device_note"
+            | "set_device_thumbnail"
     )
 }
 
@@ -114,6 +115,42 @@ impl Store {
                     .and_then(Value::as_str)
                     .context("Expected log text")?,
             ),
+            "set_device_thumbnail" => {
+                let image = match args.get("path").and_then(Value::as_str) {
+                    Some(_) if args.get("clear").and_then(Value::as_bool) == Some(true) => {
+                        return Err(anyhow!("Send either path or clear, not both"))
+                    }
+                    Some(path) => {
+                        // Like note attachments by path, only the local owner may read files.
+                        ensure!(
+                            device == "owner",
+                            "Thumbnails by path require local owner access"
+                        );
+                        let bytes = std::fs::metadata(path)
+                            .ok()
+                            .filter(|m| m.is_file() && m.len() <= MAX_THUMBNAIL_BYTES as u64)
+                            .context("Thumbnail must be an image file of at most 2 MiB")
+                            .and_then(|_| {
+                                std::fs::read(path).with_context(|| format!("Read {path}"))
+                            })?;
+                        Some(bytes)
+                    }
+                    None => {
+                        ensure!(
+                            args.get("clear").and_then(Value::as_bool) == Some(true),
+                            "Send an image path, or clear: true to remove the thumbnail"
+                        );
+                        None
+                    }
+                };
+                set_thumbnail(
+                    &mut self.db,
+                    &self.assets_dir,
+                    id(args, "device_id")?,
+                    image.as_deref(),
+                    args.get("version").and_then(Value::as_i64),
+                )
+            }
             _ => return Err(anyhow!("Unknown device operation")),
         }
         .map_err(|e| anyhow!("{e}"))?;

@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS devices (
     warranty_until TEXT,
     product_url TEXT,
     support_url TEXT,
+    -- A small product image, stored as an attachment of the device's note.
+    thumbnail_id TEXT REFERENCES note_attachments(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     version INTEGER NOT NULL DEFAULT 1

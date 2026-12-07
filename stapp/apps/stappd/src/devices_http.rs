@@ -2,7 +2,7 @@
 //! for the SM Manager Devices page.
 use crate::devices_store::{
     attach_document, create_device, delete_device, detach_document, get_device, list_devices,
-    update_device, ListParams,
+    set_thumbnail, update_device, ListParams, MAX_THUMBNAIL_BYTES,
 };
 use crate::notes_store::NotesError;
 use crate::{auth, App, HttpError};
@@ -28,6 +28,14 @@ pub fn router() -> Router<App> {
         .route("/api/devices/{id}", get(one).patch(update).delete(remove))
         .route("/api/devices/{id}/documents", axum::routing::post(attach))
         .route("/api/devices/{id}/documents/{paperless_id}", delete(detach))
+        .route(
+            "/api/devices/{id}/thumbnail",
+            axum::routing::put(put_thumbnail)
+                .delete(remove_thumbnail)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    MAX_THUMBNAIL_BYTES + 1024,
+                )),
+        )
 }
 
 async fn list(
@@ -115,5 +123,35 @@ async fn detach(
     let mut store = a.store.lock().unwrap();
     Ok(Json(
         detach_document(&mut store.db, id, paperless_id, q.version).map_err(map_err)?,
+    ))
+}
+
+/// The raw image is the request body; its type is detected from the bytes.
+async fn put_thumbnail(
+    State(a): State<App>,
+    h: HeaderMap,
+    Param(id): Param<i64>,
+    Query(q): Query<VersionQuery>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, HttpError> {
+    auth(&a, &h)?;
+    let mut store = a.store.lock().unwrap();
+    let assets_dir = store.assets_dir.clone();
+    Ok(Json(
+        set_thumbnail(&mut store.db, &assets_dir, id, Some(&body), q.version).map_err(map_err)?,
+    ))
+}
+
+async fn remove_thumbnail(
+    State(a): State<App>,
+    h: HeaderMap,
+    Param(id): Param<i64>,
+    Query(q): Query<VersionQuery>,
+) -> Result<Json<Value>, HttpError> {
+    auth(&a, &h)?;
+    let mut store = a.store.lock().unwrap();
+    let assets_dir = store.assets_dir.clone();
+    Ok(Json(
+        set_thumbnail(&mut store.db, &assets_dir, id, None, q.version).map_err(map_err)?,
     ))
 }

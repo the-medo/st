@@ -251,6 +251,8 @@ st devices save @device.json      # save_device fields as JSON; include id to ed
 st devices docs add DEVICE_ID PAPERLESS_ID --kind manual --title "User guide" --language en \
   [--source-url https://vendor.example/guide.pdf]
 st devices docs remove DEVICE_ID PAPERLESS_ID
+st devices thumbnail DEVICE_ID ./product.webp   # PNG, JPEG or WebP, at most 2 MiB
+st devices thumbnail DEVICE_ID --clear
 ```
 
 Each device has structured fields (status: planned, ordered, owned, rented,
@@ -260,6 +262,13 @@ rendered from the fields and linked Paperless documents; S.T. replaces that
 block on every device change. Text below its line is yours: setup notes, fixes
 and answered questions; `log` appends a dated entry there. Deleting a device
 moves its note to the trash.
+
+A thumbnail is a small product image stored as an attachment of the device's
+note and served from `/notes/api/attachments/ID`. Setting a new one deletes the
+old one. The file type is checked from its bytes. Resize it to about 512 px
+first, for example `ffmpeg -i in.jpg -vf "scale='min(512,iw)':-2" out.webp`.
+Reading a file by path requires the local owner; the Devices page uploads with
+`PUT /api/devices/ID/thumbnail` and resizes in the browser.
 
 Documents stay in Paperless. `docs add` links an existing Paperless document by
 its ID; it does not upload. Links use `STAPP_PAPERLESS_URL`, or the `url` in

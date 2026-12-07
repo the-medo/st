@@ -17,7 +17,7 @@ The SM Manager **Devices** page shows all three. Statuses: `planned`, `ordered`,
 
 ## Tools
 
-- `st devices list|get|add|edit|delete|log|docs add|docs remove|save` — full reference in `stapp/docs/cli.md#devices`. Writes print the saved device as JSON. Edits read the current version automatically.
+- `st devices list|get|add|edit|delete|log|thumbnail|docs add|docs remove|save` — full reference in `stapp/docs/cli.md#devices`. Writes print the saved device as JSON. Edits read the current version automatically.
 - `python3 -I <this skill>/scripts/paperless.py status|check|find|get|text|upload|note` — the household Paperless (address from `~/.config/stapp/paperless-deployment.json`; the session signs in automatically). Run it with `--help` for options.
 
 Run both on the S.T. host (the Steam Machine). From elsewhere use `ssh HOST st …`. Locate this skill's directory from the path you loaded it from.
@@ -35,7 +35,8 @@ Run both on the S.T. host (the Steam Machine). From elsewhere use `ssh HOST st �
 7. **Save the record and links.**
    `st devices add "<Name>" --brand … --model … --category … --shop … --bought … --price … --currency CZK --warranty-until … --product-url … --support-url …`
    then for each document `st devices docs add DEVICE_ID PAPERLESS_ID --kind manual|quick_start|invoice|warranty|datasheet --title "…" --language en --source-url "<download URL>"`. Link the existing invoice by its Paperless ID too; when an invoice exists in several copies, link the lowest ID.
-8. **Report** the device, the linked documents with their Paperless links, and what is still unknown (serial number, warranty end, location).
+8. **Add a thumbnail.** Take the product photo from the manufacturer's product page (its `og:image`, or the main product image), or from the shop's page if the manufacturer has none. Download it into a new empty directory, confirm it is an image (`file IMAGE`), shrink it to about 512 px with `ffmpeg -loglevel error -i IMAGE -vf "scale='min(512,iw)':-2" thumb.webp`, then `st devices thumbnail DEVICE_ID thumb.webp`. Skip this if no clear product photo exists.
+9. **Report** the device, the linked documents with their Paperless links, and what is still unknown (serial number, warranty end, location).
 
 Categories in use: check `st devices list` first and reuse names (for example Computers, Network, Storage, Audio, Music, Displays, Smart home, Printing, Kitchen, Appliances, Furniture).
 

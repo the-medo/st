@@ -5,13 +5,14 @@
 //! rendered from the database on every change. Everything after that line
 //! belongs to people and agents: setup notes, fixes and answered questions.
 use crate::notes_store::{
-    ensure_notebook, escape_html, html_to_text, note_tags_for, now_unix, sanitize_html,
-    set_note_tags, sync_note_fts, text_to_html, NotesError, NotesResult, MAX_CONTENT_BYTES,
+    add_attachment, delete_attachment, ensure_notebook, escape_html, html_to_text, note_tags_for,
+    now_unix, sanitize_html, set_note_tags, sync_note_fts, text_to_html, NotesError, NotesResult,
+    MAX_CONTENT_BYTES,
 };
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Map, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const NOTEBOOK: &str = "Devices";
 pub const TAG: &str = "devices";
@@ -29,7 +30,11 @@ pub const DOCUMENT_KINDS: &[&str] = &[
 const CARD_HEADING: &str = "<h2>Device details</h2>";
 const COLUMNS: &str = "id, note_id, name, brand, model, category, status, summary, location,
     serial_number, shop, order_number, purchased_on, price, currency, warranty_until,
-    product_url, support_url, created_at, updated_at, version";
+    product_url, support_url,
+    (SELECT a.id FROM note_attachments a WHERE a.id = devices.thumbnail_id),
+    created_at, updated_at, version";
+/// Thumbnails are resized by the page or agent before upload; this only caps abuse.
+pub const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
 
 fn bad(message: impl Into<String>) -> NotesError {
     NotesError::BadRequest(message.into())
@@ -55,6 +60,7 @@ pub struct Device {
     pub warranty_until: Option<String>,
     pub product_url: Option<String>,
     pub support_url: Option<String>,
+    pub thumbnail_id: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
     pub version: i64,
@@ -81,9 +87,10 @@ impl Device {
             warranty_until: r.get(15)?,
             product_url: r.get(16)?,
             support_url: r.get(17)?,
-            created_at: r.get(18)?,
-            updated_at: r.get(19)?,
-            version: r.get(20)?,
+            thumbnail_id: r.get(18)?,
+            created_at: r.get(19)?,
+            updated_at: r.get(20)?,
+            version: r.get(21)?,
         })
     }
 
@@ -445,6 +452,7 @@ fn device_json(db: &Connection, device: &Device, paperless: Option<&str>) -> Not
         "warranty_until": device.warranty_until,
         "product_url": device.product_url,
         "support_url": device.support_url,
+        "thumbnail_url": device.thumbnail_id.as_ref().map(|id| format!("/notes/api/attachments/{id}")),
         "created_at": device.created_at,
         "updated_at": device.updated_at,
         "version": device.version,
@@ -720,6 +728,9 @@ pub fn delete_device(db: &mut Connection, id: i64, version: Option<i64>) -> Note
             "Device changed; reload before deleting".into(),
         ));
     }
+    // stappd does not enable SQLite foreign keys, so remove links explicitly;
+    // a later device could otherwise reuse this ID and inherit them.
+    tx.execute("DELETE FROM device_documents WHERE device_id = ?", [id])?;
     tx.execute("DELETE FROM devices WHERE id = ?", [id])?;
     tx.execute(
         "UPDATE notes SET is_trashed = 1, updated_at = ?, version = version + 1 WHERE id = ?",
@@ -873,6 +884,72 @@ pub fn log_note(db: &mut Connection, device_id: i64, text: &str) -> NotesResult<
     get_device(db, device_id)
 }
 
+/// The image type from its first bytes; the client's declared type is ignored.
+fn thumbnail_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Store a product image on the device's note and show it as the device's
+/// thumbnail, replacing (and deleting) the previous one. `None` removes it.
+pub fn set_thumbnail(
+    db: &mut Connection,
+    assets_dir: &Path,
+    id: i64,
+    image: Option<&[u8]>,
+    version: Option<i64>,
+) -> NotesResult<Value> {
+    let device = load(db, id)?;
+    if version.is_some_and(|v| v != device.version) {
+        return Err(NotesError::Conflict(
+            "Device changed; reload before editing".into(),
+        ));
+    }
+    let new_id = match image {
+        None => None,
+        Some(bytes) => {
+            if bytes.is_empty() || bytes.len() > MAX_THUMBNAIL_BYTES {
+                return Err(bad("Thumbnail must be an image of at most 2 MiB"));
+            }
+            let mime = thumbnail_mime(bytes)
+                .ok_or_else(|| bad("Thumbnail must be a PNG, JPEG or WebP image"))?;
+            let extension = mime.trim_start_matches("image/");
+            let meta = add_attachment(
+                db,
+                assets_dir,
+                device.note_id,
+                &format!("thumbnail.{extension}"),
+                mime,
+                bytes,
+                None,
+                None,
+            )?;
+            Some(meta.id)
+        }
+    };
+    if new_id.is_none() && device.thumbnail_id.is_none() {
+        return get_device(db, id);
+    }
+    db.execute(
+        "UPDATE devices SET thumbnail_id = ?, updated_at = ?, version = version + 1 WHERE id = ?",
+        params![new_id, now_unix(), id],
+    )?;
+    if let Some(old) = device.thumbnail_id {
+        match delete_attachment(db, assets_dir, &old) {
+            Ok(_) | Err(NotesError::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    get_device(db, id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -892,6 +969,70 @@ mod tests {
             .unwrap()
             .contains("Nozzle &lt;0.6&gt; swapped"));
         assert!(log_note(&mut db, id, "  ").is_err());
+    }
+
+    #[test]
+    fn a_new_device_never_inherits_deleted_links() {
+        let mut db = db();
+        let old = create_device(&mut db, &map(json!({"name": "Old"}))).unwrap();
+        let id = old["id"].as_i64().unwrap();
+        attach_document(
+            &mut db,
+            id,
+            &map(json!({"paperless_id": 7, "title": "Manual"})),
+        )
+        .unwrap();
+        delete_device(&mut db, id, None).unwrap();
+        let new = create_device(&mut db, &map(json!({"name": "New"}))).unwrap();
+        assert_eq!(new["id"], id, "SQLite reuses the highest free ID");
+        assert_eq!(new["documents"], json!([]));
+    }
+
+    #[test]
+    fn thumbnails_replace_and_clear() {
+        let mut db = db();
+        db.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        let assets =
+            std::env::temp_dir().join(format!("st-devices-thumbs-{}", uuid::Uuid::new_v4()));
+        let device = create_device(&mut db, &map(json!({"name": "Speaker"}))).unwrap();
+        let id = device["id"].as_i64().unwrap();
+        let png = b"\x89PNG\r\n\x1a\nfirst".as_slice();
+        let stale = device["version"].as_i64().unwrap() - 1;
+        assert!(matches!(
+            set_thumbnail(&mut db, &assets, id, Some(png), Some(stale)),
+            Err(NotesError::Conflict(_))
+        ));
+        assert!(matches!(
+            set_thumbnail(&mut db, &assets, id, Some(b"<svg/>"), None),
+            Err(NotesError::BadRequest(_))
+        ));
+        let first =
+            set_thumbnail(&mut db, &assets, id, Some(png), device["version"].as_i64()).unwrap();
+        let first_url = first["thumbnail_url"].as_str().unwrap().to_string();
+        assert!(first_url.starts_with("/notes/api/attachments/"));
+        assert_eq!(first["version"], device["version"].as_i64().unwrap() + 1);
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+        let second = set_thumbnail(&mut db, &assets, id, Some(&jpeg), None).unwrap();
+        assert_ne!(second["thumbnail_url"].as_str().unwrap(), first_url);
+        let attachments: i64 = db
+            .query_row("SELECT COUNT(*) FROM note_attachments", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(attachments, 1, "the replaced image is deleted");
+        let attachment = second["thumbnail_url"]
+            .as_str()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_string();
+        db.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        delete_attachment(&mut db, &assets, &attachment).unwrap();
+        assert!(get_device(&db, id).unwrap()["thumbnail_url"].is_null());
+        let third = set_thumbnail(&mut db, &assets, id, Some(png), None).unwrap();
+        assert!(third["thumbnail_url"].is_string());
+        let cleared = set_thumbnail(&mut db, &assets, id, None, None).unwrap();
+        assert!(cleared["thumbnail_url"].is_null());
+        let _ = std::fs::remove_dir_all(assets);
     }
 
     fn db() -> Connection {

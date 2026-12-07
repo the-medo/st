@@ -1,6 +1,6 @@
 //! `st devices`: owned devices with Paperless documents and a linked note.
 use crate::planner::{json_input, Body, Client};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
 
@@ -14,6 +14,7 @@ pub fn is_device_tool(name: &str) -> bool {
             | "attach_device_document"
             | "detach_device_document"
             | "log_device_note"
+            | "set_device_thumbnail"
     )
 }
 
@@ -134,6 +135,15 @@ pub enum DeviceOp {
     Save { json: String },
     /// Append a dated entry (a fix or an answered question) to the device's note.
     Log { id: i64, text: String },
+    /// Set the device's thumbnail from a PNG, JPEG or WebP file (at most 2 MiB;
+    /// about 512 px is plenty), or remove it with --clear.
+    Thumbnail {
+        id: i64,
+        #[arg(required_unless_present = "clear", conflicts_with = "clear")]
+        file: Option<std::path::PathBuf>,
+        #[arg(long)]
+        clear: bool,
+    },
     /// Link or unlink Paperless documents.
     Docs {
         #[command(subcommand)]
@@ -235,6 +245,16 @@ impl Client<'_> {
             }
             DeviceOp::Log { id, text } => {
                 self.write("log_device_note", json!({"device_id": id, "text": text}))
+            }
+            DeviceOp::Thumbnail { id, file, clear } => {
+                let mut args = json!({"device_id": id, "clear": clear});
+                if let Some(file) = file {
+                    let path = std::fs::canonicalize(&file)
+                        .with_context(|| format!("Locate {}", file.display()))?;
+                    args["path"] = json!(path.to_string_lossy());
+                    args.as_object_mut().unwrap().remove("clear");
+                }
+                self.write("set_device_thumbnail", args)
             }
             DeviceOp::Docs { command } => match command {
                 DocOp::Add {
