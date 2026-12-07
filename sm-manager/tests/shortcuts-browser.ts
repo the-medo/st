@@ -58,7 +58,7 @@ export async function verifyShortcuts(page: Page, base: string) {
       .evaluate((el) => getComputedStyle(el).strokeDashoffset),
     "0px",
   );
-  assert.equal(await page.locator(".st-shortcut-key:visible").count(), 16);
+  assert.equal(await page.locator(".st-shortcut-key:visible").count(), 17);
   if (process.env.ST_SHORTCUT_EVIDENCE)
     await page.screenshot({
       path: `${process.env.ST_SHORTCUT_EVIDENCE}-ready.png`,
@@ -78,6 +78,7 @@ export async function verifyShortcuts(page: Page, base: string) {
     f: "/faceplate",
     q: "/air-quality",
     e: "/notes",
+    i: "/devices",
     t: "/planner/tasks",
     c: "/planner/calendar",
     h: "/",
@@ -292,7 +293,7 @@ export async function verifyShortcuts(page: Page, base: string) {
         [...document.querySelectorAll<HTMLElement>(".st-shortcut-key")].filter(
           (el) => el.getClientRects().length > 0,
         ).length === expected,
-      width === 900 ? 15 : 4,
+      width === 900 ? 16 : 4,
     );
     assert(
       await page
