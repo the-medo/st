@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import daisy from "../../assets/wren-daisy.svg";
 import drooping from "../../assets/wren-drooping.svg";
 import wilted from "../../assets/wren-wilted.svg";
@@ -40,11 +41,20 @@ function balanceDetails(total: number | null, paid: number, tokensPerTonne: numb
 
 export function WrenBalance({ total, paid, tokensPerTonne }: { total: number | null; paid: number; tokensPerTonne: number }) {
   const { state, label, amount, flower, note } = balanceDetails(total, paid, tokensPerTonne);
+  // The unpaid share of the next one-tonne purchase; a full bar means at least a whole tonne is owed.
+  const unpaid = total === null ? 0 : (total - paid * tokensPerTonne) / tokensPerTonne;
+  const fill = Math.min(unpaid, 1);
   return (
     <div className="wren-balance" data-state={state}>
       <div className="wren-balance-copy">
         <h2>{label}</h2>
         <strong>{amount} <small>t CO₂e</small></strong>
+        {unpaid > 0 && <div
+          className="wren-unpaid-meter" role="meter" aria-label="Unpaid toward the next tonne"
+          aria-valuemin={0} aria-valuemax={1} aria-valuenow={fill}
+          aria-valuetext={unpaid < 1 ? `${amount} of 1 t unpaid` : `${amount} t unpaid`}
+          style={{ "--wren-unpaid": fill } as CSSProperties}
+        ><span /></div>}
         <p>{note}</p>
       </div>
       {flower && <img className="wren-flower" src={flower} alt="" />}

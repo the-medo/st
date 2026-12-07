@@ -6,7 +6,19 @@
   color: #f0faf2;
   font-variant-numeric: tabular-nums;
 }
-.wren-logo { width: 104px; height: auto; display: block; margin-bottom: 20px; }
+.wren-logo { width: 104px; height: auto; display: block; }
+.wren-logo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding: 2px 4px 2px 0;
+  border-radius: 6px;
+  color: #b7eead;
+}
+.wren-logo-link svg { transition: transform .15s ease; }
+.wren-logo-link:hover svg, .wren-logo-link:focus-visible svg { transform: translate(2px, -2px); }
+.wren-logo-link:focus-visible { outline: 2px solid #b7eead; outline-offset: 3px; }
 .wren-balance {
   position: relative;
   overflow: hidden;
@@ -25,7 +37,9 @@
   background: linear-gradient(115deg, #fbe0ce, #eab59c);
 }
 .wren-balance[data-state="unknown"] { background: #e2e8de; color: #37473e; }
-.wren-balance:has(.wren-flower) .wren-balance-copy { width: 68%; }
+/* The amount uses the full width; the bar and note below it stay clear of the flower. */
+.wren-balance:has(.wren-flower) :is(.wren-unpaid-meter, p) { width: 68%; }
+.wren-balance-copy { position: relative; z-index: 1; }
 .wren-flower {
   position: absolute;
   right: 3px;
@@ -43,6 +57,21 @@
   line-height: 1.15;
   letter-spacing: -.045em;
   margin: 4px 0;
+}
+.wren-unpaid-meter {
+  position: relative;
+  height: 7px;
+  margin: 2px 0 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.wren-unpaid-meter span {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, yellowgreen, red);
+  background: linear-gradient(to right in oklch, yellowgreen, red);
+  clip-path: inset(0 calc((1 - var(--wren-unpaid)) * 100%) 0 0 round 999px);
 }
 .wren-balance small { font-size: 14px; letter-spacing: 0; white-space: nowrap; color: inherit; }
 .wren-panel p, .wren-panel [role="status"]:not(:empty) { font-size: 13px; line-height: 1.45; color: #c1dece; margin: 8px 0 0; }

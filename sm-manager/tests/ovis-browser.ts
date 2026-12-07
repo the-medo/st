@@ -3,6 +3,7 @@ import { verifyMarkdownPreview } from "./markdown-preview-browser";
 import { dictationFixture, verifyAgentsDictation } from "./agents-dictation-browser";
 import { resourcesFixture, verifyResourcesPanel } from "./resources-browser";
 import { verifyTokenActivity } from "./token-activity-browser";
+import { verifyWrenPage } from "./wren-page-browser";
 import { verifyArtifactLinks } from "./artifact-links-browser";
 import { chromium } from "playwright-core";
 import { existsSync, readdirSync } from "node:fs";
@@ -145,6 +146,7 @@ try {
   await page.waitForURL((url) => url.pathname === "/agents");
   assert.equal(await page.title(), "ST - Fixture conversation");
   await verifyTokenActivity(page);
+  await verifyWrenPage(page);
   await verifyAgentsDictation(page);
   assert.equal(
     await page.getByRole("region", { name: "Ovis", exact: true }).count(),

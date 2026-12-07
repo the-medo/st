@@ -34,6 +34,10 @@ export async function verifyTokenActivity(page: Page) {
   const beforePurchase = parseFloat(await balance.innerText());
   assert.ok(beforePurchase > 1.5 && beforePurchase < 1.6);
   await wren.getByRole("heading", { name: "Behind goal", exact: true }).waitFor();
+  const meter = wren.getByRole("meter", { name: "Unpaid toward the next tonne" });
+  assert.equal(await meter.getAttribute("aria-valuenow"), "1");
+  // The unit stays beside the amount even though the note beside the flower is narrower.
+  assert.ok(await balance.evaluate(el => el.getBoundingClientRect().height < parseFloat(getComputedStyle(el).fontSize) * 1.6));
   await buy.click();
   await wren.getByRole("button", { name: "Cancel" }).click();
   assert.equal(charges, 0);
@@ -44,6 +48,7 @@ export async function verifyTokenActivity(page: Page) {
   await wren.getByRole("heading", { name: "A little behind", exact: true }).waitFor();
   const afterPurchase = await balance.innerText();
   assert.ok(Math.abs(parseFloat(afterPurchase) - beforePurchase + 1) < 0.0001);
+  assert.ok(Math.abs(Number(await meter.getAttribute("aria-valuenow")) - (beforePurchase - 1)) < 0.001);
   const trend = page.getByRole("region", { name: "Daily trend" });
   const palette = { codex: "rgb(88, 166, 255)", claude: "rgb(250, 151, 93)", antigravity: "rgb(115, 207, 180)" };
   for (const [agent, color] of Object.entries(palette)) {
