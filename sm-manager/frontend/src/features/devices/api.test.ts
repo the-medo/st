@@ -7,7 +7,8 @@ describe("device helpers", () => {
       personalNoteHtml(
         "<h2>Device details</h2><ul><li>Status</li></ul><hr><h2>Notes</h2><p>Fan replaced</p>",
       ),
-    ).toBe("<h2>Notes</h2><p>Fan replaced</p>");
+    ).toBe("<p>Fan replaced</p>");
+    expect(personalNoteHtml("<h2>Device details</h2><p>x</p><hr><h2>Notes</h2><p></p>")).toBe("");
     expect(personalNoteHtml("<p>Only mine</p>")).toBe("<p>Only mine</p>");
     expect(personalNoteHtml("<h2>Device details</h2><p>no line</p>")).toBe("");
   });

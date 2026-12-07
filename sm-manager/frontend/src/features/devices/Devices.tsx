@@ -48,7 +48,9 @@ import "./devices.css";
 const UNCATEGORIZED = "Uncategorized";
 
 function productLine(device: Device) {
-  return [device.brand, device.model].filter(Boolean).join(" ");
+  const { brand, model } = device;
+  if (brand && model?.toLowerCase().startsWith(brand.toLowerCase())) return model;
+  return [brand, model].filter(Boolean).join(" ");
 }
 
 function WarrantyBadge({ until }: { until: string | null }) {

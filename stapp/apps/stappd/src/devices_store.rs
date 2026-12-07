@@ -286,11 +286,17 @@ fn link(url: &str, label: &str) -> String {
 pub fn render_card(device: &Device, docs: &[Document], paperless: Option<&str>) -> String {
     let mut items: Vec<(String, String)> = Vec::new();
     let mut push = |label: &str, value: String| items.push((label.into(), value));
-    let product = [device.brand.as_deref(), device.model.as_deref()]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let product = match (device.brand.as_deref(), device.model.as_deref()) {
+        // "Raspberry Pi" + "Raspberry Pi 5" reads as the model alone.
+        (Some(brand), Some(model)) if model.to_lowercase().starts_with(&brand.to_lowercase()) => {
+            model.to_string()
+        }
+        (brand, model) => [brand, model]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" "),
+    };
     if !product.is_empty() {
         push("Brand and model", escape_html(&product));
     }

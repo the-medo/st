@@ -171,10 +171,14 @@ const CARD_HEADING = "<h2>Device details</h2>";
 
 /** The personal part of a device note: everything after the managed block. */
 export function personalNoteHtml(html: string): string {
-  const current = html.trimStart();
-  if (!current.startsWith(CARD_HEADING)) return current;
-  const end = current.indexOf("<hr>");
-  return end < 0 ? "" : current.slice(end + "<hr>".length).trim();
+  let current = html.trimStart();
+  if (current.startsWith(CARD_HEADING)) {
+    const end = current.indexOf("<hr>");
+    current = end < 0 ? "" : current.slice(end + "<hr>".length).trim();
+  }
+  // The page shows its own Notes heading above this section.
+  current = current.replace(/^<h2>\s*Notes\s*<\/h2>/i, "").trim();
+  return current === "<p></p>" ? "" : current;
 }
 
 /** Days until the warranty ends (negative once it has ended), or null. */

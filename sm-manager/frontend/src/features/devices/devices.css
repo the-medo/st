@@ -229,6 +229,12 @@
   padding: 6px 0;
   min-width: 0;
 }
+.st-devices-docs li > svg,
+.st-devices-docs li > .st-devices-doc-kind,
+.st-devices-docs li > .st-devices-lang,
+.st-devices-docs li > .st-devices-muted {
+  flex-shrink: 0;
+}
 .st-devices-docs li > a,
 .st-devices-docs li > span:not([class]) {
   min-width: 0;
