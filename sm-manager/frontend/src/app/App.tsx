@@ -48,6 +48,9 @@ const Faceplate = lazy(() =>
 const Assistant = lazy(() =>
   import("../features/Assistant").then((m) => ({ default: m.Assistant })),
 );
+const Devices = lazy(() =>
+  import("../features/devices/Devices").then((m) => ({ default: m.Devices })),
+);
 const Notes = lazy(() =>
   import("../features/notes/Notes").then((m) => ({ default: m.Notes })),
 );
@@ -83,6 +86,8 @@ export function App() {
     ? agentsTitle
     : notes
       ? "Notes"
+      : location.pathname.startsWith("/devices/")
+      ? "Devices"
       : location.pathname === "/"
       ? "Home"
       : (navigation.find((n) => `/${n[0]}` === location.pathname)?.[1] ??
@@ -175,6 +180,8 @@ export function App() {
               ].map(([path, element]) => (
                 <Route key={String(path)} path={`/${path}`} element={element} />
               ))}
+              <Route path="/devices" element={<Devices />} />
+              <Route path="/devices/:id" element={<Devices />} />
               <Route path="/planner/*" element={null} />
               <Route path="/agents/token-activity" element={<TokenActivity returnTo={withWorkmode(agentsAddress.current, workmode)} />} />
               <Route path="/agents/*" element={null} />

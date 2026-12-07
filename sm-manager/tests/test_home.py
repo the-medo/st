@@ -48,6 +48,7 @@ class HomeTests(unittest.TestCase):
             self.assertEqual(by_name["Notes"], "/notes")
             self.assertEqual(by_name["Artifacts"], "/artifacts")
             self.assertEqual(by_name["Shopping stats"], "/shopping-stats")
+            self.assertEqual(by_name["Devices"], "/devices")
             self.assertEqual(by_name["Agents"], "/agents")
             self.assertNotIn("/private", json.dumps(items))
             items = ui_config({"home_links": [{"name": "Pictures", "url": "https://photos.example/"}]})["services"]

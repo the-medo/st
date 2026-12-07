@@ -40,6 +40,8 @@ test("cross-site links open app pages without allowing cross-site APIs or embedd
       "/artifacts",
       "/notes",
       "/notes/42",
+      "/devices",
+      "/devices/7",
       "/planner/tasks",
       "/planner/calendar",
     ])
@@ -51,6 +53,7 @@ test("cross-site links open app pages without allowing cross-site APIs or embedd
       "/agents/api/medo/catalog",
       "/agents/ws",
       "/notes/api/sidebar",
+      "/devices/api",
       "/planner/notes",
       "/planner/api/tasks",
       "/planner/calendar?st-embedded=1",
@@ -372,6 +375,28 @@ test("proxies /notes/api/* to stappd with owner check and injected bearer token"
       },
     });
     expect(denied.status).toBe(403);
+    const devices = await fetch(`${base}/devices/api/7/documents/42?version=3`, {
+      headers: {
+        host: "st.example.test",
+        origin: "https://st.example.test",
+        "tailscale-user-login": "owner@example.test",
+      },
+    });
+    expect(await devices.json()).toEqual({
+      path: "/api/devices/7/documents/42",
+      auth: "Bearer secret-panel-key",
+      host: `127.0.0.1:${stapp.port}`,
+      origin: null,
+    });
+    const list = await fetch(`${base}/devices/api`, {
+      headers: { host: "st.example.test", "tailscale-user-login": "owner@example.test" },
+    });
+    expect(((await list.json()) as { path: string }).path).toBe("/api/devices");
+    const deniedDevices = await fetch(`${base}/devices/api`, {
+      headers: { host: "st.example.test", "tailscale-user-login": "other@example.test" },
+    });
+    expect(deniedDevices.status).toBe(403);
+    expect(await deniedDevices.text()).toBe("Devices owner access required");
   } finally {
     gateway.stop(true);
     stapp.stop(true);

@@ -1,3 +1,4 @@
+mod devices;
 mod planner;
 
 use anyhow::{bail, Context, Result};
@@ -103,6 +104,11 @@ enum Op {
     Notes {
         #[command(subcommand)]
         command: planner::NoteOp,
+    },
+    /// Owned devices: details, Paperless documents and their notes.
+    Devices {
+        #[command(subcommand)]
+        command: devices::DeviceOp,
     },
     /// List unanswered assistant questions for this device.
     Pending,
@@ -453,6 +459,7 @@ pub fn run() -> Result<()> {
         Op::Tasks { command } => return print(client.tasks(command)?),
         Op::Calendar { command } => return print(client.calendar(command)?),
         Op::Notes { command } => return print(client.notes(command)?),
+        Op::Devices { command } => return print(client.devices(command)?),
         Op::Pending => json!({"op":"pending"}),
         Op::Requests {
             project,

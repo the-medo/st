@@ -58,7 +58,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--env-file', type=Path, required=True, help='Private existing Ovis service environment')
     parser.add_argument('--bun', type=Path, default=shutil.which('bun'))
+    parser.add_argument('--stapp-origin', help='Loopback STapp for Notes and Devices, e.g. a branch stappd')
+    parser.add_argument('--stapp-token-file', type=Path, help='Private file holding that STapp panel key')
     args = parser.parse_args()
+    if bool(args.stapp_origin) != bool(args.stapp_token_file):
+        parser.error('--stapp-origin and --stapp-token-file go together')
+    stapp = {}
+    if args.stapp_origin:
+        if not args.stapp_token_file.is_file():
+            parser.error('The STapp token file does not exist')
+        stapp = {'stappOrigin': args.stapp_origin, 'stappToken': args.stapp_token_file.read_text().strip()}
     if not args.env_file.is_file() or not args.bun or not args.bun.is_file():
         parser.error('An existing private Ovis environment file and Bun executable are required')
     os.umask(0o077)
@@ -112,7 +121,7 @@ def main():
     }, auth_file=p.BASE / 'agents-auth.env'))
     p.write(config_path, json.dumps(config, indent=2) + '\n')
     p.write(p.BASE / 'gateway.json', json.dumps({'port':port,'publicOrigin':profile['url'],
-        'monitorOrigin':f'http://127.0.0.1:{ports[0]}','ovisOrigin':f'http://127.0.0.1:{ports[1]}','ownerLogin':login}) + '\n')
+        'monitorOrigin':f'http://127.0.0.1:{ports[0]}','ovisOrigin':f'http://127.0.0.1:{ports[1]}','ownerLogin':login, **stapp}) + '\n')
     _, token = provision_auth(p.BASE / 'gateway.json')
     try:
         p.run('systemctl','--user','daemon-reload')

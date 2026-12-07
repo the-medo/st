@@ -699,6 +699,91 @@ class Daemon(unittest.TestCase):
         self.assertEqual(len(cli("--device", "pc", "requests")), 1)
         self.assertNotEqual(cli("--device", "pc", "requests")[0]["id"], owner["id"])
 
+    def test_devices_cli_http_and_linked_note(self):
+        self.stop()
+        self.env["STAPP_PAPERLESS_URL"] = "https://docs.example/"
+        self.start()
+        env = dict(self.env, STAPP_SOCKET=str(self.data / "control.sock"), STAPP_DEVICE="owner")
+        env.pop("STAPP_SSH", None)
+        def cli(*args, input=None, ok=True):
+            result = subprocess.run([root / "target/release/st", *args], env=env, input=input,
+                                    capture_output=True, text=True, timeout=5)
+            if ok:
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads(result.stdout)
+            self.assertNotEqual(result.returncode, 0)
+            return result.stderr
+        nas = cli("devices", "add", "Synology DS925neo+", "--brand", "Synology", "--model", "DS925neo+",
+                  "--category", "Network", "--shop", "Alza", "--bought", "2026-11-19",
+                  "--body-file", "-", input="Bay 1: HAT3310-16T")
+        self.assertEqual(nas["status"], "owned")
+        self.assertEqual(nas["note"]["notebook"], "Devices")
+        self.assertEqual(nas["note"]["tags"], ["devices"])
+        self.assertIn("Bay 1: HAT3310-16T", nas["note"]["content_text"])
+        linked = cli("devices", "docs", "add", str(nas["id"]), "77", "--title", "User guide", "--language", "en",
+                     "--source-url", "https://vendor.example/guide.pdf")
+        self.assertEqual(linked["documents"][0]["kind"], "manual")
+        self.assertEqual(linked["documents"][0]["url"], "https://docs.example/documents/77/details")
+        self.assertIn('href="https://docs.example/documents/77/details"', linked["note"]["content_html"])
+        self.assertEqual(linked["version"], nas["version"] + 1)
+        edited = cli("devices", "edit", str(nas["id"]), "--location", "Living room", "--warranty-until", "2028-11-19")
+        self.assertEqual(edited["location"], "Living room")
+        self.assertIn("changed", cli("devices", "edit", str(nas["id"]), "--version", str(nas["version"]),
+                                     "--location", "Hall", ok=False))
+        self.assertIn("YYYY-MM-DD", cli("devices", "edit", str(nas["id"]), "--bought", "19.11.2026", ok=False))
+        self.assertEqual([d["id"] for d in cli("devices", "list", "--search", "synology living")["devices"]], [nas["id"]])
+        # The device's note is a normal note: searchable and shown in its notebook.
+        found = cli("notes", "list", "--notebook", "Devices", "--tag", "devices", "--search", "warranty")
+        self.assertEqual([n["id"] for n in found], [nas["note_id"]])
+
+        # Retries with the same key return the first result; the HTTP API sees the same data.
+        create = {"op": "tools", "name": "save_device", "key": "device-create", "args": {"name": "Router", "category": "Network"}}
+        first = rpc(create, "owner")
+        self.assertEqual(rpc(create, "owner"), first)
+        listed = json.loads(self.http("/api/devices?category=Network", "test-panel")[0])
+        self.assertEqual(sorted(d["name"] for d in listed["devices"]), ["Router", "Synology DS925neo+"])
+        self.assertEqual(listed["paperless_url"], "https://docs.example")
+        req = urllib.request.Request(f"{self.url}/api/devices/{first['id']}", method="PATCH",
+                                     data=json.dumps({"version": first["version"], "status": "sold"}).encode(),
+                                     headers={"Authorization": "Bearer test-panel", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req) as resp:
+            self.assertEqual(json.loads(resp.read())["status"], "sold")
+        with self.assertRaises(urllib.error.HTTPError) as stale:
+            urllib.request.urlopen(req)
+        self.assertEqual(stale.exception.code, 409)
+        with self.assertRaises(urllib.error.HTTPError) as anonymous:
+            urllib.request.urlopen(f"{self.url}/api/devices")
+        self.assertEqual(anonymous.exception.code, 401)
+
+        # Thumbnails: a local file from the CLI, raw bytes over HTTP, then removal.
+        png = self.data / "router.png"
+        png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0" * 32)
+        thumbed = cli("devices", "thumbnail", str(nas["id"]), str(png))
+        thumb_url = thumbed["thumbnail_url"]
+        self.assertRegex(thumb_url, r"^/notes/api/attachments/[0-9a-f-]+$")
+        image, headers = self.http(thumb_url.replace("/notes/api", "/api/notes"), "test-panel")
+        self.assertTrue(image.startswith(b"\x89PNG"))
+        self.assertEqual(headers["Content-Type"], "image/png")
+        webp = b"RIFF\x10\0\0\0WEBPVP8 " + b"\0" * 8
+        put = urllib.request.Request(f"{self.url}/api/devices/{nas['id']}/thumbnail?version={thumbed['version']}",
+                                     method="PUT", data=webp,
+                                     headers={"Authorization": "Bearer test-panel", "Content-Type": "image/webp"})
+        with urllib.request.urlopen(put) as resp:
+            replaced = json.loads(resp.read())
+        self.assertNotEqual(replaced["thumbnail_url"], thumb_url)
+        with self.assertRaises(urllib.error.HTTPError) as svg:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{self.url}/api/devices/{nas['id']}/thumbnail", method="PUT", data=b"<svg onload=alert(1)/>",
+                headers={"Authorization": "Bearer test-panel", "Content-Type": "image/svg+xml"}))
+        self.assertEqual(svg.exception.code, 400)
+        self.assertIsNone(cli("devices", "thumbnail", str(nas["id"]), "--clear")["thumbnail_url"])
+
+        removed = cli("devices", "delete", str(first["id"]))
+        self.assertTrue(removed["note_trashed"])
+        self.assertEqual(cli("notes", "list", "--trashed")[0]["id"], first["note_id"])
+        for device in ("pc", "room"):
+            self.assertIn("active assistant request", cli("--device", device, "devices", "list", ok=False))
+
     def test_note_operation_receipts_survive_restart(self):
         create = {"op":"tools", "name":"save_note", "key":"note-create", "args":{"title":"Retry", "body":"Once"}}
         first = rpc(create, "owner")

@@ -19,6 +19,7 @@ import {
   House,
   LayoutDashboard,
   Monitor,
+  MonitorSmartphone,
   MoreHorizontal,
   NotebookPen,
   PanelsTopLeft,
@@ -47,9 +48,12 @@ export const navigation = [
   ["storage", "Storage", "storage", "S"],
   ["shopping-stats", "Shopping stats", "shopping", "B"],
   ["notes", "Notes", "notes", "E"],
+  ["devices", "Devices", "devices", "I"],
   ["zed", "Zed", "/zed.svg", "Z"],
   ["dbs", "DBs", "/db.svg", "D"],
 ] as const;
+/** Opened from the homescreen's Your services, and from More on a phone. */
+const homeOnly = new Set(["/shopping-stats", "/devices"]);
 const icons = {
   shopping: ShoppingBasket,
   artifacts: ArtifactIcon,
@@ -62,6 +66,7 @@ const icons = {
   tasks: CheckSquare,
   calendar: CalendarDays,
   notes: NotebookPen,
+  devices: MonitorSmartphone,
   assistant: AudioLines,
   faceplate: Monitor,
   air: Wind,
@@ -328,7 +333,7 @@ export function MainNavigation({
                 className="nav-agents"
               />
             )}
-            {system.filter((item) => item.path !== "/shopping-stats").map((item) => (
+            {system.filter((item) => !homeOnly.has(item.path)).map((item) => (
               <DestinationLink
                 key={item.path}
                 item={item}
