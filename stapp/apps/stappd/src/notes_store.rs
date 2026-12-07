@@ -507,6 +507,7 @@ pub struct ListParams {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct CreateNoteInput {
+    pub client_id: Option<String>,
     pub title: Option<String>,
     pub notebook_id: Option<i64>,
     pub notebook: Option<String>,
@@ -938,6 +939,21 @@ pub fn create_note(db: &mut Connection, input: CreateNoteInput) -> NotesResult<V
     let content_text = html_to_text(&content_html);
 
     let tx = db.transaction()?;
+    // A mobile draft may be submitted again after its first response was lost.
+    let guid = if let Some(client_id) = input.client_id {
+        let guid = Uuid::parse_str(&client_id)
+            .map_err(|_| NotesError::BadRequest("Invalid note client ID".into()))?
+            .to_string();
+        let existing: Option<i64> = tx
+            .query_row("SELECT id FROM notes WHERE guid = ?", [&guid], |r| r.get(0))
+            .optional()?;
+        if let Some(id) = existing {
+            return get_note(&tx, id);
+        }
+        guid
+    } else {
+        Uuid::new_v4().to_string()
+    };
     let notebook_id = if let Some(nb_id) = input.notebook_id {
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM notebooks WHERE id = ?)",
@@ -955,7 +971,6 @@ pub fn create_note(db: &mut Connection, input: CreateNoteInput) -> NotesResult<V
     };
 
     let now = now_unix();
-    let guid = Uuid::new_v4().to_string();
     tx.execute(
         "INSERT INTO notes(guid, notebook_id, title, content_html, content_md, content_text, source_url, is_pinned, is_trashed, created_at, updated_at, version)
          VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)",

@@ -10,7 +10,7 @@ import java.util.Locale
 
 enum class Kind(val title: String, val page: String) {
     AGENDA("Agenda", "/planner/calendar"), TASKS("Upcoming tasks", "/planner/tasks"),
-    UPCOMING("Upcoming", "/planner/tasks"), GALLERY("Gallery", "/"),
+    UPCOMING("Upcoming", "/planner/tasks"), GALLERY("Gallery", "/"), NOTE("Add note", "/notes"),
     AGENTS("Agents", "/agents"), USAGE("Usage left", "/agents"), MIC("Talk to S.T.", "/assistant"), MOBILE("Mobile mode", "/agents")
 }
 

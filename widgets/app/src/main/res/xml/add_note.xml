@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/add_note" android:previewLayout="@layout/add_note"
+    android:targetCellWidth="1" android:targetCellHeight="1" android:minWidth="48dp" android:minHeight="48dp"
+    android:resizeMode="none" android:updatePeriodMillis="0" android:widgetCategory="home_screen"
+    android:configure="com.themedo.st.widgets.SetupActivity" android:widgetFeatures="reconfigurable|configuration_optional" />

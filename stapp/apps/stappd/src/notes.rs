@@ -308,6 +308,7 @@ impl Store {
                     .trim();
                 ensure!(!title.is_empty(), "Expected non-empty note title");
                 let input = CreateNoteInput {
+                    client_id: None,
                     title: Some(title.to_string()),
                     notebook_id: args.get("notebook_id").and_then(Value::as_i64),
                     notebook: args

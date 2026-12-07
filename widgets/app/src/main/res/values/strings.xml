@@ -13,6 +13,11 @@
     <string name="refresh_usage">Refresh usage</string>
     <string name="switch_usage_period">%1$s usage. Switch to %2$s</string>
     <string name="open_usage">Usage left, open New conversation</string>
+    <string name="add_note">Add note</string>
+    <string name="note_hint">Write a note…</string>
+    <string name="save_note">Save</string>
+    <string name="note_saved">Note saved</string>
+    <string name="note_save_failed">Couldn’t save. Check your S.T. connection and try again.</string>
     <string name="mic">Talk to S.T.</string>
     <string name="open_agents">Open Agents</string>
     <string name="refresh_agents">Refresh conversations</string>

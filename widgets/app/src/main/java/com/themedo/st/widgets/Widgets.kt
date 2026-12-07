@@ -36,12 +36,13 @@ class TasksWidget : WidgetProvider(Kind.TASKS)
 class UpcomingWidget : WidgetProvider(Kind.UPCOMING)
 class AgentsWidget : WidgetProvider(Kind.AGENTS)
 class MobileWidget : WidgetProvider(Kind.MOBILE)
+class AddNoteWidget : WidgetProvider(Kind.NOTE)
 class MicWidget : WidgetProvider(Kind.MIC)
 
 object Widgets {
     private val providers = mapOf(Kind.AGENDA to AgendaWidget::class.java, Kind.TASKS to TasksWidget::class.java,
         Kind.UPCOMING to UpcomingWidget::class.java, Kind.USAGE to UsageWidget::class.java,
-        Kind.GALLERY to GalleryWidget::class.java,
+        Kind.GALLERY to GalleryWidget::class.java, Kind.NOTE to AddNoteWidget::class.java,
         Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java, Kind.MOBILE to MobileWidget::class.java)
     fun ids(context: Context, kind: Kind) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, providers.getValue(kind)))
@@ -56,6 +57,7 @@ object Widgets {
         val manager = AppWidgetManager.getInstance(c)
         val views = RemoteViews(c.packageName, when (kind) {
             Kind.MOBILE -> R.layout.mobile_mode
+            Kind.NOTE -> R.layout.add_note
             Kind.MIC -> R.layout.mic
             Kind.AGENDA -> R.layout.agenda
             Kind.AGENTS -> R.layout.agents
@@ -65,6 +67,7 @@ object Widgets {
             val activity = when {
                 connected == null -> SetupActivity::class.java
                 kind == Kind.MOBILE && !PushNotifications.ready(c) -> NotificationsActivity::class.java
+                kind == Kind.NOTE -> AddNoteActivity::class.java
                 kind == Kind.TASKS && action == "add" -> TaskActivity::class.java
                 kind == Kind.UPCOMING && action == "add" -> UpcomingAddActivity::class.java
                 action == "voice" -> VoiceActivity::class.java
@@ -93,6 +96,11 @@ object Widgets {
             views.setInt(R.id.mode_phone, "setColorFilter", if (enabled) 0xff70ec9c.toInt() else 0xffd0cdca.toInt())
             views.setInt(R.id.mode_tile, "setBackgroundResource", if (enabled) R.drawable.mode_on else R.drawable.surface)
             views.setOnClickPendingIntent(R.id.mode_tile, tap("mobile"))
+            manager.updateAppWidget(id, views)
+            return
+        }
+        if (kind == Kind.NOTE) {
+            views.setOnClickPendingIntent(R.id.add_note, tap("add"))
             manager.updateAppWidget(id, views)
             return
         }
@@ -198,7 +206,7 @@ object Widgets {
 
 object Updates {
     fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false, manual: Boolean = false) {
-        if (kind == Kind.MIC || Connection.current(c) == null) return
+        if (kind == Kind.NOTE || kind == Kind.MIC || Connection.current(c) == null) return
         if (kind == Kind.GALLERY) {
             Widgets.ids(c, kind).forEach { GalleryWidget.refresh(c, it, replace = afterWrite) }
             return
