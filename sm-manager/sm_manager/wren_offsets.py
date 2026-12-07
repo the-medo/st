@@ -83,6 +83,10 @@ class WrenOffsets:
             pending = bool(db.execute("SELECT 1 FROM offsets WHERE state='pending'").fetchone())
         return {"history": history, "pending": pending, "connected": token is not None, "tokensPerTonne": TOKENS_PER_TONNE}
 
+    def receipts(self):
+        with self.db() as db:
+            return {row[0] for row in db.execute("SELECT receipt FROM offsets WHERE state='paid' AND receipt IS NOT NULL")}
+
     def preview_price(self, token):
         response = self.request(token, ORDERS, {**ORDER, "dryRun": True})
         amount, currency = price(response)

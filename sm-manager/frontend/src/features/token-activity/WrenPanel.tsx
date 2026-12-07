@@ -1,14 +1,16 @@
 import "./wren.css";
 import { useEffect, useRef, useState } from "react";
-import { Sprout } from "lucide-react";
+import { ArrowUpRight, Sprout } from "lucide-react";
+import { Link, useLocation } from "react-router";
 import wrenLogo from "../../assets/wren.svg";
 import { api, usePoll } from "../../lib/api";
+import { isWorkmode, withWorkmode } from "../../lib/workmode";
 import { compact, dateLabel } from "./calendar";
 import { WrenBalance } from "./WrenBalance";
 
 type Price = { amount: number; currency: string };
 type Receipt = Price & { day: string; invoiceEurCents: number | null };
-type Summary = {
+export type WrenSummary = {
   connected: boolean;
   pending: boolean;
   tokensPerTonne: number;
@@ -33,24 +35,31 @@ function eurPrice(cents: number) {
   return euros.format(cents / 100);
 }
 
-export function WrenPanel({ total }: { total: number | null }) {
-  const { data, error, refresh } = usePoll<Summary>("/api/wren", 3600000, true, "when-stale");
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const active = useRef(false);
-  const paid = data?.history.length ?? 0;
-  const euroAmounts = (data?.history ?? []).map(paidEuros).filter((amount) => amount !== null);
-  const missingEuros = paid - euroAmounts.length;
-  const euroTotal = euroAmounts.reduce((total, cents) => total + cents, 0);
+/** S.T.'s own token offsets: the local ledger and whether a payment awaits its receipt. */
+export function useWrenOffsets() {
+  const poll = usePoll<WrenSummary>("/api/wren", 3600000, true, "when-stale");
+  const { data, refresh } = poll;
   useEffect(() => {
     if (!data?.pending) return;
     const timer = setInterval(refresh, 60_000);
     return () => clearInterval(timer);
   }, [data?.pending, refresh]);
+  return poll;
+}
+
+/** The one-tonne card purchase: quote, confirm, and the receipt check after a lost response. */
+export function WrenOffsetAction({ data, refresh, onRecorded }: {
+  data: WrenSummary;
+  refresh: () => void;
+  onRecorded?: () => void;
+}) {
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const active = useRef(false);
 
   async function order(confirm: boolean) {
-    if (!data || active.current || (confirm && !quote)) return;
+    if (active.current || (confirm && !quote)) return;
     active.current = true;
     setBusy(true);
     setMessage("");
@@ -64,8 +73,10 @@ export function WrenPanel({ total }: { total: number | null }) {
       if (confirm) {
         const result = await api<{ state: "paid" | "pending" }>("/api/wren/offset", options);
         setQuote(null);
-        if (result.state === "paid") setMessage("One tonne recorded.");
-        else setMessage("Waiting for Wren’s receipt.");
+        if (result.state === "paid") {
+          setMessage("One tonne recorded.");
+          onRecorded?.();
+        } else setMessage("Waiting for Wren’s receipt.");
         refresh();
       } else {
         setQuote(await api<Quote>("/api/wren/quote", options));
@@ -79,25 +90,41 @@ export function WrenPanel({ total }: { total: number | null }) {
       setBusy(false);
     }
   }
+  return <>
+    {data.pending ? <div className="wren-action">
+      <p>Payment awaiting a receipt. Check its status before placing another order.</p>
+      <button onClick={refresh} className="wren-buy">Check receipt</button>
+    </div> : quote ? <div className="wren-action">
+      <p>Charge your saved Wren card for 1 tonne through Wren Classic?</p>
+      <button className="wren-buy" disabled={busy} onClick={() => void order(true)}>
+        {busy ? "Submitting…" : "Confirm " + money(quote)}
+      </button>
+      <button className="wren-cancel" disabled={busy} onClick={() => setQuote(null)}>Cancel</button>
+    </div> : data.connected ? <button className="wren-buy" disabled={busy} onClick={() => void order(false)}>
+      {busy ? "Getting price…" : "Offset 1 tonne"}
+    </button> : <p>Connect your Wren account with <code>python3 -m sm_manager.wren connect</code>.</p>}
+    <div role="status">{message}</div>
+  </>;
+}
+
+export function WrenPanel({ total }: { total: number | null }) {
+  const { data, error, refresh } = useWrenOffsets();
+  const location = useLocation();
+  const paid = data?.history.length ?? 0;
+  const euroAmounts = (data?.history ?? []).map(paidEuros).filter((amount) => amount !== null);
+  const missingEuros = paid - euroAmounts.length;
+  const euroTotal = euroAmounts.reduce((total, cents) => total + cents, 0);
   return (
     <aside className="wren-panel" aria-label="Wren carbon offsets">
-      <img className="wren-logo" src={wrenLogo} alt="Wren" width="104" height="23" />
+      <Link className="wren-logo-link" to={withWorkmode("/wren", isWorkmode(location.search))}
+        aria-label="Wren: all offsets and projects">
+        <img className="wren-logo" src={wrenLogo} alt="" width="104" height="23" />
+        <ArrowUpRight size={18} aria-hidden="true" />
+      </Link>
       {error && <p role="alert">{error} <button className="wren-link" onClick={refresh}>Refresh</button></p>}
       {data ? <>
         <WrenBalance total={total} paid={paid} tokensPerTonne={data.tokensPerTonne} />
-        {data.pending ? <div className="wren-action">
-          <p>Payment awaiting a receipt. Check its status before placing another order.</p>
-          <button onClick={refresh} className="wren-buy">Check receipt</button>
-        </div> : quote ? <div className="wren-action">
-          <p>Charge your saved Wren card for 1 tonne through Wren Classic?</p>
-          <button className="wren-buy" disabled={busy} onClick={() => void order(true)}>
-            {busy ? "Submitting…" : "Confirm " + money(quote)}
-          </button>
-          <button className="wren-cancel" disabled={busy} onClick={() => setQuote(null)}>Cancel</button>
-        </div> : data.connected ? <button className="wren-buy" disabled={busy} onClick={() => void order(false)}>
-          {busy ? "Getting price…" : "Offset 1 tonne"}
-        </button> : <p>Connect your Wren account with <code>python3 -m sm_manager.wren connect</code>.</p>}
-        <div role="status">{message}</div>
+        <WrenOffsetAction data={data} refresh={refresh} />
         <dl className="wren-totals">
           <div className="wren-offset-achieved">
             <dt>Already offset{paid > 0 && <Sprout size={24} aria-hidden="true" />}</dt>

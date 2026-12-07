@@ -21,6 +21,7 @@ from .shopping.sync import Sync
 from .collector import Collector, cleanup_plan
 from .air_quality import AirQuality
 from .config import config_path
+from .wren_history import WrenHistory, WrenUnavailable
 from .wren_offsets import WrenOffsets
 from .token_activity import TokenActivity
 from .dbs import read_db_catalog
@@ -76,7 +77,8 @@ def read_faceplate_frame(path):
     return {"display": "SCR-SM1", "timestamp": timestamp, "image": image}
 
 
-def handler_for(collector, config, air_quality=None, night_control=night_request, github=None, token_activity=None, wren_offsets=None):
+def handler_for(collector, config, air_quality=None, night_control=night_request, github=None, token_activity=None, wren_offsets=None,
+                wren_history=None):
     github = github if github is not None else GitHubDashboard(config)
     shopping = Ledger(config.get("data_dir", config_path().parent))
     shopping_sync = Sync(shopping, config.get("shopping_codex_binary"))
@@ -248,6 +250,9 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
             try:
                 if self.command == "GET" and path == "/api/wren":
                     return self.respond(200, {**wren_offsets.summary(), "token": wren_session})
+                if self.command == "GET" and path == "/api/wren/history" and wren_history is not None:
+                    refresh = parse_qs(urlsplit(self.path).query).get("refresh") == ["1"]
+                    return self.respond(200, wren_history.get(refresh=refresh))
                 if self.command != "POST" or path not in ("/api/wren/quote", "/api/wren/offset"):
                     return self.respond(404, {"error": "Unknown Wren action."})
                 if not secrets.compare_digest(self.headers.get("X-SM-Token", "").encode(), wren_session.encode()):
@@ -266,6 +271,8 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                         and isinstance(body["quote"], str) and re.fullmatch("[a-f0-9]{32}", body["quote"])):
                     return self.respond(200, wren_offsets.confirm(body["quote"]))
                 return self.respond(400, {"error": "Invalid Wren action."})
+            except WrenUnavailable as error:
+                return self.respond(503, {"error": str(error)})
             except ValueError as error:
                 return self.respond(400, {"error": str(error)})
             except (OSError, sqlite3.Error, HTTPException):
@@ -343,7 +350,7 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
             if url.path == "/api/night-mode":
                 return self.respond(200, {**night_control("status"), "token": token})
             if url.path.startswith("/api/"):
-                if url.path == "/api/wren":
+                if url.path == "/api/wren" or url.path.startswith("/api/wren/"):
                     return self.wren(url.path)
                 if url.path == "/api/assistant/session":
                     return self.respond(200, {"token": token})
@@ -478,13 +485,18 @@ def serve(config):
     air_quality = AirQuality(config)
     activity = TokenActivity(config)
     offsets = WrenOffsets(config["wren_ledger_path"], config_path().with_name("wren-token")) if config.get("frontend") == "react" else None
-    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler_for(collector, config, air_quality, token_activity=activity, wren_offsets=offsets))
+    history = WrenHistory(offsets, Path(config["data_dir"]) / "wren-history.json") if offsets else None
+    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), handler_for(
+        collector, config, air_quality, token_activity=activity, wren_offsets=offsets, wren_history=history))
     air_thread = threading.Thread(target=air_quality.run, name="air-quality", daemon=True)
     air_thread.start()
     token_thread = threading.Thread(target=activity.run, name="agent-token-activity", daemon=True)
     token_thread.start()
     thread = threading.Thread(target=collector.run, name="collector", daemon=True)
     thread.start()
+    wren_thread = threading.Thread(target=history.run, name="wren-history", daemon=True) if history else None
+    if wren_thread:
+        wren_thread.start()
     logging.info("SM Manager listening at http://127.0.0.1:%s", config["port"])
     try:
         server.serve_forever()
@@ -494,6 +506,9 @@ def serve(config):
         server.server_close()
         activity.stop.set()
         token_thread.join(timeout=10)
+        if wren_thread:
+            history.stop.set()
+            wren_thread.join(timeout=10)
         air_quality.stop_event.set()
         air_thread.join(timeout=15)
         if not air_thread.is_alive():

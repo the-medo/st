@@ -933,3 +933,11 @@ The importer reconciles monthly counts against delivered receipts, saves complet
 **Add purchase** accepts a merchant and an itemized receipt or just its total. Name rules apply in priority order, including to existing receipts. The Categories page and S.T.’s `shopping_categories` and `update_shopping_category` tools share versioned rules. An explicit category on a manual receipt takes priority. Items without a category or a matching rule appear in Uncategorized. Receipt-level adjustments and total-only purchases contribute to overall spending.
 
 Private receipts, category definitions, catalog photo URLs and sync checkpoints live in `shopping.sqlite` under the monitor’s configured data directory. Back up the SQLite database with its backup API or with the service stopped.
+
+## Wren offsets
+
+Connect a personal Wren API token with `python3 -m sm_manager.wren connect`. The Wren panel on the homescreen and on **Token activity** tracks the token goal of one tonne per 5B recorded tokens. The bar under an unpaid amount fills toward one tonne, the size of one purchase.
+
+Select the Wren logo in the panel to open the **Wren** page. It shows everything the account has offset: lifetime tonnes, Wren’s comparisons, tonnes per year by reason, every purchase with its certificate, and the projects that received the tonnes. Each project links to its page on wren.co. Purchases whose Stripe receipt is in S.T.’s offset ledger count as token offsets. The monitor reads Wren in the background once a day and saves the reading as `wren-history.json` in its data directory, so restarts and page loads do not call Wren. It checks hourly, so a host that slept past the day mark catches up within an hour of waking, and a failed read is retried at the next check while the page shows the last reading. A new token offset in the ledger, or a different token, starts a fresh read. **Refresh** reads Wren at once, at most once a minute. Amounts are in US dollars, as Wren reports them.
+
+Wren’s API does not provide project page addresses, so `PROJECT_PAGES` in `sm_manager/wren_history.py` maps Wren project IDs to the slugs on Wren’s Classic portfolio page. A project missing from that map appears without a link. Projects no longer in the portfolio are grouped as earlier projects.

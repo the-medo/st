@@ -14,6 +14,7 @@ import { useSidebarShortcuts } from "./useSidebarShortcuts";
 import { MainNavigation, navigation } from "./MainNavigation";
 const ShoppingStats = lazy(() => import("../features/shopping/ShoppingStats"));
 const TokenActivity = lazy(() => import("../features/token-activity/TokenActivity"));
+const WrenPage = lazy(() => import("../features/wren/WrenPage"));
 const Overview = lazy(() =>
   import("../features/Overview").then((m) => ({ default: m.Overview })),
 );
@@ -59,7 +60,7 @@ export function App() {
   const { snapshot: monitor, projects } = useMonitor();
   const planner = location.pathname.startsWith("/planner/");
   const tokenActivity = location.pathname === "/agents/token-activity";
-  const monitorNotices = !tokenActivity && location.pathname !== "/shopping-stats";
+  const monitorNotices = !tokenActivity && location.pathname !== "/shopping-stats" && location.pathname !== "/wren";
   const agents = !tokenActivity && (
     location.pathname === "/agents" || location.pathname.startsWith("/agents/"));
   const notes =
@@ -159,6 +160,7 @@ export function App() {
               />
               {[
                 ["shopping-stats", <ShoppingStats />],
+                ["wren", <WrenPage />],
                 ["overview", <Overview />],
                 ["artifacts", <Artifacts />],
                 ["projects", <Projects />],

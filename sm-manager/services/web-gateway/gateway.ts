@@ -38,7 +38,7 @@ const blocked =
 // Cross-site links may open the app shell; APIs, assets and embedded documents
 // still require the usual origin checks. Keep these routes aligned with web.py.
 const shellPath =
-  /^\/(?:overview|projects|containers|github|storage|artifacts|shopping-stats|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
+  /^\/(?:overview|projects|containers|github|storage|artifacts|shopping-stats|wren|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
 const closeCode = (code: number) =>
   code === 1000 || code === 1001 || (code >= 3000 && code <= 4999)
     ? code
