@@ -583,7 +583,7 @@ pub fn create_device(db: &mut Connection, input: &Map<String, Value>) -> NotesRe
     let personal = if body.trim().is_empty() {
         "<h2>Notes</h2><p></p>".to_string()
     } else {
-        text_to_html(&body)
+        format!("<h2>Notes</h2>{}", text_to_html(&body))
     };
     let now = now_unix();
     let tx = db.transaction()?;
@@ -925,7 +925,7 @@ mod tests {
         let html = note["content_html"].as_str().unwrap();
         assert!(html.starts_with(CARD_HEADING));
         assert!(html.contains("Synology DS925neo+"));
-        assert!(html.ends_with("<p>Bay 1 holds the 16 TB disk.</p>"));
+        assert!(html.ends_with("<hr><h2>Notes</h2><p>Bay 1 holds the 16 TB disk.</p>"));
 
         // Personal edits below the line survive managed updates.
         let id = created["id"].as_i64().unwrap();
