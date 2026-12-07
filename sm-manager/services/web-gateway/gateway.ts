@@ -38,7 +38,7 @@ const blocked =
 // Cross-site links may open the app shell; APIs, assets and embedded documents
 // still require the usual origin checks. Keep these routes aligned with web.py.
 const shellPath =
-  /^\/(?:overview|projects|containers|github|storage|artifacts|shopping-stats|wren|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
+  /^\/(?:overview|projects|containers|github|storage|artifacts|shopping-stats|wren|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|devices(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
 const closeCode = (code: number) =>
   code === 1000 || code === 1001 || (code >= 3000 && code <= 4999)
     ? code
@@ -142,7 +142,12 @@ export function createGateway(config: GatewayConfig) {
       if ((wrenRoute || shoppingRoute) && !auth && !localHosts.has(host) &&
           (!config.ownerLogin || request.headers.get("tailscale-user-login")?.toLowerCase() !== config.ownerLogin.toLowerCase()))
         return Response.json({ error: shoppingRoute ? "Shopping history requires owner access." : "Wren requires owner access." }, { status: 403 });
+      const devicesRoute =
+        url.pathname === "/devices/api" ||
+        url.pathname.startsWith("/devices/api/");
+      // Notes and Devices are both served by STapp; Devices maps to /api/devices.
       const notesRoute =
+        devicesRoute ||
         url.pathname === "/notes/api" ||
         url.pathname.startsWith("/notes/api/");
       if (
@@ -154,7 +159,9 @@ export function createGateway(config: GatewayConfig) {
           config.ownerLogin.toLowerCase()
       )
         return new Response(
-          notesRoute ? "Notes owner access required" : "Agents owner access required",
+          notesRoute
+            ? `${devicesRoute ? "Devices" : "Notes"} owner access required`
+            : "Agents owner access required",
           { status: 403 },
         );
       if (recentRoute) {
@@ -190,7 +197,7 @@ export function createGateway(config: GatewayConfig) {
       }
       if (notesRoute && !stapp)
         return Response.json(
-          { error: "Notes service is not configured" },
+          { error: `${devicesRoute ? "Devices" : "Notes"} service is not configured` },
           { status: 503, headers: { "cache-control": "no-store" } },
         );
       const target = new URL(
@@ -198,9 +205,11 @@ export function createGateway(config: GatewayConfig) {
       );
       target.pathname = ovisRoute
         ? url.pathname.slice(7)
-        : notesRoute
-          ? "/api/notes" + url.pathname.slice(10)
-          : url.pathname;
+        : devicesRoute
+          ? "/api/devices" + url.pathname.slice(12)
+          : notesRoute
+            ? "/api/notes" + url.pathname.slice(10)
+            : url.pathname;
       target.search = url.search;
       if (
         ovisRoute &&

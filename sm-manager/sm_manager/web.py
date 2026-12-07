@@ -4,7 +4,7 @@ from pathlib import Path, PurePosixPath
 
 WEB = Path(__file__).parent / "web"
 PAGES = {"/", "/overview", "/projects", "/containers", "/github", "/storage", "/artifacts", "/shopping-stats", "/wren",
-         "/zed", "/dbs", "/air-quality", "/faceplate", "/agents", "/agents/token-activity", "/assistant", "/notes"}
+         "/zed", "/dbs", "/air-quality", "/faceplate", "/agents", "/agents/token-activity", "/assistant", "/notes", "/devices"}
 PUBLIC = {"st-phone-push.js", "manifest.webmanifest", "st-192.png", "st-512.png", "st-logo.svg", "st-logo-light.svg", "st-logo-dark.svg",
           "favicon.svg", "favicon-light.svg", "favicon-dark.svg", "favicon.png", "favicon.ico",
           "apple-touch-icon.png", "zed.svg", "db.svg", "prusa-connect.svg", "ydistri.svg", "home-icons.svg"}
@@ -12,7 +12,7 @@ PUBLIC = {"st-phone-push.js", "manifest.webmanifest", "st-192.png", "st-512.png"
 
 def asset(path, root=None):
     root = Path(root or WEB).resolve()
-    if path in PAGES or path.startswith(("/agents/chat/", "/agents/session/", "/notes/")):
+    if path in PAGES or path.startswith(("/agents/chat/", "/agents/session/", "/notes/", "/devices/")):
         name = "index.html"
     else:
         name = path.removeprefix("/")

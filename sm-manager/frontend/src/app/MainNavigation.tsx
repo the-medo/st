@@ -19,6 +19,7 @@ import {
   House,
   LayoutDashboard,
   Monitor,
+  MonitorSmartphone,
   MoreHorizontal,
   NotebookPen,
   PanelsTopLeft,
@@ -47,6 +48,7 @@ export const navigation = [
   ["storage", "Storage", "storage", "S"],
   ["shopping-stats", "Shopping stats", "shopping", "B"],
   ["notes", "Notes", "notes", "E"],
+  ["devices", "Devices", "devices", "I"],
   ["zed", "Zed", "/zed.svg", "Z"],
   ["dbs", "DBs", "/db.svg", "D"],
 ] as const;
@@ -62,6 +64,7 @@ const icons = {
   tasks: CheckSquare,
   calendar: CalendarDays,
   notes: NotebookPen,
+  devices: MonitorSmartphone,
   assistant: AudioLines,
   faceplate: Monitor,
   air: Wind,
