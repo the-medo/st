@@ -149,6 +149,7 @@ def install(args):
         "PAPERLESS_CONSUMER_POLLING_INTERVAL=15\n"
         "PAPERLESS_CONSUMER_STABILITY_DELAY=10\n"
         "PAPERLESS_CONSUMER_RECURSIVE=true\n"
+        "PAPERLESS_CONSUMER_DELETE_DUPLICATES=true\n"
         "PAPERLESS_TASK_WORKERS=1\nPAPERLESS_THREADS_PER_WORKER=2\n")
     for name in (".env", "paperless.env"):
         (ROOT / name).chmod(0o600)
