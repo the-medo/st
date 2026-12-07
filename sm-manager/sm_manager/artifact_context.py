@@ -59,7 +59,7 @@ class Projects:
             if value == p["id"]:
                 return value
         key = _name(value)
-        matches = [p["id"] for p in self.rows if key in {_name(p["name"]), _name(Path(p["path"]).name), *(_name(Path(alias).name) for alias in p.get("aliases", []))}]
+        matches = [p["id"] for p in self.rows if key in {_name(p["name"]), _name(Path(p.get("path") or "").name), *(_name(Path(alias).name) for alias in p.get("aliases", []))}]
         if len(matches) == 1:
             return matches[0]
         if strict:

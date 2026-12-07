@@ -7,6 +7,8 @@ from pathlib import Path
 from .artifact_context import Projects
 from .artifacts import read_settings
 
+DEFAULT_PROJECT = "st"
+
 
 def catalog(config):
     settings = config
@@ -61,4 +63,6 @@ def respond_links(handler, config, projects, url=None, project=None):
         links = associations(config, url, project)
     except sqlite3.Error:
         return handler.respond(503, {"error": "Task list links are unavailable."})
-    return handler.respond(200, {"projects": projects.items, "links": links})
+    # Agents conversations about a task in an unlinked list start in S.T.'s own project.
+    default = projects.resolve(DEFAULT_PROJECT, strict=False)
+    return handler.respond(200, {"projects": projects.items, "links": links, "defaultProject": default})

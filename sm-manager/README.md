@@ -210,6 +210,15 @@ icon and colors in the sidebar and on tasks, or choose **Regular task list** to
 remove the link. Associations use Planner collection URLs and Agents project IDs
 and are stored in the monitor data directory in `planner-projects.sqlite`.
 
+The Herdr icon in a task's header, also shown on a task's row or board card while
+you hover it, opens Agents' **New conversation** page in the task list's project. Unlinked lists, and lists whose project no longer exists,
+use S.T.'s own project: the single Agents project named or located in a folder
+called `st`. Without one, the page's usual first project applies. The message
+box starts with the task's title, ID and notes; nothing is sent until you send
+it. The page's address is
+`/agents?compose=1&project=<Agents project ID>&prompt=<message>`; both fields
+are optional and are removed from the address once the page opens.
+
 The browser needs no additional login. ST's loopback bridge opens the configured
 DAVe account on the server and retains its session there. DAV credentials and
 DAVe cookies are never sent to the browser. Host/origin checks remain in force,

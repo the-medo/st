@@ -278,20 +278,24 @@ export function MedoProjects({ selectedPaneId, onOpen, onNew, composing, onSetti
     }
     finally { creatingRef.current = false; if (mounted.current) setCreating(false); }
   };
-  const openNew = (projectId: string | null, folderId?: string) => {
+  const openNew = (projectId: string | null, folderId?: string, prompt?: string) => {
     if (creatingRef.current) return;
     selectionTicket.current++; openingRef.current = null; setOpening(null); setError('');
-    onNew({ projectId, folderId, start });
+    onNew({ projectId, folderId, prompt, start });
   };
-  // Home-screen links open the same empty composer as the sidebar + button.
+  // Home-screen links open the same composer as the sidebar + button; a planner task's link
+  // also names its project and fills in the message box.
   useEffect(() => {
     const query = new URLSearchParams(pageSearch());
     if (!catalog || query.get('compose') !== '1' || document.hidden) return;
-    query.delete('compose');
+    const projectId = query.get('project'), prompt = query.get('prompt');
+    for (const key of ['compose', 'project', 'prompt']) query.delete(key);
     const { pathname, hash } = window.location;
     const search = query.toString();
     window.history.replaceState(window.history.state, '', pageAddress(pathname, search ? '?' + search : '', hash));
-    openNew(null);
+    // a project that is gone, or has no folder to start in, leaves the page's own choice
+    const project = catalog.projects.find((item) => item.id === projectId && item.path);
+    openNew(project?.id ?? null, undefined, prompt || undefined);
   });
   const chats = catalog?.chats.filter((chat) => chat.archived === archived && (showDone || !chat.done) && (!query || chat.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))) ?? [];
   const drafts = archived ? [] : catalog?.drafts?.filter((draft) => !query || draft.title.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? [];
