@@ -1307,7 +1307,7 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
           onPaired={() => void loadHealth()}
           onOpened={(paneId, agentStarted) => { if (agentStarted) actions.agentStarted("local", paneId);
             if (agentStarted && setupGuide.guide?.reopened !== true) { try { armHints(window.localStorage); } catch {} } setupGuide.finish(() => selectTarget("local", paneId)); void load(); }} /></MachineContext.Provider>}
-        {newConversation ? <MedoNewConversation key={newConversation.key} projects={catalog?.projects ?? []} initialProject={newConversation.projectId} initialFolder={newConversation.folderId}
+        {newConversation ? <MedoNewConversation key={newConversation.key} projects={catalog?.projects ?? []} initialProject={newConversation.projectId} initialFolder={newConversation.folderId} initialPrompt={newConversation.prompt}
           onClose={() => setNewConversation((current) => current?.key === newConversation.key ? null : current)} onStart={newConversation.start} /> : savedThreadId ? <MedoConversation key={savedThreadId} id={savedThreadId} chat={savedChat} loading={catalog === null}
             onOpen={async (paneId, isCurrent) => { await load(); if (!isCurrent()) return; selectTarget("local", paneId, "chat"); setDrawerOpen(false); }} /> : guideShown ? null :
         <div ref={paneAreaRef} className={`pane-split${paneSplit ? " is-split" : ""}${inbox.shown ? " is-under-inbox" : ""}`} onDragEnterCapture={paneDragOver} onDragOverCapture={paneDragOver} onDragLeave={paneDragLeave} onDropCapture={paneDrop}>

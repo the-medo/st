@@ -546,6 +546,94 @@ index 0000000..900851e
 +  expect(result.current.hiddenCalendars).toEqual(new Set(['events']));
 +  expect(result.current.hiddenTaskCollections).toEqual(new Set(['inbox']));
 +});
+diff --git a/packages/frontend/src/__tests__/TaskAgentLink.st.test.tsx b/packages/frontend/src/__tests__/TaskAgentLink.st.test.tsx
+new file mode 100644
+index 0000000..a23afa7
+--- /dev/null
++++ b/packages/frontend/src/__tests__/TaskAgentLink.st.test.tsx
+@@ -0,0 +1,82 @@
++import { afterEach, expect, it, vi } from 'vitest';
++import { cleanup, fireEvent, render, screen } from '@testing-library/react';
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
++import type { Task } from '@dave/shared';
++import { emptyTaskJson } from '../components/TaskEditForm';
++
++// An S.T. build inside the console's frame, set up before the planner modules load.
++const parent = vi.hoisted(() => {
++  vi.stubEnv('VITE_ST_INTEGRATION', '1');
++  window.history.replaceState(null, '', '/planner/tasks?st-embedded=1');
++  const frame = { postMessage: () => {} };
++  Object.defineProperty(window, 'parent', { configurable: true, value: frame });
++  return frame;
++});
++vi.mock('../api/client', () => ({ apiFetch: vi.fn() }));
++afterEach(() => { cleanup(); vi.restoreAllMocks(); });
++
++const catalog = {
++  projects: [{ id: 'p-st', name: 'S. T.', appearance: {} }, { id: 'p-shop', name: 'Shop', appearance: {} }],
++  links: { '/tasks/shop/': 'p-shop', '/tasks/gone/': 'p-removed' },
++  defaultProject: 'p-st',
++};
++
++function task(collectionUrl: string, description = ''): Task {
++  const data = { ...emptyTaskJson(collectionUrl), uid: 'task-1', summary: ' Fix the printer ', description };
++  return { uid: 'task-1', etag: '"1"', collectionUrl, collectionId: 'x', data };
++}
++
++async function link(value: Task) {
++  const { TaskAgentLink } = await import('../components/TaskProjects');
++  const client = new QueryClient();
++  client.setQueryData(['st-task-projects'], catalog);
++  render(<QueryClientProvider client={client}><TaskAgentLink task={value} /></QueryClientProvider>);
++  return screen.getByRole('link');
++}
++
++function query(anchor: HTMLElement) {
++  const url = new URL(anchor.getAttribute('href')!, 'https://st.invalid');
++  expect(url.pathname).toBe('/agents');
++  expect(url.searchParams.get('compose')).toBe('1');
++  return url.searchParams;
++}
++
++it('starts in the task list\'s Agents project with the task\'s title, ID and notes', async () => {
++  const anchor = await link(task('/tasks/shop/', ' Check the filter.\n'));
++  expect(anchor).toHaveAccessibleName('Start an agent in Shop');
++  expect(query(anchor).get('project')).toBe('p-shop');
++  expect(query(anchor).get('prompt')).toBe('Planner task: Fix the printer\nTask ID: task-1\n\nCheck the filter.');
++});
++
++it('uses S.T.\'s project for unlinked lists and lists linked to a removed project', async () => {
++  for (const url of ['/tasks/inbox/', '/tasks/gone/']) {
++    const anchor = await link(task(url));
++    expect(query(anchor).get('project')).toBe('p-st');
++    expect(query(anchor).get('prompt')).toBe('Planner task: Fix the printer\nTask ID: task-1');
++    cleanup();
++  }
++});
++
++it('asks the S.T. console to open the page instead of navigating the frame', async () => {
++  const post = vi.spyOn(parent, 'postMessage');
++  const anchor = await link(task('/tasks/shop/'));
++  expect(fireEvent.click(anchor)).toBe(false);
++  expect(post).toHaveBeenCalledWith({ type: 'st:agent', path: anchor.getAttribute('href') }, window.location.origin);
++});
++
++it('in a task row, opens the conversation without also selecting the task', async () => {
++  const { TaskAgentLink } = await import('../components/TaskProjects');
++  const post = vi.spyOn(parent, 'postMessage');
++  const select = vi.fn();
++  const client = new QueryClient();
++  client.setQueryData(['st-task-projects'], catalog);
++  render(<QueryClientProvider client={client}>
++    <div className="group" onClick={select}><TaskAgentLink task={task('/tasks/inbox/')} hover /></div>
++  </QueryClientProvider>);
++  const anchor = screen.getByRole('link', { name: 'Start an agent in S. T.' });
++  expect(anchor.className).toContain('group-hover:opacity-80');
++  expect(anchor.getAttribute('draggable')).toBe('false');
++  fireEvent.click(anchor);
++  expect(select).not.toHaveBeenCalled();
++  expect(post).toHaveBeenCalledOnce();
++});
 diff --git a/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx b/packages/frontend/src/__tests__/TaskEditForm.st.test.tsx
 new file mode 100644
 index 0000000..78be9cb
@@ -664,6 +752,253 @@ index e49dda7..5276249 100644
      ...options,
      credentials: 'include', // always send the session cookie
      headers: {
+diff --git a/packages/frontend/src/assets/herdr.LICENSE b/packages/frontend/src/assets/herdr.LICENSE
+new file mode 100644
+index 0000000..261eeb9
+--- /dev/null
++++ b/packages/frontend/src/assets/herdr.LICENSE
+@@ -0,0 +1,201 @@
++                                 Apache License
++                           Version 2.0, January 2004
++                        http://www.apache.org/licenses/
++
++   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
++
++   1. Definitions.
++
++      "License" shall mean the terms and conditions for use, reproduction,
++      and distribution as defined by Sections 1 through 9 of this document.
++
++      "Licensor" shall mean the copyright owner or entity authorized by
++      the copyright owner that is granting the License.
++
++      "Legal Entity" shall mean the union of the acting entity and all
++      other entities that control, are controlled by, or are under common
++      control with that entity. For the purposes of this definition,
++      "control" means (i) the power, direct or indirect, to cause the
++      direction or management of such entity, whether by contract or
++      otherwise, or (ii) ownership of fifty percent (50%) or more of the
++      outstanding shares, or (iii) beneficial ownership of such entity.
++
++      "You" (or "Your") shall mean an individual or Legal Entity
++      exercising permissions granted by this License.
++
++      "Source" form shall mean the preferred form for making modifications,
++      including but not limited to software source code, documentation
++      source, and configuration files.
++
++      "Object" form shall mean any form resulting from mechanical
++      transformation or translation of a Source form, including but
++      not limited to compiled object code, generated documentation,
++      and conversions to other media types.
++
++      "Work" shall mean the work of authorship, whether in Source or
++      Object form, made available under the License, as indicated by a
++      copyright notice that is included in or attached to the work
++      (an example is provided in the Appendix below).
++
++      "Derivative Works" shall mean any work, whether in Source or Object
++      form, that is based on (or derived from) the Work and for which the
++      editorial revisions, annotations, elaborations, or other modifications
++      represent, as a whole, an original work of authorship. For the purposes
++      of this License, Derivative Works shall not include works that remain
++      separable from, or merely link (or bind by name) to the interfaces of,
++      the Work and Derivative Works thereof.
++
++      "Contribution" shall mean any work of authorship, including
++      the original version of the Work and any modifications or additions
++      to that Work or Derivative Works thereof, that is intentionally
++      submitted to Licensor for inclusion in the Work by the copyright owner
++      or by an individual or Legal Entity authorized to submit on behalf of
++      the copyright owner. For the purposes of this definition, "submitted"
++      means any form of electronic, verbal, or written communication sent
++      to the Licensor or its representatives, including but not limited to
++      communication on electronic mailing lists, source code control systems,
++      and issue tracking systems that are managed by, or on behalf of, the
++      Licensor for the purpose of discussing and improving the Work, but
++      excluding communication that is conspicuously marked or otherwise
++      designated in writing by the copyright owner as "Not a Contribution."
++
++      "Contributor" shall mean Licensor and any individual or Legal Entity
++      on behalf of whom a Contribution has been received by Licensor and
++      subsequently incorporated within the Work.
++
++   2. Grant of Copyright License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      copyright license to reproduce, prepare Derivative Works of,
++      publicly display, publicly perform, sublicense, and distribute the
++      Work and such Derivative Works in Source or Object form.
++
++   3. Grant of Patent License. Subject to the terms and conditions of
++      this License, each Contributor hereby grants to You a perpetual,
++      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
++      (except as stated in this section) patent license to make, have made,
++      use, offer to sell, sell, import, and otherwise transfer the Work,
++      where such license applies only to those patent claims licensable
++      by such Contributor that are necessarily infringed by their
++      Contribution(s) alone or by combination of their Contribution(s)
++      with the Work to which such Contribution(s) was submitted. If You
++      institute patent litigation against any entity (including a
++      cross-claim or counterclaim in a lawsuit) alleging that the Work
++      or a Contribution incorporated within the Work constitutes direct
++      or contributory patent infringement, then any patent licenses
++      granted to You under this License for that Work shall terminate
++      as of the date such litigation is filed.
++
++   4. Redistribution. You may reproduce and distribute copies of the
++      Work or Derivative Works thereof in any medium, with or without
++      modifications, and in Source or Object form, provided that You
++      meet the following conditions:
++
++      (a) You must give any other recipients of the Work or
++          Derivative Works a copy of this License; and
++
++      (b) You must cause any modified files to carry prominent notices
++          stating that You changed the files; and
++
++      (c) You must retain, in the Source form of any Derivative Works
++          that You distribute, all copyright, patent, trademark, and
++          attribution notices from the Source form of the Work,
++          excluding those notices that do not pertain to any part of
++          the Derivative Works; and
++
++      (d) If the Work includes a "NOTICE" text file as part of its
++          distribution, then any Derivative Works that You distribute must
++          include a readable copy of the attribution notices contained
++          within such NOTICE file, excluding those notices that do not
++          pertain to any part of the Derivative Works, in at least one
++          of the following places: within a NOTICE text file distributed
++          as part of the Derivative Works; within the Source form or
++          documentation, if provided along with the Derivative Works; or,
++          within a display generated by the Derivative Works, if and
++          wherever such third-party notices normally appear. The contents
++          of the NOTICE file are for informational purposes only and
++          do not modify the License. You may add Your own attribution
++          notices within Derivative Works that You distribute, alongside
++          or as an addendum to the NOTICE text from the Work, provided
++          that such additional attribution notices cannot be construed
++          as modifying the License.
++
++      You may add Your own copyright statement to Your modifications and
++      may provide additional or different license terms and conditions
++      for use, reproduction, or distribution of Your modifications, or
++      for any such Derivative Works as a whole, provided Your use,
++      reproduction, and distribution of the Work otherwise complies with
++      the conditions stated in this License.
++
++   5. Submission of Contributions. Unless You explicitly state otherwise,
++      any Contribution intentionally submitted for inclusion in the Work
++      by You to the Licensor shall be under the terms and conditions of
++      this License, without any additional terms or conditions.
++      Notwithstanding the above, nothing herein shall supersede or modify
++      the terms of any separate license agreement you may have executed
++      with Licensor regarding such Contributions.
++
++   6. Trademarks. This License does not grant permission to use the trade
++      names, trademarks, service marks, or product names of the Licensor,
++      except as required for reasonable and customary use in describing the
++      origin of the Work and reproducing the content of the NOTICE file.
++
++   7. Disclaimer of Warranty. Unless required by applicable law or
++      agreed to in writing, Licensor provides the Work (and each
++      Contributor provides its Contributions) on an "AS IS" BASIS,
++      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
++      implied, including, without limitation, any warranties or conditions
++      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
++      PARTICULAR PURPOSE. You are solely responsible for determining the
++      appropriateness of using or redistributing the Work and assume any
++      risks associated with Your exercise of permissions under this License.
++
++   8. Limitation of Liability. In no event and under no legal theory,
++      whether in tort (including negligence), contract, or otherwise,
++      unless required by applicable law (such as deliberate and grossly
++      negligent acts) or agreed to in writing, shall any Contributor be
++      liable to You for damages, including any direct, indirect, special,
++      incidental, or consequential damages of any character arising as a
++      result of this License or out of the use or inability to use the
++      Work (including but not limited to damages for loss of goodwill,
++      work stoppage, computer failure or malfunction, or any and all
++      other commercial damages or losses), even if such Contributor
++      has been advised of the possibility of such damages.
++
++   9. Accepting Warranty or Additional Liability. While redistributing
++      the Work or Derivative Works thereof, You may choose to offer,
++      and charge a fee for, acceptance of support, warranty, indemnity,
++      or other liability obligations and/or rights consistent with this
++      License. However, in accepting such obligations, You may act only
++      on Your own behalf and on Your sole responsibility, not on behalf
++      of any other Contributor, and only if You agree to indemnify,
++      defend, and hold each Contributor harmless for any liability
++      incurred by, or claims asserted against, such Contributor by reason
++      of your accepting any such warranty or additional liability.
++
++   END OF TERMS AND CONDITIONS
++
++   APPENDIX: How to apply the Apache License to your work.
++
++      To apply the Apache License to your work, attach the following
++      boilerplate notice, with the fields enclosed by brackets "[]"
++      replaced with your own identifying information. (Don't include
++      the brackets!)  The text should be enclosed in the appropriate
++      comment syntax for the file format. We also recommend that a
++      file or class name and description of purpose be included on the
++      same "printed page" as the copyright notice for easier
++      identification within third-party archives.
++
++   Copyright [yyyy] [name of copyright owner]
++
++   Licensed under the Apache License, Version 2.0 (the "License");
++   you may not use this file except in compliance with the License.
++   You may obtain a copy of the License at
++
++       http://www.apache.org/licenses/LICENSE-2.0
++
++   Unless required by applicable law or agreed to in writing, software
++   distributed under the License is distributed on an "AS IS" BASIS,
++   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++   See the License for the specific language governing permissions and
++   limitations under the License.
+diff --git a/packages/frontend/src/assets/herdr.NOTICE.txt b/packages/frontend/src/assets/herdr.NOTICE.txt
+new file mode 100644
+index 0000000..b481884
+--- /dev/null
++++ b/packages/frontend/src/assets/herdr.NOTICE.txt
+@@ -0,0 +1,9 @@
++Herdr app icon
++
++Unmodified assets/icons/herdr-ui-icon-clean.svg from herdrdev/herdr-app,
++revision a2e8e3ffa84439d4a245a1e6aa8947ef0dd20a1b:
++https://github.com/herdrdev/herdr-app/blob/a2e8e3ffa84439d4a245a1e6aa8947ef0dd20a1b/assets/icons/herdr-ui-icon-clean.svg
++
++The icon credits the original Herdr ram artwork at
++https://github.com/herdrdev/herdr/blob/HEAD/assets/logo.svg.
++Licensed under Apache-2.0; see herdr.LICENSE. Original SVG metadata is retained.
+diff --git a/packages/frontend/src/assets/herdr.svg b/packages/frontend/src/assets/herdr.svg
+new file mode 100644
+index 0000000..53cf161
+--- /dev/null
++++ b/packages/frontend/src/assets/herdr.svg
+@@ -0,0 +1,19 @@
++<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
++  <title id="title">Herdr UI</title>
++  <desc id="desc">Herdr's original ram and terminal prompt on a simple ivory tile.</desc>
++  <metadata>Ram path adapted from https://github.com/herdrdev/herdr/blob/HEAD/assets/logo.svg. Upstream project license: Apache-2.0. Preserve upstream attribution and applicable notices when distributing.</metadata>
++  <defs>
++    <clipPath id="tile-clip">
++      <rect x="64" y="64" width="896" height="896" rx="192" />
++    </clipPath>
++    <path id="ram" d="M2794 3710 c-129 -33 -299 -135 -359 -214 -21 -28 -26 -42 -21 -63 9 -38 154 -178 199 -192 32 -11 41 -9 104 23 171 86 354 70 475 -43 150 -138 150 -379 0 -511 -107 -95 -278 -94 -386 2 l-46 40 -11 -29 c-16 -40 -14 -122 4 -164 60 -144 264 -222 452 -174 360 92 559 494 430 868 -36 103 -81 173 -175 267 -71 72 -100 93 -180 132 -52 26 -127 54 -167 62 -96 21 -230 20 -319 -4z M2183 3695 c-116 -32 -221 -108 -273 -199 -17 -28 -30 -54 -30 -58 0 -4 20 1 45 12 66 28 220 68 294 76 64 7 65 7 137 83 40 41 71 77 69 79 -2 2 -21 8 -42 13 -55 12 -140 10 -200 -6z M2212 3388 c-159 -22 -390 -122 -559 -241 -299 -210 -585 -600 -609 -828 -12 -118 40 -251 125 -318 96 -76 178 -98 426 -116 110 -8 224 -21 254 -29 125 -34 230 -115 272 -211 11 -24 24 -81 30 -127 20 -170 65 -271 166 -374 34 -35 63 -65 63 -67 0 -1 -10 -27 -22 -57 -29 -76 -37 -259 -14 -350 42 -170 158 -318 311 -397 44 -23 98 -46 120 -52 22 -6 45 -14 51 -18 5 -5 15 -48 22 -96 6 -48 14 -92 17 -97 4 -6 415 -10 1131 -10 l1124 0 0 1584 0 1585 -55 -19 c-84 -29 -143 -68 -232 -154 l-83 -78 -54 49 c-111 102 -233 151 -391 160 -113 6 -199 -10 -298 -54 l-60 -27 -26 34 c-37 51 -120 134 -127 128 -3 -4 0 -34 7 -67 17 -89 7 -268 -21 -356 -103 -328 -377 -545 -688 -545 -161 0 -273 41 -373 137 -37 35 -66 75 -85 116 -79 173 -8 407 124 407 44 0 68 -14 117 -66 74 -78 167 -82 238 -9 60 62 72 147 33 231 -42 90 -120 130 -238 122 -50 -4 -85 -14 -131 -37 -89 -45 -122 -52 -176 -40 -92 20 -262 163 -302 253 -11 25 -21 45 -22 45 -1 -1 -30 -6 -65 -11z m-256 -505 c115 -88 129 -102 132 -131 2 -18 -2 -40 -9 -49 -7 -8 -69 -55 -138 -105 -103 -73 -130 -88 -151 -83 -35 8 -51 34 -48 74 3 31 12 42 83 92 44 31 80 61 82 66 1 4 -30 31 -69 58 -39 28 -77 56 -85 63 -18 19 -16 72 4 94 32 35 63 23 199 -79z m528 -88 c23 -24 28 -52 14 -82 l-13 -28 -141 -3 c-130 -2 -142 -1 -158 17 -23 26 -24 66 -1 91 16 18 32 20 151 20 105 0 136 -3 148 -15z" />
++  </defs>
++  <rect x="64" y="64" width="896" height="896" rx="192" fill="#f4f1e9" />
++  <rect x="65" y="65" width="894" height="894" rx="191" fill="none" stroke="#c9c6bd" stroke-width="2" />
++  <rect x="69" y="69" width="886" height="886" rx="187" fill="none" stroke="#fffefa" stroke-opacity="0.5" stroke-width="2" />
++  <g clip-path="url(#tile-clip)">
++    <g>
++      <use href="#ram" transform="translate(-80 967) scale(.22 -.22)" fill="#303438" />
++    </g>
++  </g>
++</svg>
 diff --git a/packages/frontend/src/components/RecurrenceEditor.tsx b/packages/frontend/src/components/RecurrenceEditor.tsx
 index c7619ac..77eed72 100644
 --- a/packages/frontend/src/components/RecurrenceEditor.tsx
@@ -1261,16 +1596,17 @@ index 1f10010..382e6ef 100644
              {saving ? 'Saving…' : isNew ? 'Create task' : 'Save'}
 diff --git a/packages/frontend/src/components/TaskProjects.tsx b/packages/frontend/src/components/TaskProjects.tsx
 new file mode 100644
-index 0000000..3174662
+index 0000000..7b9ec7d
 --- /dev/null
 +++ b/packages/frontend/src/components/TaskProjects.tsx
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,163 @@
 +import { useId, useRef, useState, type CSSProperties } from 'react';
 +import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 +import { Folder, Pencil, X } from 'lucide-react';
-+import type { Calendar } from '@dave/shared';
++import type { Calendar, Task } from '@dave/shared';
 +import { apiFetch } from '../api/client';
-+import { ST_MODE } from '../lib/st';
++import herdrIcon from '../assets/herdr.svg';
++import { agentAddress, agentPrompt, openAgent, ST_MODE } from '../lib/st';
 +import { cn } from '../lib/utils';
 +
 +export interface AgentsProject {
@@ -1285,6 +1621,8 @@ index 0000000..3174662
 +interface TaskProjects {
 +  projects: AgentsProject[];
 +  links: Record<string, string>;
++  /** S.T.'s own Agents project, for tasks whose list has none; empty when the catalog has no single match. */
++  defaultProject?: string;
 +}
 +
 +const endpoint = '/api/st-task-projects';
@@ -1302,6 +1640,32 @@ index 0000000..3174662
 +export function linkedProject(catalog: TaskProjects | undefined, url: string) {
 +  const id = catalog?.links[url];
 +  return id ? catalog?.projects.find((project) => project.id === id) : undefined;
++}
++
++/** Where an agent works on a task: its list's Agents project, otherwise S.T.'s. */
++export function agentProject(catalog: TaskProjects | undefined, url: string) {
++  return linkedProject(catalog, url)?.id ?? catalog?.defaultProject ?? undefined;
++}
++
++/** Opens a new Agents conversation about this task. */
++export function TaskAgentLink({ task, hover = false }: {
++  task: Task;
++  /** inside a task's row or card: shown while it is hovered or the link has keyboard focus */
++  hover?: boolean;
++}) {
++  const { data } = useTaskProjects();
++  if (!ST_MODE) return null;
++  const project = data?.projects.find((item) => item.id === agentProject(data, task.collectionUrl));
++  const address = agentAddress(agentPrompt(task), project?.id);
++  const label = 'Start an agent' + (project ? ' in ' + project.name : '');
++  return <a href={address} target="_top" draggable={false} aria-label={label} title={label}
++    // the row or card around it would otherwise select the task too
++    onClick={(event) => { event.stopPropagation(); openAgent(event, address); }}
++    className={cn('flex shrink-0 rounded opacity-80 hover:opacity-100 focus-visible:opacity-100',
++      // a control seen only on hover is left out where nothing can hover; the task's detail has it
++      hover && 'opacity-0 transition-opacity group-hover:opacity-80 [@media(hover:none)]:hidden')}>
++    <img src={herdrIcon} alt="" draggable={false} className={hover ? 'size-4 rounded' : 'size-5 rounded'} />
++  </a>;
 +}
 +
 +export function ProjectName({ project, name }: { project: AgentsProject; name: string }) {
@@ -1346,7 +1710,7 @@ index 0000000..3174662
 +        const id = updated.links[calendar.url];
 +        if (id) links[calendar.url] = id;
 +        else delete links[calendar.url];
-+        return { projects: updated.projects, links };
++        return { ...updated, links };
 +      });
 +      closeEditor();
 +    },
@@ -1517,10 +1881,10 @@ index 7e6d6fc..845e8fb 100644
  }
 diff --git a/packages/frontend/src/lib/st.ts b/packages/frontend/src/lib/st.ts
 new file mode 100644
-index 0000000..1905839
+index 0000000..7a5d839
 --- /dev/null
 +++ b/packages/frontend/src/lib/st.ts
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,80 @@
 +/// <reference types="vite/client" />
 +
 +/** ST is an optional build target. Ordinary DAVe builds retain their own login. */
@@ -1541,6 +1905,28 @@ index 0000000..1905839
 +  if (!ST_EMBEDDED || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 +  event.preventDefault();
 +  window.parent.postMessage({ type: 'st:home' }, window.location.origin);
++}
++
++/** The message an agent conversation about a task starts with: its title, ID and notes. */
++export function agentPrompt(task: { uid: string; data: { summary: string; description: string | null } }) {
++  const lines = [`Planner task: ${task.data.summary.trim() || '(no title)'}`, `Task ID: ${task.uid}`];
++  const notes = task.data.description?.trim();
++  return lines.join('\n') + (notes ? '\n\n' + notes : '');
++}
++
++/** S.T.'s New conversation page in Agents, in the given project, with the message box filled in. */
++export function agentAddress(prompt: string, project?: string) {
++  const query = new URLSearchParams({ compose: '1' });
++  if (project) query.set('project', project);
++  query.set('prompt', prompt);
++  return '/agents?' + query.toString();
++}
++
++/** Inside S.T. the console opens the page itself, without reloading either document. */
++export function openAgent(event: React.MouseEvent<HTMLAnchorElement>, address: string) {
++  if (!ST_EMBEDDED || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
++  event.preventDefault();
++  window.parent.postMessage({ type: 'st:agent', path: address }, window.location.origin);
 +}
 +
 +let session: Promise<string> | null = null;
@@ -1756,7 +2142,7 @@ index fc659d6..4af8435 100755
            isNew={!editModal.calendarEvent}
            saving={isSaving}
 diff --git a/packages/frontend/src/pages/TasksPage.tsx b/packages/frontend/src/pages/TasksPage.tsx
-index 4dd1682..a25bcd2 100644
+index 4dd1682..c2f824b 100644
 --- a/packages/frontend/src/pages/TasksPage.tsx
 +++ b/packages/frontend/src/pages/TasksPage.tsx
 @@ -9,6 +9,7 @@ import {
@@ -1771,7 +2157,7 @@ index 4dd1682..a25bcd2 100644
    restoreArchivedTask as restoreArchivedTaskApi,
  } from '../api/tasks';
  import { getCalendars } from '../api/collections';
-+import { linkedProject, ProjectName, useTaskProjects, type AgentsProject } from '../components/TaskProjects';
++import { linkedProject, ProjectName, TaskAgentLink, useTaskProjects, type AgentsProject } from '../components/TaskProjects';
  import { useCollectionVisibility } from '../contexts/CollectionVisibility';
  import { useSettings } from '../contexts/Settings';
  import { useIsMobile } from '../hooks/useIsMobile';
@@ -1899,7 +2285,16 @@ index 4dd1682..a25bcd2 100644
              {!compact && task.data.status === 'IN-PROCESS' && (
                <span className="text-xs text-amber-600 dark:text-amber-400 whitespace-nowrap">
                  In progress
-@@ -515,8 +500,7 @@ function TaskRow({
+@@ -435,6 +420,8 @@ function TaskRow({
+           </div>
+         </div>
+ 
++        {!isMultiSelect && <TaskAgentLink task={task} hover />}
++
+         {/* Kebab quick-action menu */}
+         <div className="shrink-0 w-6 flex items-start justify-center pt-0.5 relative">
+           <button
+@@ -515,8 +502,7 @@ function TaskRow({
              selectedUid={selectedUid}
              onSelect={onSelect}
              onToggleComplete={onToggleComplete}
@@ -1909,7 +2304,7 @@ index 4dd1682..a25bcd2 100644
              isMultiSelect={isMultiSelect}
              isSelectedFn={isSelectedFn}
              onToggleSelect={onToggleSelect}
-@@ -550,8 +534,7 @@ function TaskRow({
+@@ -550,8 +536,7 @@ function TaskRow({
                  selectedUid={selectedUid}
                  onSelect={onSelect}
                  onToggleComplete={onToggleComplete}
@@ -1919,7 +2314,7 @@ index 4dd1682..a25bcd2 100644
                  isMultiSelect={isMultiSelect}
                  isSelectedFn={isSelectedFn}
                  onToggleSelect={onToggleSelect}
-@@ -574,7 +557,7 @@ function KanbanColumn({
+@@ -574,7 +559,7 @@ function KanbanColumn({
    onSelect,
    onDropTask,
    color,
@@ -1928,7 +2323,7 @@ index 4dd1682..a25bcd2 100644
    childrenOf,
    parentOf,
    className,
-@@ -586,7 +569,7 @@ function KanbanColumn({
+@@ -586,7 +571,7 @@ function KanbanColumn({
    onSelect: (uid: string) => void;
    onDropTask: (task: Task, targetStatus: string) => void;
    color: string;
@@ -1937,7 +2332,7 @@ index 4dd1682..a25bcd2 100644
    childrenOf: Map<string, Task[]>;
    parentOf: Map<string, Task>;
    className?: string;
-@@ -655,8 +638,8 @@ function KanbanColumn({
+@@ -655,8 +640,8 @@ function KanbanColumn({
            </p>
          )}
          {tasks.map((task) => {
@@ -1948,7 +2343,16 @@ index 4dd1682..a25bcd2 100644
            const hasAlarms = task.data.alarms.length > 0;
            const pct = task.data.percentComplete ?? 0;
            return (
-@@ -689,18 +672,9 @@ function KanbanColumn({
+@@ -669,7 +654,7 @@ function KanbanColumn({
+               }}
+               onClick={() => onSelect(task.uid)}
+               className={cn(
+-                'rounded-md border border-border bg-card cursor-grab active:cursor-grabbing hover:border-primary/50 transition-colors text-sm overflow-hidden select-none',
++                'group rounded-md border border-border bg-card cursor-grab active:cursor-grabbing hover:border-primary/50 transition-colors text-sm overflow-hidden select-none',
+                 selectedUid === task.uid && 'border-primary bg-primary/5',
+               )}
+             >
+@@ -689,18 +674,10 @@ function KanbanColumn({
                      )}
                      <p className="font-medium leading-snug flex-1 min-w-0 line-clamp-2">
                        {task.data.summary || '(no title)'}
@@ -1963,12 +2367,13 @@ index 4dd1682..a25bcd2 100644
 -                        {due.label}
 -                      </span>
 -                    )}
++                    <TaskAgentLink task={task} hover />
                    </div>
 +                  <TaskMetadata task={task} list={list} />
  
                    {/* Meta row: categories · bell */}
                    {(task.data.categories.length > 0 || hasAlarms) && (
-@@ -717,14 +691,6 @@ function KanbanColumn({
+@@ -717,14 +694,6 @@ function KanbanColumn({
                      </div>
                    )}
  
@@ -1983,7 +2388,15 @@ index 4dd1682..a25bcd2 100644
                    {/* Relationship indicators: parent name · subtask count */}
                    {(() => {
                      const taskChildren = childrenOf.get(task.uid) ?? [];
-@@ -1873,6 +1839,23 @@ export default function TasksPage() {
+@@ -1037,6 +1006,7 @@ function TaskDetailPanel({
+         <h2 className="font-semibold text-sm flex-1 truncate min-w-0">
+           {task.data.summary || '(no title)'}
+         </h2>
++        <TaskAgentLink task={task} />
+         <button
+           onClick={() => onToggleComplete(task)}
+           disabled={task.data.status === 'CANCELLED'}
+@@ -1873,6 +1843,23 @@ export default function TasksPage() {
      setCreateMode(true);
    }, [taskCollections]);
  
@@ -2007,7 +2420,7 @@ index 4dd1682..a25bcd2 100644
    const handleAddSubtask = useCallback((parentTask: Task) => {
      setSubtaskParent(parentTask);
      setCreateMode(true);
-@@ -1905,11 +1888,20 @@ export default function TasksPage() {
+@@ -1905,11 +1892,20 @@ export default function TasksPage() {
    // resolves ensures the UI reflects tasks that were already on the server before
    // the cache was seeded (e.g., after a cache clear or first login).
    useEffect(() => {
@@ -2033,7 +2446,7 @@ index 4dd1682..a25bcd2 100644
      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, []);
  
-@@ -2132,11 +2124,10 @@ export default function TasksPage() {
+@@ -2132,11 +2128,10 @@ export default function TasksPage() {
    }, []);
  
    // ── Calendar name / color lookup ──────────────────────────────────────────
@@ -2049,7 +2462,7 @@ index 4dd1682..a25bcd2 100644
  
    const collectionColorMap = useMemo(() => {
      const map = new Map<string, string>();
-@@ -2493,8 +2484,7 @@ export default function TasksPage() {
+@@ -2493,8 +2488,7 @@ export default function TasksPage() {
                    selectedUid={selectedUid}
                    onSelect={handleSelect}
                    onToggleComplete={handleToggleComplete}
@@ -2059,7 +2472,7 @@ index 4dd1682..a25bcd2 100644
                    isMultiSelect={isMultiSelect}
                    isSelectedFn={isTaskSelected}
                    onToggleSelect={toggleSelectUid}
-@@ -2541,8 +2531,7 @@ export default function TasksPage() {
+@@ -2541,8 +2535,7 @@ export default function TasksPage() {
                          selectedUid={selectedUid}
                          onSelect={handleSelect}
                          onToggleComplete={handleToggleComplete}
@@ -2069,7 +2482,7 @@ index 4dd1682..a25bcd2 100644
                          isMultiSelect={isMultiSelect}
                          isSelectedFn={isTaskSelected}
                          onToggleSelect={toggleSelectUid}
-@@ -2575,7 +2564,7 @@ export default function TasksPage() {
+@@ -2575,7 +2568,7 @@ export default function TasksPage() {
                        onSelect={handleSelect}
                        onDropTask={handleKanbanDrop}
                        color={headerColor}
@@ -2078,7 +2491,7 @@ index 4dd1682..a25bcd2 100644
                        childrenOf={childrenOf}
                        parentOf={parentOf}
                        className={
-@@ -2634,7 +2623,7 @@ export default function TasksPage() {
+@@ -2634,7 +2627,7 @@ export default function TasksPage() {
                            onSelect={handleSelect}
                            onDropTask={handleKanbanDrop}
                            color={headerColor}

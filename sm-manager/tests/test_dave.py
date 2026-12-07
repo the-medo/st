@@ -133,7 +133,7 @@ class DaveTests(unittest.TestCase):
             catalog = Path(directory) / "projects.json"
             project = {"id": "p1", "name": "First name", "appearance": {"titleColor": "#abcdef"}}
             catalog.write_text(json.dumps({"projects": [project]}))
-            self.assertEqual(json.loads(self.request(endpoint)[2]), {"projects": [project], "links": {}})
+            self.assertEqual(json.loads(self.request(endpoint)[2]), {"projects": [project], "links": {}, "defaultProject": ""})
             self.assertEqual(self.request(endpoint, "PUT", body=b"{}")[0], 403)
             token = json.loads(self.request("/planner/api/st-session")[2])["token"]
 
@@ -150,13 +150,28 @@ class DaveTests(unittest.TestCase):
             project["name"] = "New name"
             catalog.write_text(json.dumps({"projects": [project]}))
             self.assertEqual(json.loads(self.request(endpoint)[2]), {
-                "projects": [project], "links": {"/tasks/a/": "p1", "/tasks/b/": "p1"}})
+                "projects": [project], "links": {"/tasks/a/": "p1", "/tasks/b/": "p1"}, "defaultProject": ""})
             self.assertEqual(put("/tasks/a/", None)[1]["links"], {"/tasks/b/": "p1"})
             catalog.unlink()
             self.assertEqual(self.request(endpoint)[0], 503)
             self.assertEqual(put("/tasks/b/", None)[0], 503)
             catalog.write_text(json.dumps({"projects": [project]}))
             self.assertEqual(json.loads(self.request(endpoint)[2])["links"], {"/tasks/b/": "p1"})
+
+    def test_task_agents_default_to_the_st_project(self):
+        endpoint = "/planner/api/st-task-projects"
+        with tempfile.TemporaryDirectory() as directory:
+            self.config.update(data_dir=directory, agents_data_dir=directory)
+            catalog = Path(directory) / "projects.json"
+            rows = [{"id": "p1", "name": "Other", "path": "/work/other"},
+                    {"id": "p2", "name": "S. T.", "path": "/work/st"},
+                    {"id": "p3", "name": "S.T. assistant", "path": "/data/assistant"}]
+            catalog.write_text(json.dumps({"projects": rows}))
+            self.assertEqual(json.loads(self.request(endpoint)[2])["defaultProject"], "p2")
+            # Another project with the same name is ambiguous: tasks then use the page's own default.
+            rows.append({"id": "p4", "name": "ST", "path": "/elsewhere/st"})
+            catalog.write_text(json.dumps({"projects": rows}))
+            self.assertEqual(json.loads(self.request(endpoint)[2])["defaultProject"], "")
 
     def test_access_and_path_boundaries_precede_automatic_login(self):
         for headers in ({"Host": "evil.invalid"}, {"Origin": "https://evil.invalid"}, {"Sec-Fetch-Site": "cross-site"}):

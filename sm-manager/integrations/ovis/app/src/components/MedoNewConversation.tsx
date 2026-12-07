@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, FolderOpen, RefreshCw } from 'lucide-react';
 import type { SlashCommand } from '../../shared/protocol.ts';
 import type { MedoNewRequest, MedoOpen, MedoProject, MedoProvider, MedoProviders } from '../../shared/medo.ts';
+import { paneStorageId } from '../../shared/machines.ts';
 import { apiFetch } from '../lib/api-request-id.ts';
+import { composerDraftKey, composerDrafts } from '../lib/composerDraft.ts';
+import { useMachineId } from '../lib/machineContext.tsx';
 import { fetchAgentCommands, fetchFolderFiles, uploadFolderAttachment } from '../lib/api.ts';
 import { useMachineSessions } from '../lib/machineSessionContext.tsx';
 import { useMedoDefaults } from '../lib/useMedoDefaults.ts';
@@ -24,7 +27,7 @@ const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', hi
 const DRAFT_PANE = 'st-new-conversation';
 const NO_COMMANDS: readonly SlashCommand[] = [];
 type Choice = { model: string; effort: string; customModel?: string };
-export type MedoNewPage = { key: number; projectId: string | null; folderId?: string; start: (request: MedoNewRequest) => Promise<MedoOpen> };
+export type MedoNewPage = { key: number; projectId: string | null; folderId?: string; prompt?: string; start: (request: MedoNewRequest) => Promise<MedoOpen> };
 
 /** The selected CLI's slash commands and skills for the folder it will start in, as its pane lists them once it runs. */
 function useLaunchCommands(provider: MedoProvider, folder: string): readonly SlashCommand[] {
@@ -43,14 +46,20 @@ function useLaunchCommands(provider: MedoProvider, folder: string): readonly Sla
   return loaded?.key === key ? loaded.commands : NO_COMMANDS;
 }
 
-export function MedoNewConversation({ projects, initialProject, initialFolder, onClose, onStart }: {
+export function MedoNewConversation({ projects, initialProject, initialFolder, initialPrompt, onClose, onStart }: {
   projects: MedoProject[];
   initialProject: string | null;
   initialFolder?: string;
+  /** a message the page was opened with (a planner task's), in place of the box's saved draft */
+  initialPrompt?: string;
   onClose: () => void;
   onStart: (request: MedoNewRequest) => Promise<MedoOpen>;
 }) {
   const sessions = useMachineSessions();
+  const machineId = useMachineId();
+  useLayoutEffect(() => {
+    if (initialPrompt) composerDrafts.set(composerDraftKey(paneStorageId(machineId, DRAFT_PANE)), initialPrompt);
+  }, []);
   const [provider, setProvider] = useState<MedoProvider>('codex');
   const [options, setOptions] = useState<MedoProviders | null>(null);
   const [loading, setLoading] = useState(true);

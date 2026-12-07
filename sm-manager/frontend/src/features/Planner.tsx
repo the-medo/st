@@ -12,6 +12,19 @@ export function plannerPath(value: unknown): string | null {
   u.searchParams.delete("st-embedded");
   return u.pathname + u.search + u.hash;
 }
+/** The New conversation page a planner task asked for, with only its own fields. */
+export function agentsComposePath(value: unknown): string | null {
+  if (typeof value !== "string" || !value.startsWith("/agents?")) return null;
+  const u = new URL(value, location.origin);
+  if (u.origin !== location.origin || u.pathname !== "/agents" || u.searchParams.get("compose") !== "1")
+    return null;
+  const query = new URLSearchParams({ compose: "1" });
+  for (const key of ["project", "prompt"]) {
+    const field = u.searchParams.get(key);
+    if (field) query.set(key, field);
+  }
+  return "/agents?" + query.toString();
+}
 export function Planner({
   active,
   onFrameLoad,
@@ -64,6 +77,11 @@ export function Planner({
       if (!data || typeof data !== "object") return;
       if (data.type === "st:home") {
         if (active) navigate(withWorkmode("/", theme === "workmode"));
+        return;
+      }
+      if (data.type === "st:agent") {
+        const agents = agentsComposePath(data.path);
+        if (active && agents) navigate(withWorkmode(agents, theme === "workmode"));
         return;
       }
       const next = plannerPath(data.path);
