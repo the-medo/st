@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixtureApi } from "./v2-fixtures";
 import { verifyShoppingTooltips } from "./shopping-browser";
+import { verifyDevices } from "./devices-browser";
 import { verifyGitHub } from "./github-browser";
 import { verifyCatalogs } from "./catalog-browser";
 import { verifyAirQuality } from "./air-browser";
@@ -351,6 +352,7 @@ try {
   await verifyAirQuality(page, base);
   await verifyGitHub(page, base);
   await verifyShoppingTooltips(page, base);
+  await verifyDevices(page, base);
 
   const touch = await browser.newPage({
     viewport: { width: 390, height: 844 },

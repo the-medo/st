@@ -1,4 +1,4 @@
-import { CalendarDays, Cpu, Headphones, Link as LinkIcon, Monitor, NotebookPen, Printer, ShoppingBasket, Wind, type LucideIcon } from "lucide-react";
+import { CalendarDays, Cpu, Headphones, Link as LinkIcon, Monitor, MonitorSmartphone, NotebookPen, Printer, ShoppingBasket, Wind, type LucideIcon } from "lucide-react";
 import { ArtifactIcon } from "../components/ArtifactIcon";
 import herdrLogo from "../assets/herdr.svg";
 import audiobookshelfLogo from "../assets/service-logos/audiobookshelf.svg";
@@ -17,7 +17,7 @@ import type { History, Service, Snapshot, UiConfig } from "../lib/types";
 
 const serviceIcons: Record<string, LucideIcon | typeof ArtifactIcon> = {
   calendar: CalendarDays, air: Wind, screen: Monitor, system: Cpu,
-  shopping: ShoppingBasket, notes: NotebookPen, artifacts: ArtifactIcon, headphones: Headphones, printer: Printer,
+  shopping: ShoppingBasket, devices: MonitorSmartphone, notes: NotebookPen, artifacts: ArtifactIcon, headphones: Headphones, printer: Printer,
 };
 
 const integrationLogos: Record<string, string> = {

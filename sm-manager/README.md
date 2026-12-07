@@ -40,7 +40,6 @@ inserting a shortcut letter into a draft. Reduced-motion preferences apply.
 | C | Calendar | F | Faceplate |
 | R | Prusa Connect (new tab) | Q | Air quality |
 | W | Toggle Workmode | L | Artifacts |
-| E | Notes | I | Devices |
 
 Only currently available sidebar items have active shortcuts. Workmode hides
 device shortcuts, and navigation retains the current Workmode setting and the
@@ -196,11 +195,20 @@ with the same access checks as the API. No external favicon service is used.
 
 ## Devices
 
-**Devices** (`/devices`, shortcut **I**) lists the household's devices by
-category, with search, status and warranty badges. Select one for its details,
-linked Paperless documents (manuals, invoices, warranty cards) and the personal
-part of its note; **Open in Notes** edits that note. The page can add, edit and
-remove devices and link a Paperless document by its ID. Data comes from STapp's
+On the homescreen, open **Devices** under **Your services**; on a phone it is
+also under **More**. The page (`/devices`) starts with one box per category:
+its device count and up to five devices, those still at home first. Open a
+device from a box, or open a box for the category's list beside the selected
+device. Lists show 20 devices at a time with **Show more**. Searching or
+filtering by status lists matches from every category; **All sections** returns
+to the boxes.
+
+A device shows its thumbnail, status and warranty badges, details, linked
+Paperless documents (manuals, invoices, warranty cards) and the personal part
+of its note; **Open in Notes** edits that note. The image buttons under the
+thumbnail upload a picture, resized in the browser to 512 px, or remove it. The
+page can add, edit and remove devices and link a Paperless document by its ID.
+Data comes from STapp's
 `/api/devices` through the gateway's `/devices/api` route, with the same owner
 check as Notes. See [STapp devices](../stapp/docs/cli.md#devices) for the data
 model and CLI.

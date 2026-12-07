@@ -60,6 +60,8 @@ export type DeviceFields = {
 export type Device = DeviceFields & {
   id: number;
   note_id: number;
+  /** Same-origin image served by Notes, or null. */
+  thumbnail_url: string | null;
   created_at: number;
   updated_at: number;
   version: number;
@@ -166,6 +168,83 @@ export const unlinkDocument = (
     `/devices/api/${id}/documents/${paperlessId}?version=${version}`,
     { method: "DELETE" },
   );
+
+export const setThumbnail = (id: number, version: number, image: Blob) =>
+  request<DeviceDetail>(`/devices/api/${id}/thumbnail?version=${version}`, {
+    method: "PUT",
+    body: image,
+    headers: { "content-type": image.type || "application/octet-stream" },
+  });
+export const clearThumbnail = (id: number, version: number) =>
+  request<DeviceDetail>(`/devices/api/${id}/thumbnail?version=${version}`, {
+    method: "DELETE",
+  });
+
+/** Only images S.T. serves itself; anything else falls back to an icon. */
+export function thumbnailSrc(url: string | null | undefined): string | null {
+  return url && /^\/notes\/api\/attachments\/[\w-]+$/.test(url) ? url : null;
+}
+
+/** Shrink a picked image in the browser so a thumbnail stays a few kB. */
+export async function thumbnailBlob(file: Blob, max = 512): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("This browser cannot resize images");
+  const encode = (type: string, quality: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const webp = await encode("image/webp", 0.85);
+  if (webp?.type === "image/webp") {
+    bitmap.close();
+    return webp;
+  }
+  // Browsers without WebP encoding: JPEG on white, since JPEG has no alpha.
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const jpeg = await encode("image/jpeg", 0.88);
+  if (!jpeg) throw new Error("Could not encode the image");
+  return jpeg;
+}
+
+export const UNCATEGORIZED = "Uncategorized";
+/** Devices still in the household come first in a section preview. */
+const ACTIVE: ReadonlySet<string> = new Set(["owned", "rented", "ordered", "planned"]);
+
+export type Section = { name: string; devices: Device[] };
+
+/** Group by category (Uncategorized last), active devices first, then by name. */
+export function sections(devices: Device[]): Section[] {
+  const groups = new Map<string, Device[]>();
+  for (const device of devices) {
+    const name = device.category?.trim() || UNCATEGORIZED;
+    groups.set(name, [...(groups.get(name) ?? []), device]);
+  }
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  return [...groups.entries()]
+    .sort(([a], [b]) =>
+      a === UNCATEGORIZED ? 1 : b === UNCATEGORIZED ? -1 : byName(a, b),
+    )
+    .map(([name, list]) => ({
+      name,
+      devices: [...list].sort(
+        (a, b) =>
+          Number(ACTIVE.has(b.status)) - Number(ACTIVE.has(a.status)) ||
+          byName(a.name, b.name),
+      ),
+    }));
+}
+
+export const PAGE_SIZE = 20;
+/** How many list rows to show: the requested pages, always including the open device. */
+export function visibleCount(total: number, pages: number, selectedIndex: number): number {
+  return Math.min(total, Math.max(pages * PAGE_SIZE, selectedIndex + 1));
+}
 
 const CARD_HEADING = "<h2>Device details</h2>";
 

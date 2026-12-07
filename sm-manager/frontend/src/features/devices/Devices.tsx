@@ -1,14 +1,34 @@
 import DOMPurify from "dompurify";
 import {
+  ArrowLeft,
+  Camera,
+  ChevronRight,
+  CookingPot,
+  Cpu,
   ExternalLink,
   FileText,
+  Gamepad2,
+  HardDrive,
+  Headphones,
+  House,
+  ImageMinus,
+  ImagePlus,
+  Monitor,
+  Music,
   NotebookPen,
+  Package,
   Pencil,
   Plus,
+  Printer,
   RefreshCw,
+  Router,
   Search,
+  Smartphone,
+  Sofa,
   Trash2,
+  WashingMachine,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import {
   useCallback,
@@ -19,7 +39,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Empty, Modal, Notice } from "../../components/Ui";
 import { safeUrl } from "../../lib/api";
 import { isWorkmode, withWorkmode } from "../../lib/workmode";
@@ -27,6 +47,8 @@ import {
   DOCUMENT_KINDS,
   KIND_LABELS,
   STATUSES,
+  UNCATEGORIZED,
+  clearThumbnail,
   createDevice,
   deleteDevice,
   formatPrice,
@@ -34,7 +56,12 @@ import {
   linkDocument,
   listDevices,
   personalNoteHtml,
+  sections,
+  setThumbnail,
+  thumbnailBlob,
+  thumbnailSrc,
   unlinkDocument,
+  visibleCount,
   updateDevice,
   warrantyDays,
   type Device,
@@ -45,7 +72,41 @@ import {
 } from "./api";
 import "./devices.css";
 
-const UNCATEGORIZED = "Uncategorized";
+const PREVIEW = 5;
+const CATEGORY_ICONS: [RegExp, LucideIcon][] = [
+  [/comput|\bpc\b|laptop|server/i, Cpu],
+  [/stor|nas|disk|drive/i, HardDrive],
+  [/network|router|wi-?fi/i, Router],
+  [/print/i, Printer],
+  [/smart|home/i, House],
+  [/display|screen|monitor|\btv\b/i, Monitor],
+  [/audio|speaker|headphone|sound/i, Headphones],
+  [/music|instrument|guitar|piano/i, Music],
+  [/kitchen|cook/i, CookingPot],
+  [/applianc|wash|clean/i, WashingMachine],
+  [/furnitur|sofa|desk|chair/i, Sofa],
+  [/phone|tablet|mobile/i, Smartphone],
+  [/camera|photo/i, Camera],
+  [/gam|console/i, Gamepad2],
+];
+function categoryIcon(category: string | null): LucideIcon {
+  return CATEGORY_ICONS.find(([pattern]) => pattern.test(category ?? ""))?.[1] ?? Package;
+}
+
+function Thumb({ device, size = "sm" }: { device: Device; size?: "sm" | "lg" }) {
+  const src = thumbnailSrc(device.thumbnail_url);
+  const [failed, setFailed] = useState<string | null>(null);
+  const Icon = categoryIcon(device.category);
+  return (
+    <span className="st-devices-thumb" data-size={size} aria-hidden="true">
+      {src && failed !== src ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} />
+      ) : (
+        <Icon size={size === "lg" ? 34 : 18} />
+      )}
+    </span>
+  );
+}
 
 function productLine(device: Device) {
   const { brand, model } = device;
@@ -361,6 +422,28 @@ function Detail({
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  const [imageBusy, setImageBusy] = useState(false);
+  const pickImage = async (file: File) => {
+    setImageBusy(true);
+    setError("");
+    try {
+      onChanged(await setThumbnail(device.id, device.version, await thumbnailBlob(file)));
+    } catch (e) {
+      setError(e instanceof Error ? `Image not saved: ${e.message}` : String(e));
+    } finally {
+      setImageBusy(false);
+    }
+  };
+  const removeImage = async () => {
+    setImageBusy(true);
+    try {
+      onChanged(await clearThumbnail(device.id, device.version));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImageBusy(false);
+    }
+  };
   const unlink = async (paperlessId: number) => {
     try {
       onChanged(await unlinkDocument(device.id, device.version, paperlessId));
@@ -371,7 +454,37 @@ function Detail({
   return (
     <article className="st-devices-detail" aria-label={device.name}>
       <header className="st-devices-detail-head">
-        <div>
+        <div className="st-devices-image">
+          <Thumb device={device} size="lg" />
+          <span className="st-devices-image-actions">
+            <label className="st-devices-image-pick" title={device.thumbnail_url ? "Change image" : "Add image"}>
+              <ImagePlus size={14} aria-hidden="true" />
+              <span className="st-devices-visually-hidden">{device.thumbnail_url ? "Change image" : "Add image"}</span>
+              <input
+                type="file"
+                accept="image/*"
+                disabled={imageBusy}
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (file) void pickImage(file);
+                }}
+              />
+            </label>
+            {device.thumbnail_url && (
+              <button
+                className="st-devices-icon"
+                onClick={() => void removeImage()}
+                disabled={imageBusy}
+                aria-label="Remove image"
+                title="Remove image"
+              >
+                <ImageMinus size={14} aria-hidden="true" />
+              </button>
+            )}
+          </span>
+        </div>
+        <div className="st-devices-title">
           <h2>{device.name}</h2>
           {device.summary && <p className="st-devices-summary">{device.summary}</p>}
           <div className="st-devices-badges">
@@ -478,17 +591,94 @@ function Detail({
   );
 }
 
+function Row({ device, selected, to }: { device: Device; selected: boolean; to: string }) {
+  const subtitle = [productLine(device) !== device.name ? productLine(device) : "", device.location]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <Link className="st-devices-row" to={to} aria-current={selected ? "page" : undefined}>
+      <Thumb device={device} />
+      <span className="st-devices-row-main">
+        <strong>{device.name}</strong>
+        {subtitle && <small>{subtitle}</small>}
+      </span>
+      <span className="st-devices-row-meta">
+        {device.status !== "owned" && <StatusBadge status={device.status} />}
+        <WarrantyBadge until={device.warranty_until} />
+        {device.documents.length > 0 && (
+          <span className="st-devices-doc-count" title={`${device.documents.length} documents`}>
+            <FileText size={13} aria-hidden="true" /> {device.documents.length}
+          </span>
+        )}
+      </span>
+    </Link>
+  );
+}
+
+function SectionBox({
+  name,
+  devices,
+  href,
+  deviceHref,
+}: {
+  name: string;
+  devices: Device[];
+  href: string;
+  deviceHref: (id: number) => string;
+}) {
+  const Icon = categoryIcon(name === UNCATEGORIZED ? null : name);
+  const more = devices.length - PREVIEW;
+  return (
+    <section className="st-devices-box" aria-label={name}>
+      <Link className="st-devices-box-head" to={href}>
+        <span className="st-devices-box-icon">
+          <Icon size={20} aria-hidden="true" />
+        </span>
+        <span className="st-devices-box-title">
+          <strong>{name}</strong>
+          <small>
+            {devices.length} {devices.length === 1 ? "device" : "devices"}
+          </small>
+        </span>
+        <ChevronRight size={18} aria-hidden="true" />
+      </Link>
+      <ul>
+        {devices.slice(0, PREVIEW).map((d) => (
+          <li key={d.id}>
+            <Link className="st-devices-mini" to={deviceHref(d.id)}>
+              <Thumb device={d} />
+              <span className="st-devices-row-main">
+                <strong>{d.name}</strong>
+                {d.summary && <small>{d.summary}</small>}
+              </span>
+              {d.status !== "owned" && <StatusBadge status={d.status} />}
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && (
+        <Link className="st-devices-box-more" to={href}>
+          Show all {devices.length}
+        </Link>
+      )}
+    </section>
+  );
+}
+
 export function Devices() {
   const params = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const workmode = isWorkmode(location.search);
   const selectedId = params.id ? Number(params.id) : null;
+  // A section opened from the overview; null on the overview itself.
+  const section = searchParams.get("category");
   const [list, setList] = useState<DeviceList | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
+  const [pages, setPages] = useState(1);
   const [detail, setDetail] = useState<DeviceDetail | null>(null);
   const [detailError, setDetailError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -518,19 +708,24 @@ export function Devices() {
       current = false;
     };
   }, [selectedId]);
+  useEffect(() => setPages(1), [section, query, status]);
 
-  const open = (id: number | null) =>
-    navigate(withWorkmode(id === null ? "/devices" : `/devices/${id}`, workmode));
+  const address = (id: number | null, category: string | null = section) => {
+    const search = category === null ? "" : `?${new URLSearchParams({ category })}`;
+    return withWorkmode(`/devices${id === null ? "" : `/${id}`}${search}`, workmode);
+  };
+  const open = (id: number | null) => navigate(address(id));
   const changed = (saved: DeviceDetail) => {
     setDetail(saved);
     void refresh();
     if (saved.id !== selectedId) open(saved.id);
   };
+  const overview = selectedId === null && section === null && !query.trim() && !status;
 
   const filtered = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return (list?.devices ?? []).filter((d) => {
-      if (category && (d.category ?? UNCATEGORIZED) !== category) return false;
+      if (section && (d.category?.trim() || UNCATEGORIZED) !== section) return false;
       if (status && d.status !== status) return false;
       const hay = [d.name, d.brand, d.model, d.category, d.summary, d.location, d.shop, d.serial_number]
         .filter(Boolean)
@@ -538,120 +733,154 @@ export function Devices() {
         .toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-  }, [list, query, category, status]);
-  const groups = useMemo(() => {
-    const map = new Map<string, Device[]>();
-    for (const d of filtered) {
-      const key = d.category ?? UNCATEGORIZED;
-      map.set(key, [...(map.get(key) ?? []), d]);
-    }
-    return [...map.entries()];
-  }, [filtered]);
+  }, [list, query, section, status]);
+  const groups = useMemo(() => sections(filtered), [filtered]);
+  const ordered = useMemo(() => groups.flatMap((g) => g.devices), [groups]);
+  const shown = visibleCount(
+    ordered.length,
+    pages,
+    ordered.findIndex((d) => d.id === selectedId),
+  );
+  let budget = shown;
+  const visibleGroups = groups
+    .map((g) => {
+      const devices = g.devices.slice(0, Math.max(0, budget));
+      budget -= devices.length;
+      return { ...g, devices };
+    })
+    .filter((g) => g.devices.length);
   const categories = list?.categories ?? [];
+  const allSections = useMemo(() => sections(list?.devices ?? []), [list]);
   const underWarranty = (list?.devices ?? []).filter((d) => (warrantyDays(d.warranty_until) ?? -1) >= 0).length;
 
   return (
-    <div className="st-devices" data-detail={selectedId !== null}>
-      <div className="st-devices-list-pane">
-        <div className="st-devices-toolbar">
-          <label className="st-devices-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="search"
-              placeholder="Search devices"
-              aria-label="Search devices"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
+    <div className="st-devices" data-mode={overview ? "overview" : "list"} data-detail={selectedId !== null}>
+      <div className="st-devices-toolbar">
+        {!overview && (
+          <Link
+            className="st-devices-back"
+            to={address(null, null)}
+            onClick={() => {
+              setQuery("");
+              setStatus("");
+            }}
+          >
+            <ArrowLeft size={16} aria-hidden="true" /> All sections
+          </Link>
+        )}
+        <label className="st-devices-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            placeholder="Search devices"
+            aria-label="Search devices"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        {!overview && (
+          <select
+            aria-label="Category"
+            value={section ?? ""}
+            onChange={(e) => navigate(address(null, e.target.value || null))}
+          >
             <option value="">All categories</option>
-            {[...categories, ...(list?.devices.some((d) => !d.category) ? [UNCATEGORIZED] : [])].map((c) => (
+            {[...categories, ...(list?.devices.some((d) => !d.category?.trim()) ? [UNCATEGORIZED] : [])].map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
           </select>
-          <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Any status</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
+        )}
+        <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Any status</option>
+          {STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <button onClick={() => void refresh()} aria-label="Refresh" title="Refresh">
+          <RefreshCw size={16} aria-hidden="true" />
+        </button>
+        <button className="st-devices-primary" onClick={() => setAdding(true)}>
+          <Plus size={16} aria-hidden="true" /> Add
+        </button>
+      </div>
+      {error && <Notice retry={() => void refresh()}>{error}</Notice>}
+      {list && (
+        <p className="st-devices-count">
+          {overview || filtered.length === list.devices.length
+            ? `${list.devices.length} devices`
+            : `${filtered.length} of ${list.devices.length} devices`}
+          {overview && allSections.length > 1 && ` in ${allSections.length} sections`}
+          {underWarranty > 0 && ` · ${underWarranty} under warranty`}
+          {!list.paperless_url && " · Paperless address not configured"}
+        </p>
+      )}
+      {!list && !error && <Empty>Loading devices…</Empty>}
+      {list && overview && (
+        list.devices.length ? (
+          <div className="st-devices-boxes">
+            {allSections.map((g) => (
+              <SectionBox
+                key={g.name}
+                name={g.name}
+                devices={g.devices}
+                href={address(null, g.name)}
+                deviceHref={(id) => address(id, g.name)}
+              />
             ))}
-          </select>
-          <button onClick={() => void refresh()} aria-label="Refresh" title="Refresh">
-            <RefreshCw size={16} aria-hidden="true" />
-          </button>
-          <button className="st-devices-primary" onClick={() => setAdding(true)}>
-            <Plus size={16} aria-hidden="true" /> Add
-          </button>
-        </div>
-        {error && <Notice retry={() => void refresh()}>{error}</Notice>}
-        {list && (
-          <p className="st-devices-count">
-            {filtered.length === list.devices.length
-              ? `${list.devices.length} devices`
-              : `${filtered.length} of ${list.devices.length} devices`}
-            {underWarranty > 0 && ` · ${underWarranty} under warranty`}
-            {!list.paperless_url && " · Paperless address not configured"}
-          </p>
-        )}
-        {!list && !error && <Empty>Loading devices…</Empty>}
-        {list && !filtered.length && (
-          <Empty>{list.devices.length ? "No devices match." : "No devices yet. Add one, or ask an agent with a product link."}</Empty>
-        )}
-        {groups.map(([group, devices]) => (
-          <section key={group} className="st-devices-group">
-            <h2>{group}</h2>
-            <ul>
-              {devices.map((d) => (
-                <li key={d.id}>
-                  <button
-                    className="st-devices-row"
-                    aria-current={d.id === selectedId ? "true" : undefined}
-                    onClick={() => open(d.id)}
-                  >
-                    <span className="st-devices-row-main">
-                      <strong>{d.name}</strong>
-                      <small>{[productLine(d) !== d.name ? productLine(d) : "", d.location].filter(Boolean).join(" · ")}</small>
-                    </span>
-                    <span className="st-devices-row-meta">
-                      {d.status !== "owned" && <StatusBadge status={d.status} />}
-                      <WarrantyBadge until={d.warranty_until} />
-                      {d.documents.length > 0 && (
-                        <span className="st-devices-doc-count" title={`${d.documents.length} documents`}>
-                          <FileText size={13} aria-hidden="true" /> {d.documents.length}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-      <div className="st-devices-detail-pane">
-        {detailError && <Notice>{detailError}</Notice>}
-        {detail ? (
-          <Detail
-            key={detail.id}
-            device={detail}
-            workmode={workmode}
-            categories={categories}
-            onChanged={changed}
-            onDeleted={() => {
-              setDetail(null);
-              void refresh();
-              open(null);
-            }}
-            close={() => open(null)}
-          />
+          </div>
         ) : (
-          !detailError && selectedId === null && <Empty>Choose a device to see its details, documents and notes.</Empty>
-        )}
-      </div>
+          <Empty>No devices yet. Add one, or ask an agent with a product link.</Empty>
+        )
+      )}
+      {list && !overview && (
+        <div className="st-devices-panes">
+          <div className="st-devices-list-pane">
+            {!filtered.length && <Empty>No devices match.</Empty>}
+            {visibleGroups.map((g) => (
+              <section key={g.name} className="st-devices-group">
+                <h2>{g.name}</h2>
+                <ul>
+                  {g.devices.map((d) => (
+                    <li key={d.id}>
+                      <Row device={d} selected={d.id === selectedId} to={address(d.id)} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {shown < ordered.length && (
+              <button className="st-devices-show-more" onClick={() => setPages((p) => p + 1)}>
+                Show more ({ordered.length - shown} more)
+              </button>
+            )}
+          </div>
+          <div className="st-devices-detail-pane">
+            {detailError && <Notice>{detailError}</Notice>}
+            {detail ? (
+              <Detail
+                key={detail.id}
+                device={detail}
+                workmode={workmode}
+                categories={categories}
+                onChanged={changed}
+                onDeleted={() => {
+                  setDetail(null);
+                  void refresh();
+                  open(null);
+                }}
+                close={() => open(null)}
+              />
+            ) : (
+              !detailError &&
+              selectedId === null && <Empty>Choose a device to see its details, documents and notes.</Empty>
+            )}
+          </div>
+        </div>
+      )}
       {adding && (
         <DeviceForm
           categories={categories}

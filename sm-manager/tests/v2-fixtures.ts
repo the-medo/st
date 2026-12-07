@@ -133,6 +133,14 @@ export const ui: UiConfig = {
       tone: "amber",
     },
     {
+      name: "Devices",
+      url: "/devices",
+      description: "Your gear with its manuals, invoices and warranty.",
+      category: "At home",
+      icon: "devices",
+      tone: "blue",
+    },
+    {
       name: "Books",
       url: "https://books.example.test",
       description: "Your library",

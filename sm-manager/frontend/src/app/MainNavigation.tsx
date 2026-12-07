@@ -52,6 +52,8 @@ export const navigation = [
   ["zed", "Zed", "/zed.svg", "Z"],
   ["dbs", "DBs", "/db.svg", "D"],
 ] as const;
+/** Opened from the homescreen's Your services, and from More on a phone. */
+const homeOnly = new Set(["/shopping-stats", "/devices"]);
 const icons = {
   shopping: ShoppingBasket,
   artifacts: ArtifactIcon,
@@ -331,7 +333,7 @@ export function MainNavigation({
                 className="nav-agents"
               />
             )}
-            {system.filter((item) => item.path !== "/shopping-stats").map((item) => (
+            {system.filter((item) => !homeOnly.has(item.path)).map((item) => (
               <DestinationLink
                 key={item.path}
                 item={item}

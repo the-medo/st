@@ -5,7 +5,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ICONS = {"headphones", "printer", "calendar", "air", "screen", "system", "link"}
+ICONS = {"headphones", "printer", "calendar", "air", "screen", "system", "link", "devices"}
 TONES = {"amber", "coral", "violet", "mint", "blue", "slate"}
 
 
@@ -57,6 +57,7 @@ def services(config, *, console=False):
         services.extend(deployed_services(services))
         services.extend([
             dict(name="Shopping stats", url="/shopping-stats", description="Explore receipts, item prices and spending trends.", category="At home", icon="shopping", tone="amber"),
+            dict(name="Devices", url="/devices", description="Your gear with its manuals, invoices and warranty.", category="At home", icon="devices", tone="blue"),
             dict(name="Notes", url="/notes", description="Open your notebooks and pinned notes.", category="Organize", icon="notes", tone="amber"),
             dict(name="Artifacts", url="/artifacts", description="Browse saved diagrams, reports and files.", category="Library", icon="artifacts", tone="blue"),
         ])
