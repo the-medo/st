@@ -246,6 +246,7 @@ st devices add "Synology DS925neo+" --brand Synology --model DS925neo+ --categor
   --product-url https://www.synology.com/... [--body-file ./setup.txt]
 st devices edit DEVICE_ID --location "Living room" [--serial SN] [--clear serial_number] [--version N]
 st devices delete DEVICE_ID
+st devices log DEVICE_ID "Descaled; the error E3 cleared after a restart"
 st devices save @device.json      # save_device fields as JSON; include id to edit
 st devices docs add DEVICE_ID PAPERLESS_ID --kind manual --title "User guide" --language en \
   [--source-url https://vendor.example/guide.pdf]
@@ -257,7 +258,8 @@ returned, sold or retired; dates as YYYY-MM-DD) and one note in the **Devices**
 notebook with the `devices` tag. The note starts with a **Device details** block
 rendered from the fields and linked Paperless documents; S.T. replaces that
 block on every device change. Text below its line is yours: setup notes, fixes
-and answered questions. Deleting a device moves its note to the trash.
+and answered questions; `log` appends a dated entry there. Deleting a device
+moves its note to the trash.
 
 Documents stay in Paperless. `docs add` links an existing Paperless document by
 its ID; it does not upload. Links use `STAPP_PAPERLESS_URL`, or the `url` in

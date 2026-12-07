@@ -13,6 +13,7 @@ pub fn is_device_tool(name: &str) -> bool {
             | "delete_device"
             | "attach_device_document"
             | "detach_device_document"
+            | "log_device_note"
     )
 }
 
@@ -131,6 +132,8 @@ pub enum DeviceOp {
     },
     /// Create or edit from a JSON object (or @file, @- for stdin) with save_device fields.
     Save { json: String },
+    /// Append a dated entry (a fix or an answered question) to the device's note.
+    Log { id: i64, text: String },
     /// Link or unlink Paperless documents.
     Docs {
         #[command(subcommand)]
@@ -229,6 +232,9 @@ impl Client<'_> {
                     }
                 }
                 self.write("save_device", args)
+            }
+            DeviceOp::Log { id, text } => {
+                self.write("log_device_note", json!({"device_id": id, "text": text}))
             }
             DeviceOp::Docs { command } => match command {
                 DocOp::Add {

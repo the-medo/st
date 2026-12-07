@@ -178,8 +178,8 @@
         "get_device",
         "save_device",
         "attach_device_document",
+        "log_device_note",
         "get_note",
-        "save_note",
         "list_projects",
         "start_project_task"
       ],

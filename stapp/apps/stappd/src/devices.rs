@@ -2,7 +2,7 @@
 //! tools). Writes keep durable operation receipts like notes do.
 use crate::devices_store::{
     attach_document, create_device, delete_device, detach_document, get_device, list_devices,
-    update_device, ListParams,
+    log_note, update_device, ListParams,
 };
 use crate::store::Store;
 use anyhow::{anyhow, ensure, Context, Result};
@@ -19,6 +19,7 @@ pub fn is_device_tool(name: &str) -> bool {
             | "delete_device"
             | "attach_device_document"
             | "detach_device_document"
+            | "log_device_note"
     )
 }
 
@@ -105,6 +106,13 @@ impl Store {
                 id(args, "device_id")?,
                 id(args, "paperless_id")?,
                 args.get("version").and_then(Value::as_i64),
+            ),
+            "log_device_note" => log_note(
+                &mut self.db,
+                id(args, "device_id")?,
+                args.get("text")
+                    .and_then(Value::as_str)
+                    .context("Expected log text")?,
             ),
             _ => return Err(anyhow!("Unknown device operation")),
         }

@@ -832,9 +832,61 @@ pub fn detach_document(
     get_device(db, device_id)
 }
 
+/// Append a dated paragraph to the personal part of the device's note, for
+/// fixes and answered questions. Does not change the device record.
+pub fn log_note(db: &mut Connection, device_id: i64, text: &str) -> NotesResult<Value> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 20_000 {
+        return Err(bad("Log text must be 1 to 20000 characters"));
+    }
+    let tx = db.transaction()?;
+    let device = load(&tx, device_id)?;
+    let (existing, trashed): (String, i64) = tx.query_row(
+        "SELECT content_html, is_trashed FROM notes WHERE id = ?",
+        [device.note_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if trashed != 0 {
+        return Err(NotesError::Conflict(
+            "The device's note is in the trash; restore it first".into(),
+        ));
+    }
+    let date = chrono::Local::now().date_naive().format("%Y-%m-%d");
+    let entry = text_to_html(text).replacen("<p>", &format!("<p><strong>{date}:</strong> "), 1);
+    let html = sanitize_html(&format!("{existing}{entry}"));
+    if html.len() > MAX_CONTENT_BYTES {
+        return Err(bad("Device note is too large"));
+    }
+    tx.execute(
+        "UPDATE notes SET content_html = ?, content_text = ?, updated_at = ?, version = version + 1
+         WHERE id = ?",
+        params![html, html_to_text(&html), now_unix(), device.note_id],
+    )?;
+    sync_note_fts(&tx, device.note_id)?;
+    tx.commit()?;
+    get_device(db, device_id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_appends_to_the_personal_section() {
+        let mut db = db();
+        let device = create_device(&mut db, &map(json!({"name": "Printer"}))).unwrap();
+        let id = device["id"].as_i64().unwrap();
+        let logged = log_note(&mut db, id, "Nozzle <0.6> swapped").unwrap();
+        let html = logged["note"]["content_html"].as_str().unwrap();
+        assert!(html.contains(":</strong> Nozzle &lt;0.6&gt; swapped</p>"));
+        assert_eq!(logged["version"], device["version"]);
+        let updated = update_device(&mut db, id, &map(json!({"location": "Workroom"}))).unwrap();
+        assert!(updated["note"]["content_html"]
+            .as_str()
+            .unwrap()
+            .contains("Nozzle &lt;0.6&gt; swapped"));
+        assert!(log_note(&mut db, id, "  ").is_err());
+    }
 
     fn db() -> Connection {
         let db = Connection::open_in_memory().unwrap();

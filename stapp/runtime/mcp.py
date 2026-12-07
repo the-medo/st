@@ -116,6 +116,8 @@ TOOLS = [
          device_id=I, paperless_id=I, title=S, version=I,
          kind=property_("string", enum=["manual", "quick_start", "invoice", "warranty", "datasheet", "other"]),
          language=NULLABLE_S, source_url=NULLABLE_S),
+    tool("log_device_note", "Append a dated entry, such as a fix or an answered question, to a device's note without rewriting it.", ["device_id", "text"],
+         device_id=I, text=S),
     tool(
         "save_record",
         "Create or update a planner task or calendar event. For existing planner records send their current version. Use complete_task to advance recurrence. Events require starts and zone; ends is exclusive for all-day events.",
