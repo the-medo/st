@@ -82,6 +82,10 @@ export async function verifyDevices(page: Page, base: string) {
     await page.locator(".st-devices-box-title strong").allTextContents(),
     ["Music", "Network", "Uncategorized"],
   );
+  const heights = await page
+    .locator(".st-devices-box")
+    .evaluateAll((boxes) => boxes.map((box) => Math.round(box.getBoundingClientRect().height)));
+  assert.equal(new Set(heights).size, 1, `Every section box has the same height: ${heights}`);
   await page
     .getByRole("region", { name: "Network" })
     .locator('img[src="/notes/api/attachments/router-image"]')

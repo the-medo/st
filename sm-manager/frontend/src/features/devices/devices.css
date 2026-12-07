@@ -160,11 +160,14 @@
 .st-devices-boxes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  /* Every box is as tall as the fullest one, wherever it sits. */
+  grid-auto-rows: 1fr;
   gap: 14px;
-  align-items: start;
   margin-top: 6px;
 }
 .st-devices-box {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 11px;
@@ -227,6 +230,7 @@
 }
 .st-devices-box-more {
   display: block;
+  margin-top: auto;
   padding: 4px 16px 12px;
   color: var(--accent);
   font-size: 13px;
