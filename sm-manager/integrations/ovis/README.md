@@ -89,6 +89,54 @@ holds the message for the user; a queue failure after launch keeps the message
 as a draft in the created conversation. Saved per-provider permission presets
 apply when starting a new conversation.
 
+## Side chats
+
+A side chat asks about a conversation without adding to it. Open it with the
+speech-bubbles button in a conversation's header, or type `/btw <question>` or
+`/side <question>` in the conversation's message box. S.T. takes both commands
+for Codex, Claude and Antigravity conversations, so they never reach the
+terminal. A bare `/btw` opens an empty side chat. Assistant conversations have
+none.
+
+Each side chat is a fork of the conversation made with the agent's own
+mechanism. The agent keeps the fork's context for follow-ups. The conversation
+is never written to. Side chats are read-only: they may read and search files
+but not change them.
+
+| Agent | Fork | Read-only by |
+| --- | --- | --- |
+| Codex | `thread/fork` with `attachToSource` on the shared daemon. This is the same persisted, attached thread the Codex TUI's `/side` makes, hidden from ordinary thread lists. A boundary message marks the inherited history as reference only. | Read-only sandbox with approvals off. |
+| Claude | `claude -p --resume <session> --fork-session`. Follow-ups resume the fork's own session. Side-chat instructions are appended to the system prompt. | Only the Read, Grep and Glob tools. No MCP servers (`--strict-mcp-config`) and no hooks. |
+| Antigravity | ACP `session/fork` from `agy acp`; follow-ups use `session/resume`. Instructions travel in Antigravity's `systemPrompt.append`. | Bubblewrap (`bwrap`, required): every path is read-only except Antigravity's store and a private temporary folder. The account's command allowlist is cleared for the session, and S.T. declines every permission request. Antigravity ends its turn when a command is declined, so S.T. asks it to continue with its file tools, up to twice. |
+
+One question runs as one `app/server/medo-side.py` process. Its events stream
+to the page, which polls `/api/medo/side` while an answer is running. Stop
+interrupts the agent's turn. A server restart also stops it, and the answer is
+then marked interrupted. S.T. keeps each side chat's questions, answers and
+short tool labels in `side-chats/<id>.json` under `OVIS_STATE_DIR`, so a preview
+has its own side chats. Answers can be copied, or added to a live
+conversation's message box.
+
+Remove deletes the side chat and the agent's fork. For Codex that is
+`thread/delete` of the attached thread. For Claude it deletes the fork's
+transcript, and for Antigravity it runs `agy conversations clean`. Other
+leftovers:
+
+- Claude forks appear in `claude --resume` for that folder until removed.
+- Antigravity forks keep the parent's title in `agy conversations list`.
+- Codex refuses to delete a conversation while attached side threads exist.
+  Remove its side chats first.
+
+Earlier S.T. versions listed Codex TUI side chats as separate conversations. The
+catalog now leaves out every thread attached to another.
+
+Checks from `sm-manager`, with fake agents only:
+
+```sh
+python3 -m unittest integrations.ovis.bridge.test_side_chats
+HERDR_TEST_MODE=unit bun test --cwd integrations/ovis/app server/medo-side.test.ts src/lib/medoSideChat.test.ts
+```
+
 ## Closing done conversations
 
 An open conversation is a live Herdr terminal running its CLI. A Codex terminal

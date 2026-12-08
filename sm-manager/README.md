@@ -76,6 +76,11 @@ Opening Agents or Planner with a main-sidebar shortcut keeps the mode ready:
   with read-only history and support for reload and browser Back/Forward. The
   embedded Agents view uses recents and the sidebar instead of top tabs; **+**
   still creates a terminal.
+- **Side chats:** the speech-bubbles button in a Codex, Claude or Antigravity
+  conversation, or `/btw <question>` and `/side <question>` typed in its message
+  box, ask a read-only copy of the conversation without adding to it. Answers
+  can be copied or added to the message box. See
+  [side chats](integrations/ovis/README.md#side-chats) for how each agent keeps them.
 
 The **Artifacts** page keeps standalone HTML, PDFs, images and editable sources
 in one library across projects. Projects use the same IDs, names, icons and colors

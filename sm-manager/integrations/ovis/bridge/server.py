@@ -40,7 +40,8 @@ def inside(path, parent):
 
 def human(row):
     source = row.get('source', '')
-    return source in ('vscode', 'cli', 'app') and not row.get('agent_path')
+    # A thread attached to another (a Codex or S.T. side chat) belongs to that conversation.
+    return source in ('vscode', 'cli', 'app') and not row.get('agent_path') and not row.get('attached_thread_parent_id')
 
 
 def project_for(row, cfg):

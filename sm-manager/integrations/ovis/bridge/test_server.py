@@ -94,6 +94,9 @@ class SidebarTests(unittest.TestCase):
         self.assertFalse(server.human(dict(self.row,source='exec')))
         self.assertFalse(server.human(dict(self.row,source='{"subagent":{}}')))
         self.assertFalse(server.human(dict(self.row,agent_path='/root/helper')))
+        # Codex's /side and S.T. side chats persist as threads attached to their conversation.
+        self.assertFalse(server.human(dict(self.row,attached_thread_parent_id='parent')))
+        self.assertTrue(server.human(dict(self.row,attached_thread_parent_id=None)))
 
     def test_catalog_omits_only_verified_empty_placeholders(self):
         db = self.root / 'thread_history_1.sqlite'

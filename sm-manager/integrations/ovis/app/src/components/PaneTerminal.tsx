@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { MedoSideChatContext } from "../lib/medoSideChat.ts";
 import { fontSettled } from "../lib/fontFamily.ts";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -868,6 +869,11 @@ export function PaneTerminal({
     showSentCommand(pane, text, known, seen);
   }, [showSentCommand]);
   const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ agent, agentStatus, answerPanePrompt, answering, answerPending, draftHeldForRef, ended, heldByOpenQueue, heldRef, inputAtRest, inputRowNow, knownOutcomes, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, showSentCommand: showSentAndName, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
+  // `/side` and `/btw` in an S.T. conversation open its read-only side chat instead of reaching the terminal (lib/medoSideChat.ts)
+  const sideChatHost = useContext(MedoSideChatContext);
+  const sendOrSideChat = useCallback<typeof composerSend>((text, ...rest) =>
+    paneId !== null && sideChatHost !== null && sideChatHost.intercept(machineId, paneId, text) ? true : composerSend(text, ...rest),
+  [composerSend, machineId, paneId, sideChatHost]);
 
   // Capture the owner's pane for the entire upload batch, even across a pane switch.
   const uploadImage = useCallback((file: Blob) => uploadPaneImage(paneId ?? "", file), [paneId]);
@@ -1282,7 +1288,7 @@ export function PaneTerminal({
             </div>
           ) : null}
           waitingAnswer={waitingAnswer}
-          onSend={composerSend}
+          onSend={sendOrSideChat}
           onClaim={onSendClaim}
           onAbort={abortTurn}
           onUploadImage={uploadImage}

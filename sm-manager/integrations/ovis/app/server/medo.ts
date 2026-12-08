@@ -120,6 +120,7 @@ interface MedoServices {
   changed?: () => void;
   timeout?: () => void;
   call?: typeof medoCall;
+  sideChats?: import('./medo-side.ts').SideChats;
 }
 
 export async function handleMedoRequest(request: Request, url: URL, readOnly: boolean, services: MedoServices = {}): Promise<Response | null> {
@@ -153,6 +154,10 @@ export async function handleMedoRequest(request: Request, url: URL, readOnly: bo
         : jsonResponse({ error: { code: 'output_not_found', message: 'This tool output is unavailable.' } }, 404);
     }
     if (url.pathname === '/api/medo/files' || url.pathname === '/api/medo/attachment') return await launchFolderRequest(request, url);
+    if (url.pathname === '/api/medo/side') {
+      const { handleSideRequest, sideChats } = await import('./medo-side.ts');
+      return await handleSideRequest(request, url, services.sideChats ?? sideChats());
+    }
     if (request.method === 'GET' && url.pathname === '/api/medo/defaults') {
       const result = await call({ operation: 'defaults', provider: url.searchParams.get('provider'),
         projectId: url.searchParams.get('projectId') ?? undefined, cwd: url.searchParams.get('cwd') ?? undefined,

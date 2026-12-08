@@ -19,3 +19,14 @@ export interface MedoNewRequest { projectId?: string; folderId?: string; cwd?: s
 
 /** Effective launch settings, with no private configuration or credentials. */
 export interface MedoDefaults { model: string | null; effort: string | null; efforts: string[] | null }
+
+/** One tool step a side chat took, as a short label; the full output stays with the agent. */
+export interface MedoSideActivity { key: string; label: string; status: 'running' | 'done' | 'failed' | 'declined' }
+/** A question in a side chat and its answer, kept by S.T. so every provider reads the same way. */
+export interface MedoSideExchange { id: string; question: string; answer: string; status: 'running' | 'completed' | 'interrupted' | 'failed'; error: string | null; activity: MedoSideActivity[]; startedAt: number; finishedAt: number | null }
+/** A read-only fork beside a conversation. `chatId` is the catalog id of the conversation it belongs to. */
+export interface MedoSideChat { id: string; chatId: string; provider: MedoProvider; title: string; createdAt: number; updatedAt: number; running: boolean; exchanges: MedoSideExchange[] }
+/** GET /api/medo/side?chat=<id>: the conversation's side chats, newest first. */
+export interface MedoSideChats { sideChats: MedoSideChat[] }
+/** POST /api/medo/side: ask (a new side chat when `side` is absent), stop the running answer, or remove a side chat. */
+export type MedoSideRequest = { action: 'ask'; chat: string; side?: string | null; question: string } | { action: 'stop'; side: string } | { action: 'remove'; side: string };
