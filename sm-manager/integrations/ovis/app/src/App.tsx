@@ -1,4 +1,6 @@
 import { ResourcesPanel } from "./components/ResourcesPanel.tsx";
+import { SideChatPanel } from "./components/SideChatPanel.tsx";
+import { MedoSideChatContext, sideChatAvailable, sideChatQuestion, type MedoSideChatHost } from "./lib/medoSideChat.ts";
 import { ResourceActivityContext, type ResourceActivity } from "./lib/resourceActivity.ts";
 import type { HostShortcuts } from "./lib/hostShortcuts.ts";
 import type { HostArtifacts } from "./lib/hostArtifacts.ts";
@@ -9,7 +11,7 @@ import { savedConversation } from './lib/savedConversation.ts';
 import { MedoProjects } from './components/MedoProjects.tsx';
 import { MedoNewConversation, type MedoNewPage } from './components/MedoNewConversation.tsx';
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronLeft, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Inbox, Link, Menu, MessageCircle, MessageSquare, BookOpen, PanelLeft, PanelsTopLeft, Search, Settings as SettingsGlyph, SquareTerminal, Target, TextSearch, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronLeft, Eye, Plus, CircleHelp, Ellipsis, FolderOpen, Inbox, Link, Menu, MessageCircle, MessageSquare, MessagesSquare, BookOpen, PanelLeft, PanelsTopLeft, Search, Settings as SettingsGlyph, SquareTerminal, Target, TextSearch, X } from "lucide-react";
 
 import type { HerdrPane, PaneDirection } from "../shared/protocol.ts";
 import { authenticate, createTab, declinePendingKey, movePaneBeside, moveTabToWorkspace, paneSessionKey, shareSeen, swapPaneWith } from "./lib/api.ts";
@@ -259,6 +261,9 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
   const apple = /Mac|iPhone|iPad/.test(navigator.platform);
   const { settings, resolvedTheme, resolvedEntry, hostAppearance, update: updateSettings } = useSettings();
   const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [sideChatOpen, setSideChatOpen] = useState(false);
+  const [sideChatSeed, setSideChatSeed] = useState<{ key: number; question: string } | null>(null);
+  const sideChatSeedKey = useRef(0);
   const [artifact, setArtifact] = useState<{ id: string; threadId: string } | null>(null);
   const [resourceActivity, setResourceActivity] = useState<ResourceActivity | null>(null);
   const stConversations = hostAppearance !== undefined && import.meta.env.VITE_MEDO_PROJECTS === "1";
@@ -968,11 +973,28 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
   useEffect(() => () => hostShortcuts?.selection(null), [hostShortcuts]);
 
   useEffect(() => {
-    if ((viewing !== null && fileDocked) || (filesOpen && filesDocked) || webPage !== null || browserShown) setResourcesOpen(false);
+    if ((viewing !== null && fileDocked) || (filesOpen && filesDocked) || webPage !== null || browserShown) { setResourcesOpen(false); setSideChatOpen(false); }
   }, [viewing, fileDocked, filesOpen, filesDocked, webPage, browserShown]);
   useEffect(() => {
-    if (resourcesOpen || (viewing !== null && fileDocked) || (filesOpen && filesDocked) || webPage !== null || browserShown) setArtifact(null);
-  }, [resourcesOpen, viewing, fileDocked, filesOpen, filesDocked, webPage, browserShown]);
+    if (resourcesOpen || sideChatOpen || (viewing !== null && fileDocked) || (filesOpen && filesDocked) || webPage !== null || browserShown) setArtifact(null);
+  }, [resourcesOpen, sideChatOpen, viewing, fileDocked, filesOpen, filesDocked, webPage, browserShown]);
+  // the conversation whose side chats the panel shows: the saved one being read, or the live pane's
+  const sideChatTarget = stConversations && selectedMachineId === "local" && !newConversation
+    ? (savedThreadId ? savedChat : catalog?.chats.find((chat) => chat.paneId === selectedPaneId)) : undefined;
+  const sideChatChat = sideChatAvailable(sideChatTarget) ? sideChatTarget : null;
+  const sideChatLive = useRef({ chat: sideChatChat, paneId: savedThreadId ? null : selectedPaneId });
+  sideChatLive.current = { chat: sideChatChat, paneId: savedThreadId ? null : selectedPaneId };
+  const sideChatHost = useMemo<MedoSideChatHost>(() => ({
+    intercept(machineId, paneId, text) {
+      const question = sideChatQuestion(text);
+      const live = sideChatLive.current;
+      // only the selected conversation's own message box, so the panel shows the conversation asked about
+      if (question === null || machineId !== "local" || live.chat === null || live.paneId !== paneId) return false;
+      setSideChatSeed({ key: ++sideChatSeedKey.current, question });
+      setSideChatOpen(true); setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null);
+      return true;
+    },
+  }), [closeFile, closeWebPage, setFilesOpen]);
 
   if (locked === null) {
     // the auth state is unknown until /api/health or /api/session answers (ten seconds when
@@ -1169,7 +1191,7 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
           <>{!stConversations && <Brand />}<span className="machine-context-name">{selectedMachine?.name ?? selectedMachineId}</span></>
         )}
         {stConversations && !newConversation && !inbox.shown && artifactThreadId && hostArtifacts?.conversationList(artifactThreadId, (id) => {
-          setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null);
+          setResourcesOpen(false); setSideChatOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null);
           setArtifact({ id, threadId: artifactThreadId });
         })}
         {!newConversation && !savedThreadId && selectedPane && (isSheetWidth || inMode) && !inbox.shown && (
@@ -1198,7 +1220,8 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
             <FolderOpen aria-hidden="true" />
           </button>
         )}
-        {!newConversation && stConversations && selectedMachineId === "local" && (savedThreadId ? savedChat?.provider !== "claude" : selectedAgent === "codex") && <button type="button" className="header-text-button header-resources-button is-icon" title="Skills & MCPs" aria-label="Skills & MCPs" aria-expanded={resourcesOpen} aria-controls="resources-panel" onClick={() => { setResourcesOpen(value => !value); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}><BookOpen size={18} /></button>}
+        {!newConversation && stConversations && selectedMachineId === "local" && (savedThreadId ? savedChat?.provider !== "claude" : selectedAgent === "codex") && <button type="button" className="header-text-button header-resources-button is-icon" title="Skills & MCPs" aria-label="Skills & MCPs" aria-expanded={resourcesOpen} aria-controls="resources-panel" onClick={() => { setResourcesOpen(value => !value); setSideChatOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}><BookOpen size={18} /></button>}
+        {sideChatChat && <button type="button" className="header-text-button header-side-chat-button is-icon" title="Side chat · ask without adding to the conversation" aria-label="Side chat" aria-expanded={sideChatOpen} aria-controls="side-chat-panel" onClick={() => { setSideChatSeed(null); setSideChatOpen(value => !value); setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}><MessagesSquare size={18} /></button>}
         <div className="header-meta">
           {!newConversation && !savedThreadId && !guideShown && !inbox.shown && <ConnectionChip
             connected={chipConnected}
@@ -1239,6 +1262,7 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
         {moreGroup && groupItems.length > 0 && <RowMenu anchor={moreGroup.anchor} title={t(moreGroup.kind === "find" ? "Find…" : "Pane and tab…")} items={groupItems} onClose={closeMoreGroup} />}
 
       <PanePressContext.Provider value={pressPane}>
+      <MedoSideChatContext.Provider value={stConversations ? sideChatHost : null}>
       <ResourceActivityContext.Provider value={resourcesOpen ? setResourceActivity : null}>
       <div className="app-body">
         {inMode ? (inboxWide && <aside className="sidebar inbox-column">
@@ -1255,7 +1279,7 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
             <CrashProbe region="sidebar" />
             {import.meta.env.VITE_MEDO_PROJECTS === "1" ? <MedoProjects selectedPaneId={newConversation ? null : selectedPaneId} hostShortcuts={hostShortcuts} selectedThreadId={newConversation ? null : savedThreadId} onCatalog={setCatalog} composing={newConversation !== null}
               projectArtifacts={hostArtifacts?.projectLink} sidebarLink={sidebarLink}
-              onNew={(page) => { setNewConversation({ ...page, key: ++newConversationKey.current }); setDrawerOpen(false); setResourcesOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}
+              onNew={(page) => { setNewConversation({ ...page, key: ++newConversationKey.current }); setDrawerOpen(false); setResourcesOpen(false); setSideChatOpen(false); setFilesOpen(false); closeFile(); closeWebPage(); setBrowserTab(null); }}
               onRead={(chat) => { setNewConversation(null); setSavedThreadId(chat.id); setDrawerOpen(false); }}
               headerActions={stConversations ? (wideScreen ? (!sidebarCollapsed && sidebarToggle) : <button type="button" aria-label={t("Close workspace list")} title={t("Close workspace list")} onClick={() => setDrawerOpen(false)}><X size={18} /></button>) : undefined}
               onOpen={async (paneId, isCurrent) => { await load(); if (!isCurrent()) return; selectTarget("local", paneId, "chat"); setDrawerOpen(false); }}
@@ -1484,7 +1508,11 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
           activity={resourceActivity?.paneId === (savedThreadId ? `medo:${savedThreadId}` : selectedPaneId) && resourceActivity.machineId === selectedMachineId ? resourceActivity : null}
           docked={filePanelAvailable} onClose={() => setResourcesOpen(false)}
           panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} />}
-        {viewing !== null && fileDocked && <MachineContext.Provider value={viewing.machineId}>
+        {sideChatOpen && sideChatChat && <SideChatPanel key={sideChatChat.id} chat={sideChatChat} paneId={savedThreadId ? null : selectedPaneId}
+          docked={filePanelAvailable} seed={sideChatSeed} onSeedUsed={(key) => setSideChatSeed((seed) => seed?.key === key ? null : seed)}
+          onClose={() => { setSideChatOpen(false); setSideChatSeed(null); }}
+          panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} />}
+        {viewing !== null && fileDocked &&<MachineContext.Provider value={viewing.machineId}>
           <FileViewer key={fileViewerKey(viewing)} docked panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} path={viewing.path} paneId={viewing.paneId} onClose={closeFile} onOpen={(path) => openFile({ ...viewing, path, presentation })} onKind={reportFileKind} onTogglePresentation={toggleFilePresentation} keyboardActive={!settingsOpen} editable={fileEditable} />
         </MachineContext.Provider>}
         {filesOpen && filesDocked && filesDialog(true)}
@@ -1500,6 +1528,7 @@ export function App({ hostShortcuts, hostArtifacts, sidebarLink }: { sidebarLink
           panelStart={<FilePanelResizer width={filePanelWidth} onResize={setFilePanelWidth} />} />}
       </div>
       </ResourceActivityContext.Provider>
+      </MedoSideChatContext.Provider>
       </PanePressContext.Provider>
 
       <MachineContext.Provider value={newSessionMachineId}><NewSessionDialog
