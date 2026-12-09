@@ -25,6 +25,7 @@ window.WebSocket=function(url,protocols){const u=new URL(url,location.href);if(u
 window.EventSource=function(url,options){const u=new URL(url,location.href);if(u.pathname.startsWith('/agents/api/'))u.pathname=u.pathname.slice(7);return new DemoEvents(u.href,options);};Object.setPrototypeOf(window.EventSource,DemoEvents);
 window.badges=[];const recordBadge=n=>{window.badges.push(n);document.documentElement.dataset.fixtureBadge=String(n);};Object.defineProperty(navigator,'setAppBadge',{value:async n=>recordBadge(n)});Object.defineProperty(navigator,'clearAppBadge',{value:async()=>recordBadge(0)});
 window.fixtureHidden=false;Object.defineProperty(document,'hidden',{get:()=>window.fixtureHidden});Object.defineProperty(document,'visibilityState',{get:()=>window.fixtureHidden?'hidden':'visible'});
+window.fixtureFocused=true;Object.defineProperty(document,'hasFocus',{value:()=>window.fixtureFocused});
 localStorage.setItem('ovis:project-chat-activity:v1',JSON.stringify([['00000000-0000-4000-8000-000000000001',{updated:99999999,working:true,unread:true}]]));
 `;
 const cache = join(homedir(), '.cache/ms-playwright');
@@ -56,6 +57,8 @@ try {
   assert.equal(creates, 0, 'Tapping + only opens the composer');
   await widgetDevice.context().close();
   const one = await makeDevice(), two = await makeDevice();
+  let receipts = 0;
+  two.on('request', request => { if (new URL(request.url()).pathname === '/agents/api/medo/read-completion') receipts++; });
   const change = async (data: unknown) => {
     const response = await one.request.post(base + '/fixture', { data });
     assert(response.ok(), await response.text());
@@ -76,9 +79,20 @@ try {
   await counts(two, 1);
   await two.locator('.medo-chat.is-unread').waitFor();
   if (evidence) { mkdirSync(evidence, { recursive: true }); await two.screenshot({ path: join(evidence, 'unread.png') }); }
-  await change({ hold: false, receiptFailure: true });
+  // A desktop window can remain visible on another monitor while another app
+  // has focus. Loading the selected answer there must not acknowledge it.
+  await two.evaluate(() => { Reflect.set(window, 'fixtureFocused', false); window.dispatchEvent(new Event('blur')); });
+  await change({ hold: false });
   await two.getByText('The synthetic fixture is complete. completed-a', { exact: true }).waitFor();
   await two.locator('[data-medo-read]').waitFor();
+  await two.waitForResponse(response => new URL(response.url()).pathname === '/agents/api/medo/catalog');
+  if (evidence) await two.screenshot({ path: join(evidence, 'visible-unfocused.png') });
+  assert.equal(receipts, 0, 'An unfocused visible window must not send a read receipt');
+  await counts(two, 1); await counts(one, 1);
+  await change({ receiptFailure: true });
+  const failedRead = two.waitForResponse(response => new URL(response.url()).pathname === '/agents/api/medo/read-completion' && response.status() === 503);
+  await two.evaluate(() => { Reflect.set(window, 'fixtureFocused', true); window.dispatchEvent(new Event('focus')); });
+  await failedRead;
   await counts(two, 1); // a failed server write must not pretend the read was saved
   await change({ receiptFailure: false });
   await counts(two, 0); await counts(one, 0);
@@ -97,7 +111,7 @@ try {
   await two.goto(base + '/agents?saved=' + secondId);
   await counts(two, 0); await counts(one, 0);
   assert.deepEqual(errors, []);
-  console.log('Completion badges passed: two devices, minimized updates, real persisted receipts, stale reads, loaded-answer gating, write retries, and reloads.');
+  console.log('Completion badges passed: two devices, minimized updates, unfocused visible windows, focus return, real persisted receipts, stale reads, loaded-answer gating, write retries, and reloads.');
 } finally {
   await browser.close();
   fixture.kill();
