@@ -80,7 +80,9 @@ export function useMedoReadState(chats: readonly MedoChat[] | undefined, selecte
   useEffect(() => {
     if (!chats) return;
     const inspect = () => {
-      if (document.visibilityState !== 'visible' || covered || paneCovered()) return;
+      // A window on another monitor can be visible while the user is in another
+      // app. It must not clear the shared unread state (and every device's badge).
+      if (document.visibilityState !== 'visible' || !document.hasFocus() || covered || paneCovered()) return;
       const chat = chats.find(chat => readerId ? chat.id === readerId : chat.paneId === selectedPaneId);
       if (!chat) return;
       const activity = medoActivityOf(chat, medoReadSnapshot());
@@ -95,11 +97,13 @@ export function useMedoReadState(chats: readonly MedoChat[] | undefined, selecte
       attributeFilter: ['data-medo-read', 'hidden', 'inert', 'aria-hidden', 'open', 'aria-modal'] });
     const timer = setInterval(inspect, 5_000);
     document.addEventListener('visibilitychange', inspect);
+    window.addEventListener('focus', inspect);
     window.addEventListener('online', inspect);
     inspect();
     return () => {
       observer.disconnect(); clearInterval(timer);
       document.removeEventListener('visibilitychange', inspect);
+      window.removeEventListener('focus', inspect);
       window.removeEventListener('online', inspect);
     };
   }, [chats, selectedPaneId, covered, readerId, state]);

@@ -43,7 +43,11 @@ ST's completion indicators follow [Warp's agent notifications](https://docs.warp
 completed results remain distinct from working agents and requests for input. The
 conversation list, navigation checkmark count and installed app badge share server
 receipts for native completed turns. Opening a view acknowledges only the answer
-actually loaded and presented at its end. Metadata edits and terminal restarts do
+actually loaded and presented at its end in a visible, focused window. A visible
+window left on another monitor must retain its unread result while another app
+has focus; returning focus checks the loaded answer immediately. This preserves
+Warp's distinction between viewing an agent and working in another app.
+Metadata edits and terminal restarts do
 not create new unread results. Archived and user-completed conversations are out
 of the badge count. The badge uses the operating system's own appearance; no new
 setting or permission prompt is added. Unsupported desktops retain the in-app count.
