@@ -774,7 +774,7 @@ async fn connection(a: App, s: UnixStream) -> Result<()> {
             let v: Value = serde_json::from_str(&line)?;
             let device = field(&v, "device")?;
             anyhow::ensure!(
-                matches!(device, "pc" | "room" | "phone" | "owner"),
+                matches!(device, "pc" | "room" | "tv" | "phone" | "owner"),
                 "Unknown device"
             );
             call(&a, device, &v).await

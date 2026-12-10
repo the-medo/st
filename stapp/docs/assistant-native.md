@@ -128,8 +128,8 @@ Models and downloads stay outside Git, with SHA-256 pins in
 to 2.0.3. Linux also needs `libespeak-ng.so.1` (eSpeak NG).
 
 Install the Fluid worker with `python3 sm-manager/services/dictation/install.py`
-from the repository root as the coordinator owner. The paired room key must use
-the `stctl` bridge from this revision. The bridge accesses the owner's private
+from the repository root as the coordinator owner. The paired room and TV keys
+must use the `stctl` bridge from this revision. The bridge accesses the owner's private
 socket. To check a WAV through the whole recognition path without submitting a
 command, run `target/release/st-voice --check-room-audio sample.wav` from
 `stapp` as the owner, or add `--ssh stapp-room` from the paired device.

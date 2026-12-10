@@ -690,7 +690,7 @@ class Daemon(unittest.TestCase):
         self.assertEqual(cli("notes", "trash", "empty")["deleted"], 1)
         self.assertEqual(cli("notes", "list", "--trashed"), [])
         self.assertIn("Planner unavailable", cli("tasks", "add", "Must not fall back to SQLite", ok=False))
-        for device in ("pc", "room"):
+        for device in ("pc", "room", "tv"):
             self.assertIn("active assistant request", cli("--device", device, "notes", "list", ok=False))
             self.ask(device, device + " only")
         owner = cli("ask", "owner only")
@@ -698,6 +698,19 @@ class Daemon(unittest.TestCase):
         self.assertEqual(cli("pending"), [])
         self.assertEqual(len(cli("--device", "pc", "requests")), 1)
         self.assertNotEqual(cli("--device", "pc", "requests")[0]["id"], owner["id"])
+        # The TV pairs like the PC and room: its forced-command bridge fixes the identity, whatever the
+        # client claims, and may reach the shared dictation worker like the room.
+        tv = cli("--device", "tv", "requests")
+        self.assertEqual([j["text"] for j in tv], ["tv only"])
+        messages = [{"op":"requests", "device":"pc"}, {"op":"room_dictation", "action":"status", "device":"room"}]
+        lines = subprocess.check_output([root / "target/release/st", "--device", "tv", "bridge"],
+                                        input="".join(json.dumps(m)+"\n" for m in messages),
+                                        env=env, text=True, timeout=5).splitlines()
+        self.assertEqual([j["id"] for j in json.loads(lines[0])["result"]], [tv[0]["id"]])
+        self.assertIn("configured", json.loads(lines[1])["result"])
+        pc = subprocess.check_output([root / "target/release/st", "--device", "pc", "bridge"],
+                                     input=json.dumps(messages[1])+"\n", env=env, text=True, timeout=5)
+        self.assertIn("paired room or TV", json.loads(pc)["error"])
 
     def test_devices_cli_http_and_linked_note(self):
         self.stop()

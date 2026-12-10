@@ -1,4 +1,4 @@
-//! The paired room bridge runs as the owner of the private Fluid worker socket.
+//! The paired room and TV bridges run as the owner of the private Fluid worker socket.
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
@@ -14,8 +14,8 @@ use std::{
 
 pub(super) fn exchange(device: &str, msg: &Value) -> Result<Value> {
     ensure!(
-        device == "room",
-        "Room dictation requires a paired room device"
+        matches!(device, "room" | "tv"),
+        "Dictation requires a paired room or TV device"
     );
     let action = super::field(msg, "action")?;
     let path = match std::env::var_os("XDG_RUNTIME_DIR") {
@@ -95,9 +95,11 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn only_the_paired_room_can_forward_audio() {
+    fn only_the_paired_room_and_tv_can_forward_audio() {
         let spoof = json!({"op":"room_dictation", "action":"status", "device":"room"});
         assert!(exchange("pc", &spoof).is_err());
+        assert!(exchange("phone", &spoof).is_err());
+        assert!(exchange("tv", &spoof).is_ok());
     }
     #[test]
     fn rejects_invalid_packet_and_headers_before_connecting() {
