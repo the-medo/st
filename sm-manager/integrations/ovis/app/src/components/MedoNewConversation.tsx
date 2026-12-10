@@ -8,6 +8,7 @@ import { composerDraftKey, composerDrafts } from '../lib/composerDraft.ts';
 import { useMachineId } from '../lib/machineContext.tsx';
 import { fetchAgentCommands, fetchFolderFiles, uploadFolderAttachment } from '../lib/api.ts';
 import { useMachineSessions } from '../lib/machineSessionContext.tsx';
+import { loadLaunchChoices, rememberLaunch, saveLaunchDraft, type LaunchChoice } from '../lib/medoLaunchChoices.ts';
 import { useMedoDefaults } from '../lib/useMedoDefaults.ts';
 import { useUsage } from '../lib/usage.ts';
 import { AgentMark } from './AgentMark.tsx';
@@ -26,7 +27,6 @@ const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', hi
  */
 const DRAFT_PANE = 'st-new-conversation';
 const NO_COMMANDS: readonly SlashCommand[] = [];
-type Choice = { model: string; effort: string; customModel?: string };
 export type MedoNewPage = { key: number; projectId: string | null; folderId?: string; prompt?: string; start: (request: MedoNewRequest) => Promise<MedoOpen> };
 
 /** The selected CLI's slash commands and skills for the folder it will start in, as its pane lists them once it runs. */
@@ -60,10 +60,9 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
   useLayoutEffect(() => {
     if (initialPrompt) composerDrafts.set(composerDraftKey(paneStorageId(machineId, DRAFT_PANE)), initialPrompt);
   }, []);
-  const [provider, setProvider] = useState<MedoProvider>('codex');
+  const [selection, setSelection] = useState(() => loadLaunchChoices(machineId));
   const [options, setOptions] = useState<MedoProviders | null>(null);
   const [loading, setLoading] = useState(true);
-  const [choices, setChoices] = useState<Record<MedoProvider, Choice>>({ codex: { model: '', effort: '' }, claude: { model: '', effort: '' }, agy: { model: '', effort: '' } });
   const [project, setProject] = useState(initialProject ?? projects.find((item) => item.path)?.id ?? '');
   const destinationChosen = useRef(Boolean(initialProject || projects.some((item) => item.path)));
   const [folder, setFolder] = useState(initialFolder ?? '');
@@ -75,14 +74,19 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
   const [optionsError, setOptionsError] = useState('');
   const inFlight = useRef(false);
   const { report, loading: usageLoading, refresh } = useUsage(true);
+  const provider = options && !options.providers.some((item) => item.id === selection.provider && item.installed)
+    ? options.providers.find((item) => item.installed)?.id ?? selection.provider : selection.provider;
   const selected = options?.providers.find((item) => item.id === provider);
-  const choice = choices[provider];
+  const choice = selection.choices[provider];
   const model = selected?.models.find((item) => item.id === choice.model);
-  const custom = choice.model === '__custom__';
-  const selectedModel = custom ? choice.customModel?.trim() ?? '' : choice.model;
+  const custom = provider === 'claude' && choice.model === '__custom__';
+  const selectedModel = custom ? choice.customModel?.trim() ?? '' : model?.id ?? '';
   const modelValid = !custom || /^(?:claude-[a-z0-9][a-z0-9-]*)(?:\[1m\])?$/.test(selectedModel);
   const defaults = useMedoDefaults(provider, project, cwd, selectedModel, !!selected?.installed && modelValid);
   const efforts = model?.efforts ?? defaults.selected?.efforts ?? (provider === 'claude' ? ['low', 'medium', 'high', 'xhigh', 'max'] : []);
+  const rememberedEffort = !choice.model || model || custom ? choice.effort : '';
+  const effort = efforts.includes(rememberedEffort) ? rememberedEffort : '';
+  const checkingEffort = !!rememberedEffort && !model && defaults.selected === undefined && provider === 'codex';
   const defaultModel = defaults.baseline?.model;
   const defaultModelName = defaultModel ? selected?.models.find((item) => item.id === defaultModel)?.label
     ?? selected?.models.find((item) => !item.alias && item.resolvedModel === defaultModel)?.label ?? defaultModel : undefined;
@@ -100,7 +104,8 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
   const unavailable = loading ? 'The agents are still loading. Try again in a moment.'
     : !selected?.installed ? optionsError || selected?.error || `${PROVIDERS.find((item) => item.id === provider)!.label} is not installed on this server.`
     : !modelValid ? 'Enter a full Claude model ID.'
-    : !destination ? 'Choose a folder for this conversation.' : null;
+    : !destination ? 'Choose a folder for this conversation.'
+    : checkingEffort ? 'Checking reasoning settings. Try again in a moment.' : null;
 
   const commands = useLaunchCommands(provider, destination);
   const fetchFiles = useCallback((query: string, limit: number) => destination ? fetchFolderFiles(destination, query, limit) : Promise.resolve([]), [destination]);
@@ -128,7 +133,14 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
     return () => controller.abort();
   }, []);
 
-  const change = (next: Partial<Choice>) => setChoices((current) => ({ ...current, [provider]: { ...current[provider], ...next } }));
+  const updateSelection = (next: typeof selection) => {
+    setSelection(next);
+    saveLaunchDraft(machineId, next);
+  };
+  const setProvider = (provider: MedoProvider) => updateSelection({ ...selection, provider });
+  const change = (next: Partial<LaunchChoice>) => updateSelection({ provider, choices: {
+    ...selection.choices, [provider]: { ...choice, model: custom ? '__custom__' : selectedModel, effort, ...next },
+  } });
   /** true once the conversation started; otherwise why not, which the message box shows above itself */
   const start = async (text: string): Promise<true | string> => {
     if (unavailable) return unavailable;
@@ -136,8 +148,9 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
     inFlight.current = true; setPending(true);
     const connection = sessions?.peek('local')?.connection;
     try {
-      await onStart({ ...(project ? { projectId: project, ...(folder ? { folderId: folder } : {}) } : { cwd: cwd.trim() }), provider, model: selectedModel, effort: choice.effort,
+      await onStart({ ...(project ? { projectId: project, ...(folder ? { folderId: folder } : {}) } : { cwd: cwd.trim() }), provider, model: selectedModel, effort,
         ...(text ? { prompt: text } : {}), ...(connection ? { first_message_connection: connection } : {}) });
+      rememberLaunch(machineId, provider, custom ? { model: '__custom__', customModel: selectedModel, effort } : { model: selectedModel, effort });
       onClose();
       return true;
     } catch (cause) { return cause instanceof Error ? cause.message : 'The conversation could not start.'; }
@@ -176,8 +189,7 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
             const disabled = pending || (!loading && !option?.installed);
             return <div key={item.id} className={`medo-agent-row${isSelected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}`} onClick={() => { if (!disabled) setProvider(item.id); }}>
               <button type="button" role="radio" aria-checked={isSelected} aria-label={item.label} data-provider={item.id}
-                tabIndex={isSelected || (!selected?.installed && option?.installed) ? 0 : -1} disabled={disabled} className="medo-provider-card"
-                onClick={() => setProvider(item.id)}>
+                tabIndex={isSelected || (!selected?.installed && option?.installed) ? 0 : -1} disabled={disabled} className="medo-provider-card">
                 <span className="medo-provider-logo" aria-hidden="true"><AgentMark agent={item.id} size={52} /></span>
                 <span className="medo-provider-name">{item.label}</span>
                 <span className="medo-provider-selection">{isSelected ? <><Check size={13} /> Selected</> : option && !option.installed ? 'Not installed' : null}</span>
@@ -192,10 +204,10 @@ export function MedoNewConversation({ projects, initialProject, initialFolder, i
     <div className="medo-new-dock">
       {/* the selected agent's model and reasoning, right above the box that starts it */}
       <div className="medo-new-dock-row medo-new-models">
-        <label>Model<select aria-label="Model" value={choice.model} disabled={pending || loading} onChange={(event) => {
+        <label>Model<select aria-label="Model" value={custom ? '__custom__' : selectedModel} disabled={pending || loading} onChange={(event) => {
           change({ model: event.target.value, effort: '' });
         }}><option value="">Default · {defaultModelLabel}</option>{selected?.models.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}{provider === 'claude' && <option value="__custom__">Other model version…</option>}</select></label>
-        <label>Reasoning<select aria-label="Reasoning" value={choice.effort} disabled={pending || loading || !efforts.length} onChange={(event) => change({ effort: event.target.value })}>
+        <label>Reasoning<select aria-label="Reasoning" value={effort} disabled={pending || loading || !efforts.length} onChange={(event) => change({ effort: event.target.value })}>
           <option value="">Default · {defaultEffortLabel}</option>{efforts.map((effort) => <option key={effort} value={effort}>{EFFORT_LABELS[effort] ?? effort}</option>)}
         </select></label>
       </div>

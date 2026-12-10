@@ -5295,6 +5295,87 @@ ${omoRule}
     });
   });
 
+  test("Claude's narrow Ask form reads wrapped tabs and question text, including the clipped Other editor", async () => {
+    const form = [
+      "─".repeat(28), "  Ask  Colour ✔", "   \x1b[7mPlants\x1b[27m   Submit", "",
+      "  │ Which plants should we", "  │ grow?", "    1. [✔] Basil", "           For pesto.", "    2. [ ] Mint", "           For tea.",
+      "  ❯ 3. [ ] Type something e…", "       Next", "", "  enter to confirm ·", "  ctrl+g to edit in nano ·", "  esc to cancel",
+    ].join("\n");
+    const prompt = parseInteractivePrompt("claude", form)!;
+    expect(prompt).toMatchObject({ title: "Plants · 2 of 2", question: "Which plants should we grow?", default_option_indices: [0], custom_option_index: 2 });
+    expect(prompt.default_custom_text).toBeUndefined();
+    expect(answerKeys(prompt, { custom_text: "Chives" })).toEqual([{ text: "Chives" }, { keys: ["down"] }, { keys: ["enter"] }]);
+    // The form is partly offscreen: it offers no number shortcuts into Claude's write-in row.
+    const clipped = form.slice(form.indexOf("    2.")).replace("Type something e…", "Type something else");
+    await withPane("claude", "blocked", clipped, async (pane) => {
+      expect(await card()).toBeNull();
+      expect(pane.sent).toEqual([]);
+    });
+    expect(parseInteractivePrompt("claude", form + "\n❯ Write a message")).toBeNull();
+  });
+
+  // Claude Code 2.1.341, from an isolated CLI answering a synthetic AskUserQuestion call.
+  test("Claude's Ask tabs keep options with their question, write into Other, and review both answers", async () => {
+    const mark = (current: boolean) => current ? "  ❯ " : "    ";
+    let tab = 0, at = 0, colour = "", herb = "", basil = false, mint = false;
+    const screen = () => {
+      const tabs = ["Colour" + (colour ? " ✔" : ""), "Plants" + (basil || mint || herb ? " ✔" : ""), "Submit"]
+        .map((label, i) => i === tab ? `\x1b[1;7m ${label} \x1b[0m` : ` ${label} `).join(" ");
+      let form: string[], hint: string;
+      if (tab === 2) {
+        form = [`  Colour:  ${colour}`, `  Plants:  ${[basil && "Basil", mint && "Mint", herb].filter(Boolean).join(", ")}`, "", mark(at === 0) + "1. Submit answers", mark(at === 1) + "2. Cancel"];
+        hint = "enter to select";
+      } else {
+        const multi = tab === 1;
+        const options = multi ? [`[${basil ? "✔" : " "}] Basil`, `[${mint ? "✔" : " "}] Mint`, `[${herb ? "✔" : " "}] ${herb || "Type something else"}`]
+          : ["Blue", "Green", colour || "Type something else"];
+        form = [multi ? "  Which plants should we grow?" : "  Which colour should the garden gate be?",
+          mark(at === 0) + "1. " + options[0], multi ? "           For pesto." : "       Match the house.",
+          mark(at === 1) + "2. " + options[1], multi ? "           For tea." : "       Match the fence.",
+          mark(at === 2) + "3. " + options[2], ...(multi ? [mark(at === 3) + "   Next"] : [])];
+        hint = at === 2 ? `enter to ${multi ? "confirm" : "submit"} · ctrl+g to edit in nano`
+          : at === 3 ? "enter to confirm" : multi ? "←/→ to switch · space to toggle" : "←/→ to switch · enter to select";
+      }
+      return ["─".repeat(90), "  Ask " + tabs, "", ...form, "", "  ↑/↓ to navigate · " + hint + " · esc to cancel"].join("\n");
+    };
+    await withPane("claude", "blocked", "", async (pane) => {
+      const draw = () => { pane.viewport = screen(); pane.screen = pane.viewport.replace(ANSI_RE, ""); };
+      draw();
+      pane.onSent = key => {
+        if (key === "down") at++;
+        if (key === "up") at--;
+        if (key === "space" && at === 0) basil = !basil;
+        if (key === "space" && at === 1) mint = !mint;
+        if (key === "ctrl+u" && at === 2) herb = "";
+        if (key.startsWith("text:")) {
+          if (tab === 0) colour = key.slice(5);
+          else herb = key.slice(5);
+        }
+        if (key === "enter" || key === "right") { tab++; at = 0; }
+        if (key === "left") { tab--; at = 0; }
+        draw();
+      };
+      const first = (await card())!;
+      expect(first).toMatchObject({ title: "Colour · 1 of 2", question: "Which colour should the garden gate be?", custom_option_index: 2,
+        options: [{ label: "Blue", description: "Match the house." }, { label: "Green", description: "Match the fence." }] });
+      expect(await answer(first.id, { custom_text: "Amber gold" })).toEqual({ status: 200, code: undefined });
+      expect(pane.sent).toEqual(["down", "down", "text:Amber gold", "enter"]);
+      const second = (await card())!;
+      expect(second).toMatchObject({ title: "Plants · 2 of 2", question: "Which plants should we grow?", checks_with_text: true });
+      expect(await answer(second.id, { option_indices: [0], custom_text: "Parsley" })).toEqual({ status: 200, code: undefined });
+      expect(pane.sent.slice(4)).toEqual(["space", "down", "down", "text:Parsley", "down", "enter"]);
+      const review = (await card())!;
+      expect(review).toMatchObject({ title: "Review your answers", answers: [
+        { question: "Colour", answer: "Amber gold" }, { question: "Plants", answer: "Basil, Parsley" },
+      ] });
+      expect(await answer(review.id, { step_index: 1 })).toEqual({ status: 200, code: undefined });
+      const revisited = (await card())!;
+      expect(revisited).toMatchObject({ title: "Plants · 2 of 2", default_option_indices: [0], default_custom_text: "Parsley" });
+      expect(await answer(revisited.id, { option_indices: [1] })).toEqual({ status: 200, code: undefined });
+      expect((await card())?.answers?.[1]).toEqual({ question: "Plants", answer: "Mint" });
+    });
+  });
+
   /** Claude's question with option previews, its cursor on `at`: the box is redrawn for the option under it */
   const previewQuestion = (at: number): string => {
     const rows = ["Grid", "List"];

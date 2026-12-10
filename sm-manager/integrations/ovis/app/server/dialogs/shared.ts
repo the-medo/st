@@ -138,6 +138,8 @@ export type ParsedPrompt = InteractivePrompt & {
   /** the pending request of OpenCode's permission service the card answers, and the decision each option sends */
   openCodePermission?: { requestID: string; sessionID: string; decisions: OpenCodePermissionDecision[] };
   piAskForm?: { identity: string; index: number };
+  /** Claude's Ask panel with an inline editor and (for checks) a Next or Submit row. */
+  claudeAsk?: true;
   claudeTabs?: { identity: string; index: number };
   piAskUser?: PiAskUserForm;
   piAskTyping?: true;

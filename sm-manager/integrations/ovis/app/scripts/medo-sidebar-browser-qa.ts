@@ -227,6 +227,13 @@ try {
   if (evidence) await page.screenshot({ path: join(evidence, 'new-conversation-mobile.png') });
   assert.equal(await composer.evaluate((element) => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().left >= 0 && element.getBoundingClientRect().right <= window.innerWidth), true);
   await page.setViewportSize({ width: 1100, height: 720 });
+  // Opening the composer again restores the unsent text and controls together.
+  await row('New conversation in Garden').click();
+  await composer.getByText('Pinned to', { exact: false }).waitFor();
+  assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'true');
+  assert.equal(await composer.getByRole('combobox', { name: 'Model', exact: true }).inputValue(), 'claude-opus-5-5');
+  assert.equal(await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).inputValue(), 'high');
+  assert.equal(await composer.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'Help me plan the next release.');
   // The conversation's own message box starts it; no separate start button.
   assert.equal(await composer.getByRole('button', { name: /start/i }).count(), 0);
   await composer.getByRole('button', { name: 'Send message', exact: true }).dblclick();
@@ -239,14 +246,17 @@ try {
   await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('[aria-label="New conversation in Garden"]')?.disabled);
   assert.equal(await page.getByTestId('selected').textContent(), 'new');
   assert.equal(selects.length, 0);
-  // Every new page starts on Codex, including the global button. Missing usage is never 100%.
+  // The global button now opens with the last successful launch. Missing usage is never 100%.
   usage = { providers: [] };
   await page.locator('.medo-sidebar-head').getByRole('button', { name: 'New conversation', exact: true }).click();
-  await composer.getByRole('radio', { name: 'Codex', exact: true }).waitFor();
-  assert.equal(await composer.getByRole('radio', { name: 'Codex', exact: true }).getAttribute('aria-checked'), 'true');
+  await composer.getByText('Pinned to', { exact: false }).waitFor();
+  assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'true');
+  assert.equal(await composer.getByRole('combobox', { name: 'Model', exact: true }).inputValue(), 'claude-opus-5-5');
+  assert.equal(await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).inputValue(), 'high');
   await composer.getByText('No usage is reported for the account Codex uses on this server.', { exact: true }).waitFor();
   assert.equal(await composer.getByRole('meter').count(), 0);
   assert.equal(await composer.getByText('100%', { exact: true }).count(), 0);
+  await composer.getByRole('radio', { name: 'Codex', exact: true }).click();
   await composer.getByRole('radio', { name: 'Codex', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
   assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'true');
@@ -307,6 +317,9 @@ try {
   holdPoll = false;
   await polls.shift()!.fulfill({ json: catalog });
   await page.waitForFunction(() => document.querySelector<HTMLElement>('.medo-new-page [role="combobox"][aria-label="Project"]')?.dataset['value'] === 'garden');
+  await reasoningDefault.filter({ hasText: 'Default · High' }).waitFor({ state: 'attached' });
+  assert.equal(await composer.getByRole('textbox', { name: 'Model ID', exact: true }).inputValue(), 'claude-opus-4-6');
+  await composer.getByRole('radio', { name: 'Codex', exact: true }).click();
   await composer.getByRole('combobox', { name: 'Model', exact: true }).locator('option[value=""]').filter({ hasText: 'Default · Codex model' }).waitFor({ state: 'attached' });
   // Before a pane exists the box still attaches files and suggests @ files, from the folder it will start in.
   const message = composer.getByRole('textbox', { name: 'Message', exact: true });
@@ -340,6 +353,13 @@ try {
   await waitCount(selects, 1);
   await selects.shift()!.fulfill({ json: {} });
   await composer.waitFor({ state: 'hidden' });
+
+  await row('New conversation in Garden').click();
+  await agyModel.locator('option[value="gemini-4-hydrogen-high"]').waitFor({ state: 'attached' });
+  assert.equal(await agyModel.inputValue(), 'gemini-4-hydrogen-high');
+  await composer.getByRole('radio', { name: 'Claude', exact: true }).click();
+  assert.equal(await agyModel.inputValue(), 'claude-opus-5-5');
+  assert.equal(await composer.getByRole('combobox', { name: 'Reasoning', exact: true }).inputValue(), 'high');
 
   // Project order persists through fresh catalogues; stale polls cannot undo a move.
   catalog.projects.push({ id: 'studio', name: 'Studio', path: '/fixture/studio', folders: [] }, { id: 'home', name: 'Home', path: '/fixture/home', folders: [] });
@@ -714,11 +734,11 @@ try {
   await folderPlus.click();
   await composer.waitFor();
   assert.equal(await composer.getByRole('combobox', { name: 'Conversation folder', exact: true }).inputValue(), 'ideas');
-  assert.equal(await composer.getByRole('radio', { name: 'Codex', exact: true }).getAttribute('aria-checked'), 'true');
+  assert.equal(await composer.getByRole('radio', { name: 'Claude', exact: true }).getAttribute('aria-checked'), 'true');
   await composer.getByRole('button', { name: 'Send message', exact: true }).dblclick();
   await waitCount(creates, 1);
   const folderCreate = creates.shift()!;
-  assert.deepEqual(folderCreate.request().postDataJSON(), { projectId: 'garden', folderId: 'ideas', provider: 'codex', model: '', effort: '' });
+  assert.deepEqual(folderCreate.request().postDataJSON(), { projectId: 'garden', folderId: 'ideas', provider: 'claude', model: 'claude-opus-5-5', effort: 'high' });
   catalog.drafts = [{ address: 'folder-draft', project: 'garden', folder: 'ideas', title: 'New conversation' }];
   await folderCreate.fulfill({ json: { address: 'folder-draft', reused: false } });
   await waitCount(selects, 1);

@@ -4183,6 +4183,10 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   dialog; the Claude app shows them as the turn's text, which the chat shows once the transcript
   has the turn (then the card leaves its copy out). Words whose start is above the screen are not
   shown: they cannot be told from the user's own wrapped prompt.
+- Claude Code's Ask panel (2.1.341) follows the terminal's question, option descriptions,
+  active tab and final review. Its numbered write-in row uses the card's text field.
+  Checkbox questions accept selected options and typed text together. The terminal's
+  Next or Submit row advances only after S.T. verifies the selections and typed answer.
 - An option's preview (#1212): Claude Code draws AskUserQuestion's `preview` in a box beside its
   menu for the option under its cursor only, and its session file has no copy until the answer, so
   the card shows that box's text (`option_preview`, read off the screen) under that option, in line
@@ -6743,7 +6747,7 @@ follows [T3 Code's new-thread flow](https://github.com/pingdotgg/t3code/blob/mai
 choose the project, provider and model before sending the first message. The
 owner requested larger provider logos and an explicit reasoning selector, so
 Codex and Claude are presented as two keyboard-accessible cards above the model,
-reasoning and message fields. Codex is selected whenever the page opens. The composer lives in the main
+reasoning and message fields. Codex is selected on the first visit. The composer lives in the main
 conversation area, focuses its textarea and keeps the sidebar accessible; only
 the folder browser opens a dialog.
 Switching cards preserves the message and each provider's choices. The same
@@ -6783,11 +6787,12 @@ return only model/effort metadata. Changing project or model cannot display a
 late response from a different selection. Unavailable defaults stay explicitly
 unavailable; unsupported effort and provider-managed effort have distinct labels.
 
-Both providers start with the inherited Default model and reasoning options.
-Loading the catalogue never replaces these with explicit model/effort flags.
-Selecting a different model leaves reasoning on its resolved Default. Choices
-are kept while switching providers within the composer, but a new composer
-starts fresh; recent conversation history is not a source of defaults.
+On the first visit each provider starts with its inherited model and reasoning.
+The tab remembers unfinished choices alongside the message when the owner leaves
+and returns. A fresh composer selects the most recently launched provider and
+restores each provider's last successful model and effort in this browser.
+Selecting a different model resets reasoning to its resolved Default. Explicit
+Default selections continue to inherit the CLI settings for the destination.
 
 ## S.T. new-conversation message box and project title
 

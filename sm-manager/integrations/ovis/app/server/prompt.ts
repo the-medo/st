@@ -32,6 +32,7 @@ import { dshFreeTextRow, dshTypedText } from "./dialogs/dsh.ts";
 import { sameText } from "./dialogs/omo.ts";
 import { OMP_REVIEW_HINT_RE, OMP_TABS_HINT_RE, ompCustomEditorMatches } from "./dialogs/omp.ts";
 import { openCodePermissionPrompt, openCodeV1CustomEditorMatches } from "./dialogs/opencode.ts";
+import { CLAUDE_ASK_TABS } from "./dialogs/claude-ask.ts";
 import { INVISIBLE_CHAR_RE } from "./dialogs/claude.ts";
 import { parsePiDialog } from "./dialogs/pi.ts";
 import { pendingPiQuestionnaires } from "./pi-questionnaire.ts";
@@ -1089,7 +1090,7 @@ async function readKnownPrompt(
   const piTabs = agent === "pi" && (questionnaire && /[□■]/.test(screen)
     || /^\s*←.*✓ Submit\s*→$/m.test(screen) && /Enter to select · ↑\/↓ to navigate/.test(screen));
   // Claude's question tabs, whole: only the bar's colors say which tab is shown (dialogs/claude.ts)
-  const claudeTabs = agent === "claude" && /^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen);
+  const claudeTabs = agent === "claude" && (CLAUDE_ASK_TABS.test(screen) || /^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen));
   let inputUnverified: true | undefined;
   const ompTabs = agent === "omp" && (OMP_TABS_HINT_RE.test(screen) || OMP_REVIEW_HINT_RE.test(screen));
   const plain = (value: string): string => value.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
@@ -2095,7 +2096,8 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
         const togglesInPlace = (): boolean =>
           (responder === "hermes-question" && body.option_indices !== undefined)
           || (responder === "agy-question" && parsed.multi_select && !agyWriteInOpened)
-          || (responder === "dsh-question" && body.option_indices !== undefined);
+          || (responder === "dsh-question" && body.option_indices !== undefined)
+          || parsed.claudeAsk === true;
         const ticks = new Set(parsed.checkedOptionIndices);
         function ticked(shown: ParsedPrompt): boolean {
           return !togglesInPlace() || (shown.checkedOptionIndices.length === ticks.size && shown.checkedOptionIndices.every((index) => ticks.has(index)));
@@ -2139,7 +2141,7 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
           const claudeDown = responder === "claude-question" && parsed.multi_select && step.keys?.[0] === KEY.down;
           const typedEditor = customTyped && step.keys?.length === 1 && (step.keys[0] === KEY.enter || claudeDown) ? editorAnswer : undefined;
           if (!committed || togglesInPlace() || lettaTyping || typedEditor) {
-            const onCursor = !move && (step.keys?.every((key) => key === KEY.enter || key === KEY.space) ?? false);
+            const onCursor = !move && (parsed.claudeAsk || (step.keys?.every((key) => key === KEY.enter || key === KEY.space) ?? false));
             const { written } = await verifyThenSend(look, guardUntil, Date.now() + SETTLE_MS,
               (shown, screen, settled) => {
                 if (typedEditor) {
@@ -2148,7 +2150,12 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
                   if (responder === "dsh-question") return dshFreeTextRow(screen, parsed, dshTypedText(typedEditor.text)) === "typed";
                   if (responder === "omp-question") return ompCustomEditorMatches(screen, typedEditor);
                   if (responder === "opencode-v1-question") return openCodeV1CustomEditorMatches(screen, typedEditor);
-                  return shown?.agent === parsed.agent && shown.customEditorMatches?.(typedEditor, claudeDown ? "editor" : "submit") === true;
+                  return shown?.agent === parsed.agent && ticked(shown) && shown.customEditorMatches?.(typedEditor, claudeDown ? "editor" : "submit") === true;
+                }
+                if (parsed.claudeAsk) {
+                  if (step.text !== undefined && (shown?.selectedIndex !== parsed.customMenuIndex || shown?.default_custom_text)) return false;
+                  // A checks-only submission must also have cleared any previous write-in.
+                  if (!editorAnswer && parsed.multi_select && step.keys?.includes(KEY.enter) && shown?.default_custom_text) return false;
                 }
                 return lettaTyping ? lettaSearchShown(shown, parsed, lettaSearch) : sameQuestion(shown, screen, onCursor, settled);
               }, () => ({ written: write() }),
