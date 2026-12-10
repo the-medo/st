@@ -192,22 +192,28 @@ def execute(job,decision,catalog,emit):
                 'usage': 'If the user is revising this house design, including a short change of location or material, use droid_steer for this job. Other requests still use their own capability.',
             }
         opts={'cwd':cwd,'approvalPolicy':'on-request','sandbox':'workspace-write'}
+        # The living-room TV shows and speaks English, and its far-field transcripts sometimes come back in
+        # another language or script; its replies stay English whatever the transcript looks like.
+        tv = job.get('device') == 'tv'
+        language = 'English' if tv else 'the user language'
         if assistant:opts.update(model=model,developerInstructions=(
             'You are S.T., an action assistant. The user message is the complete original transcript. '
             'For a requested action you MUST CALL the corresponding dynamic tool, wait for its result, and only then report success. '
             'Tool definitions are callable functions, not examples to simulate. Never invent tool results or merely say an action is done. '
             'For missing capability context CALL discover_capability and then call_capability_tool. '
             'Use ask_user for necessary clarification. Never mutate household data through shell commands or raw database/files. '
-            'Keep speech_text within 45 words, in the user language. Return the required JSON only after completing the work. '
+            f'Keep speech_text within 45 words, in {language}. Return the required JSON only after completing the work. '
             'Routing selects initial context only; correct it through capability discovery when necessary. '
-            'Trusted request context: '+json.dumps(context,ensure_ascii=False)
+            + ('This request came from the living-room TV: write display_text, speech_text and any question in English, '
+               'whatever language the transcript is in. If the transcript is unintelligible, ask in English for it again. ' if tv else '')
+            + 'Trusted request context: '+json.dumps(context,ensure_ascii=False)
         ))
         room_voice = assistant and job.get('room_voice') is True
         if room_voice:
             opts['developerInstructions'] += (
                 ' For this spoken room turn, choose reply_mode closed for a finished exchange. '
                 'Choose follow_up when a specific reply would naturally help; invite it in speech_text. '
-                'Occasionally choose anything_else and actually ask “Anything else?” in the user language '
+                f'Occasionally choose anything_else and actually ask “Anything else?” in {language} '
                 'after an open-ended task. Avoid asking every time or repeating a generic offer. '
                 'Use ask_user for information needed before completing the current request.')
         if thread:opts['threadId']=thread

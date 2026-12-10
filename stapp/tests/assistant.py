@@ -121,6 +121,28 @@ class Routing(unittest.TestCase):
         self.assertEqual([x['tool'] for x in result['confirmed_tools']], ['droid_objects','droid_set_object'])
 
 
+    def test_tv_requests_are_answered_in_english(self):
+        from agent import execute
+        def instructions(device):
+            conn = Mock(next_id=0)
+            conn.request.return_value = {'thread':{'id':'tv'}}
+            conn.receive.side_effect = [
+                {'method':'item/completed','params':{'threadId':'tv','item':{'type':'agentMessage',
+                 'text':json.dumps({'speech_text':'Done.', 'display_text':'Done.', 'status':'completed'})}}},
+                {'method':'turn/completed','params':{'threadId':'tv','turn':{'status':'completed'}}}
+            ]
+            with patch('agent.connection', return_value=conn), patch('agent.current_design', return_value=None):
+                execute(dict(self.job, device=device, text='Однабле.'), {'effective_route':'other'}, CATALOG, lambda *args: None)
+            return conn.request.call_args_list[0].args[1]['developerInstructions']
+        tv = instructions('tv')
+        self.assertIn('in English', tv)
+        self.assertIn('whatever language the transcript is in', tv)
+        self.assertNotIn('the user language', tv)
+        room = instructions('room')
+        self.assertIn('in the user language', room)
+        self.assertNotIn('living-room TV', room)
+
+
 class Events(integration.Daemon):
     def test_phone_has_its_own_durable_request_and_spoken_reply(self):
         import uuid

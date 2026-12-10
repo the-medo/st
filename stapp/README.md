@@ -151,7 +151,7 @@ The installer downloads local speech models and the English Piper voice. The roo
 
 ## Pair the living-room TV
 
-The TV's S.T. app generates its own Ed25519 key. Copy only its public key to the Steam Machine and, as the STapp owner, run `deploy/steamos/pair-device tv /path/to/key.pub`. The TV reaches OpenSSH on the machine's home LAN address with that key. Its forced-command bridge fixes the `tv` identity, keeps its requests and inbox separate from the PC and room, and streams the remote's microphone to the shared Fluid worker like the room client. The TV skips the wake phrase because a button press starts each recording.
+The TV's S.T. app generates its own Ed25519 key. Copy only its public key to the Steam Machine and, as the STapp owner, run `deploy/steamos/pair-device tv /path/to/key.pub`. The TV reaches OpenSSH on the machine's home LAN address with that key. Its forced-command bridge fixes the `tv` identity, keeps its requests and inbox separate from the PC and room, and streams the TV's own microphone to the shared Fluid worker like the room client. The TV skips the wake phrase because holding Home starts each recording (Google's remote service keeps the remote's Assistant button and its microphone to itself). S.T. answers the TV in English whatever language the transcript comes out in, because far-field transcripts sometimes arrive in another language or script.
 
 ## Connect the front screen
 
