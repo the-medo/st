@@ -59,6 +59,9 @@ test("maps device capabilities, renamed entities and washer controls to current 
     target: { entity_id: "light.spot" },
     service_data: {},
   });
+  expect(command("bulb", "toggle")).toMatchObject({ service: "toggle", target: { entity_id: "light.spot" }, service_data: {} });
+  expect(() => command("bulb", "toggle", true)).toThrow();
+  expect(() => command("fan", "toggle")).toThrow();
   expect(command("bulb", "brightness", 1).service_data).toEqual({ brightness_pct: 1 });
   expect(command("bulb", "brightness", 100).service_data).toEqual({ brightness_pct: 100 });
   expect(() => command("bulb", "brightness", -1)).toThrow();

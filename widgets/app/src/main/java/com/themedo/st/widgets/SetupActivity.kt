@@ -51,7 +51,8 @@ class SetupActivity : Activity() {
                         val key = AppWidgetManager.EXTRA_APPWIDGET_ID
                         val id = intent.getIntExtra(key, AppWidgetManager.INVALID_APPWIDGET_ID)
                         setResult(RESULT_OK, Intent().putExtra(key, id))
-                        if (!PushNotifications.ready(this)) startActivity(Intent(this, NotificationsActivity::class.java))
+                        val configuringLamp = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.className == LampWidget::class.java.name
+                        if (!configuringLamp && !PushNotifications.ready(this)) startActivity(Intent(this, NotificationsActivity::class.java))
                         finish()
                     }.onFailure {
                         connect.isEnabled = true

@@ -42,7 +42,7 @@ class MicWidget : WidgetProvider(Kind.MIC)
 object Widgets {
     private val providers = mapOf(Kind.AGENDA to AgendaWidget::class.java, Kind.TASKS to TasksWidget::class.java,
         Kind.UPCOMING to UpcomingWidget::class.java, Kind.USAGE to UsageWidget::class.java,
-        Kind.GALLERY to GalleryWidget::class.java, Kind.NOTE to AddNoteWidget::class.java,
+        Kind.GALLERY to GalleryWidget::class.java, Kind.LAMP to LampWidget::class.java, Kind.NOTE to AddNoteWidget::class.java,
         Kind.AGENTS to AgentsWidget::class.java, Kind.MIC to MicWidget::class.java, Kind.MOBILE to MobileWidget::class.java)
     fun ids(context: Context, kind: Kind) = AppWidgetManager.getInstance(context)
         .getAppWidgetIds(ComponentName(context, providers.getValue(kind)))
@@ -50,6 +50,7 @@ object Widgets {
     fun redraw(context: Context, kind: Kind) = ids(context, kind).forEach { draw(context, kind, it) }
 
     fun draw(c: Context, kind: Kind, id: Int) {
+        if (kind == Kind.LAMP) return LampWidget.draw(c, id)
         if (kind == Kind.GALLERY) return GalleryWidget.draw(c, id)
         val prefs = preferences(c)
         val connected = Connection.current(c)
@@ -207,6 +208,10 @@ object Widgets {
 object Updates {
     fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false, manual: Boolean = false) {
         if (kind == Kind.NOTE || kind == Kind.MIC || Connection.current(c) == null) return
+        if (kind == Kind.LAMP) {
+            LampWorker.enqueue(c)
+            return
+        }
         if (kind == Kind.GALLERY) {
             Widgets.ids(c, kind).forEach { GalleryWidget.refresh(c, it, replace = afterWrite) }
             return

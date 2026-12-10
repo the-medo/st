@@ -36,4 +36,7 @@
     <string name="add_upcoming">Add to Upcoming</string>
     <string name="task_choice">Task</string>
     <string name="event_choice">Calendar event</string>
+    <string name="floor_lamp">Floor lamp</string>
+    <string name="lamp_on">Turn on the floor lamp</string>
+    <string name="lamp_options">Choose a bulb to adjust</string>
 </resources>

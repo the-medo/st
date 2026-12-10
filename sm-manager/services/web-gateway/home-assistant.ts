@@ -260,7 +260,8 @@ export function deviceCommand(
 ) {
   const device = devices.find((d) => d.card.id === input.device);
   if (!device?.card.available) throw new RequestError(409, "Device is unavailable.");
-  const binding = device.bindings.find((b) => b.control.key === input.control);
+  const toggleLight = device.card.kind === "light" && input.control === "toggle";
+  const binding = device.bindings.find((b) => b.control.key === (toggleLight ? "power" : input.control));
   if (!binding) throw new RequestError(409, "This control is unavailable in the current state.");
   const { control, service } = binding;
   let value = input.value;
@@ -269,8 +270,9 @@ export function deviceCommand(
   const invalid = () => new RequestError(400, "Invalid control value.");
   switch (control.kind) {
     case "power":
-      if (typeof value !== "boolean") throw invalid();
-      name = value ? "turn_on" : "turn_off";
+      if (toggleLight && value === undefined) name = "toggle";
+      else if (!toggleLight && typeof value === "boolean") name = value ? "turn_on" : "turn_off";
+      else throw invalid();
       break;
     case "range":
       if (typeof value !== "number" || !Number.isInteger(value) || value < control.min || value > control.max)
@@ -365,7 +367,7 @@ async function exchange(configPath: string, command?: CommandInput) {
     }
     function complete() {
       close();
-      if (!command || command.control === "power" || command.control === "brightness") {
+      if (!command || command.control === "power" || command.control === "toggle" || command.control === "brightness") {
         try {
           syncDimmerLevels(configPath, dashboard, command, sentAt);
         } catch {
