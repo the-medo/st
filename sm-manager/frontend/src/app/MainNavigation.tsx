@@ -255,6 +255,7 @@ export function MainNavigation({
   };
   const devices: Destination[] = [
     { path: "/faceplate", label: "Faceplate", icon: "faceplate", key: "F" },
+    { path: "/device-dashboard", label: "Device dashboard", icon: "home" },
     { path: "/air-quality", label: "Air quality", icon: "air", key: "Q" },
   ];
   const pinned = [system[0]!, calendar, agents, assistant];
@@ -358,9 +359,10 @@ export function MainNavigation({
               <nav className="sidebar-devices" aria-label="Devices">
                 <h2 className="sidebar-heading">Devices</h2>
                 <DestinationLink item={assistant} workmode={workmode} />
+                <DestinationLink item={devices[1]!} workmode={workmode} />
                 <DestinationLink item={devices[0]!} workmode={workmode} />
                 {printer()}
-                <DestinationLink item={devices[1]!} workmode={workmode} />
+                <DestinationLink item={devices[2]!} workmode={workmode} />
               </nav>
             )}
             <div className="st-sidebar-footer" hidden={collapsed}>

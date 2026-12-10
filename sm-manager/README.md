@@ -239,6 +239,14 @@ Data comes from STapp's
 check as Notes. See [STapp devices](../stapp/docs/cli.md#devices) for the data
 model and CLI.
 
+### Device dashboard
+
+Open **Devices → Device dashboard** in the React console to see connected WiZ lights,
+VeSync purifiers and Xiaomi washers. The gateway uses the local Home Assistant
+connection in `~/.config/stapp/homeassistant.json` (`api_url` and `token`) and
+the console's existing household access policy. The browser receives device readings
+and the controls available for each device. An open dashboard refreshes every ten seconds.
+
 ## Tasks and Calendar
 
 With DAVe configured, the sidebar opens **Tasks** at `/planner/tasks` and

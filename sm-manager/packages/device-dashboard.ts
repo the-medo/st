@@ -1,0 +1,25 @@
+export type Control =
+  | { kind: "power"; key: string; label: string; value: boolean }
+  | {
+      kind: "range";
+      key: string;
+      label: string;
+      value: number | null;
+      min: number;
+      max: number;
+      step: number;
+      unit: string;
+    }
+  | { kind: "color"; key: string; label: string; value: string | null }
+  | { kind: "choice"; key: string; label: string; value: string | null; options: string[] }
+  | { kind: "button"; key: string; label: string };
+
+export type ConnectedDevice = {
+  id: string;
+  name: string;
+  kind: "light" | "purifier" | "washer";
+  available: boolean;
+  status: string;
+  readings: { label: string; value: string }[];
+  controls: Control[];
+};
