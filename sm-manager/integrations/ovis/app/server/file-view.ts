@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { type BigIntStats, closeSync, constants, existsSync, fstatSync, lstatSync, openSync, read, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, parse, type PlatformPath, relative as relativePath, resolve, sep } from "node:path";
+import { type posix, basename, delimiter, dirname, isAbsolute, join, parse, relative as relativePath, resolve, sep } from "node:path";
 
 import type { FileInfo, FileKind } from "../shared/protocol.ts";
 import { pagePolicy } from "../shared/web-policy.ts";
@@ -31,7 +31,7 @@ export { pagePolicy };
  * reader's `?read=`), so this is where a network share is refused on a Windows PC (windows-share.ts): never one
  * of another host, however it is written. `rules` and `home`: this system's; a test passes Windows' own.
  */
-export function resolveFilePath(input: string, cwd: string | null, rules: Pick<PlatformPath, "resolve" | "isAbsolute" | "sep"> = { resolve, isAbsolute, sep }, home = homedir()): string | null {
+export function resolveFilePath(input: string, cwd: string | null, rules: Pick<typeof posix, "resolve" | "isAbsolute" | "sep"> = { resolve, isAbsolute, sep }, home = homedir()): string | null {
   const path = input.trim();
   if (path === "") return null;
   const resolved = path === "~" ? home : path.startsWith("~/") ? rules.resolve(home, path.slice(2)) : rules.isAbsolute(path) ? rules.resolve(path) : cwd === null ? null : rules.resolve(cwd, path);

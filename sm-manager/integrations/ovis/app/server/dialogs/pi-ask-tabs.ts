@@ -20,17 +20,18 @@ export function piAskTabs(raw: string): { steps: InteractivePromptStep[]; index:
   return { steps, index, identity: JSON.stringify(tabs.map(tab => [tab[2], tab[1]])) };
 }
 
-export function piActiveTab(raw: string, markers: number[], backgroundOnly = false): number | null {
+export function piActiveTab(raw: string, markers: number[], highlight: boolean | "inverse" = false): number | null {
   const backgrounds: boolean[] = [];
   const dimmed: boolean[] = [];
   const defaultForegrounds: boolean[] = [];
   let background = false;
+  let inverse = false;
   let dim = false;
   let defaultForeground = true;
   let offset = 0;
   // Keep string offsets (not terminal columns): the regexp's marker offsets are UTF-16 too.
   for (const escape of raw.matchAll(/\u001b\[([0-?]*)[ -/]*([@-~])/g)) {
-    backgrounds.push(...Array<boolean>(escape.index! - offset).fill(background));
+    backgrounds.push(...Array<boolean>(escape.index! - offset).fill(highlight === "inverse" ? inverse : background));
     dimmed.push(...Array<boolean>(escape.index! - offset).fill(dim));
     defaultForegrounds.push(...Array<boolean>(escape.index! - offset).fill(defaultForeground));
     offset = escape.index! + escape[0].length;
@@ -38,7 +39,9 @@ export function piActiveTab(raw: string, markers: number[], backgroundOnly = fal
     const codes = (escape[1] || "0").split(";").map(Number);
     for (let i = 0; i < codes.length; i++) {
       const code = codes[i]!;
-      if (code === 0) { background = false; dim = false; defaultForeground = true; }
+      if (code === 0) { background = false; inverse = false; dim = false; defaultForeground = true; }
+      else if (code === 7) inverse = true;
+      else if (code === 27) inverse = false;
       else if (code === 2) dim = true;
       else if (code === 22) dim = false;
       else if (code === 39) defaultForeground = true;
@@ -54,11 +57,11 @@ export function piActiveTab(raw: string, markers: number[], backgroundOnly = fal
       }
     }
   }
-  backgrounds.push(...Array<boolean>(raw.length - offset).fill(background));
+  backgrounds.push(...Array<boolean>(raw.length - offset).fill(highlight === "inverse" ? inverse : background));
   dimmed.push(...Array<boolean>(raw.length - offset).fill(dim));
   defaultForegrounds.push(...Array<boolean>(raw.length - offset).fill(defaultForeground));
   const active = markers.flatMap((at, index) => backgrounds[at] ? [index] : []);
-  if (backgroundOnly) return active.length === 1 ? active[0]! : null;
+  if (highlight) return active.length === 1 ? active[0]! : null;
   const normal = markers.flatMap((at, index) => !dimmed[at] && defaultForegrounds[at] ? [index] : []);
   return active.length > 1 || active.length === 1 && normal.length === 1 && active[0] !== normal[0]
     ? null : active.length === 1 ? active[0]! : normal.length === 1 ? normal[0]! : null;

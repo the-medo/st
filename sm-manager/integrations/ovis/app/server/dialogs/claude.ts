@@ -347,7 +347,7 @@ const UNSPACED_RE = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]/u;
  * (`git merge experimental-feature-branch` over `git push` reads as prose and can fill the line)
  * ends in none of a sentence's marks: every break in it stays as drawn, as do all other breaks.
  */
-function claudeWordsAbove(lines: string[], firstRow: number): string | null {
+export function claudeWordsAbove(lines: string[], firstRow: number): string | null {
   let rule = -1;
   for (let index = firstRow - 1; index >= Math.max(0, firstRow - 60) && rule < 0; index -= 1) {
     const line = cleanLine(lines[index]!);

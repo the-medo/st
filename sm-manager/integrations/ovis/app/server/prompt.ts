@@ -32,6 +32,7 @@ import { dshFreeTextRow, dshTypedText } from "./dialogs/dsh.ts";
 import { sameText } from "./dialogs/omo.ts";
 import { OMP_REVIEW_HINT_RE, OMP_TABS_HINT_RE, ompCustomEditorMatches } from "./dialogs/omp.ts";
 import { openCodePermissionPrompt, openCodeV1CustomEditorMatches } from "./dialogs/opencode.ts";
+import { CLAUDE_ASK_TABS } from "./dialogs/claude-ask.ts";
 import { INVISIBLE_CHAR_RE } from "./dialogs/claude.ts";
 import { parsePiDialog } from "./dialogs/pi.ts";
 import { pendingPiQuestionnaires } from "./pi-questionnaire.ts";
@@ -43,7 +44,7 @@ import { gjcCustomEditorMatches, parseFallbackPrompt } from "./dialogs/fallback.
 import { SUGGESTION_READ_MS, claudeHeldIsGrey, claudeInputBoxContent, claudeInputDraft, claudeRestoredDraft, parseClaudeSuggestion, viewportShowsLive } from "./claude-input.ts";
 import { parseGjcSuggestion, parseOmpSuggestion } from "./omp-input.ts";
 import { OMO_FORM_RE, omoAskOf, omoAsksFor } from "./omo-questions.ts";
-import { codexQueuedPrompt, queuedQuestionCount, type QueueFront } from "./codex-queue.ts";
+import { codexQueuedPrompt, codexQuestionQueue, queuedQuestionCount, type QueueFront } from "./codex-queue.ts";
 import { OpenCodePromptState } from "./opencode-prompt.ts";
 export { removedInvisible } from "./dialogs/claude.ts";
 export { INVISIBLE_CHAR_RE } from "./dialogs/claude.ts";
@@ -1089,7 +1090,7 @@ async function readKnownPrompt(
   const piTabs = agent === "pi" && (questionnaire && /[□■]/.test(screen)
     || /^\s*←.*✓ Submit\s*→$/m.test(screen) && /Enter to select · ↑\/↓ to navigate/.test(screen));
   // Claude's question tabs, whole: only the bar's colors say which tab is shown (dialogs/claude.ts)
-  const claudeTabs = agent === "claude" && /^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen);
+  const claudeTabs = agent === "claude" && (CLAUDE_ASK_TABS.test(screen) || /^\s*\u2190\s+[\u2610\u2612\u2611\u2714].*\u2192\s*$/m.test(screen));
   let inputUnverified: true | undefined;
   const ompTabs = agent === "omp" && (OMP_TABS_HINT_RE.test(screen) || OMP_REVIEW_HINT_RE.test(screen));
   const plain = (value: string): string => value.replace(ANSI_RE, "").replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
@@ -1255,8 +1256,7 @@ async function readKnownPrompt(
 /**
  * After an answer from the chat: if Codex opened its next question, close the queue, so
  * the main prompt has the input back. Only once another question shows (`answered` is the
- * id of the one just answered, which can still be on screen for a moment). alt+↓ elsewhere,
- * on the main prompt or an approval, changes nothing (checked on Codex 0.156.1).
+ * id of the one just answered, which can still be on screen for a moment). Use the shortcut shown on that open question.
  */
 async function closeQueue(paneId: string, answered: string): Promise<void> {
   const since = Date.now();
@@ -1268,7 +1268,7 @@ async function closeQueue(paneId: string, answered: string): Promise<void> {
       // the question just answered, a moment ago; still there after 600ms, it is its twin
       // (Codex takes the Enter at once, and questions may repeat a title and options)
       if (shown.id === answered && Date.now() - since < 600) continue;
-      await paneSendKeys(paneId, [KEY.closeQueue]);
+      if (shown.codexCloseQueueKey) await paneSendKeys(paneId, [shown.codexCloseQueueKey]);
       return;
     }
     if (queuedQuestionCount(screen) > 0 || shown === null) return;
@@ -1282,10 +1282,11 @@ async function closeQueue(paneId: string, answered: string): Promise<void> {
  * guess behind), and the queue is closed again.
  */
 async function openQueuedQuestion(paneId: string, queued: ParsedPrompt, givenUp: () => boolean = () => false, opens: (open: boolean) => void = () => undefined): Promise<InteractivePrompt | null> {
-  if (queuedQuestionCount(await liveScreen(paneId)) === 0 || givenUp()) return null;
+  const queue = codexQuestionQueue(await liveScreen(paneId));
+  if (!queue?.openKey || queue.count === 0 || givenUp()) return null;
   // told before the key goes: it may be pressed and its reply still be lost
   opens(true);
-  await paneSendKeys(paneId, [KEY.openQueue]);
+  await paneSendKeys(paneId, [queue.openKey]);
   for (let attempt = 0; attempt < 20; attempt += 1) {
     await Bun.sleep(100);
     const opened = parsePrompt("codex", await liveScreen(paneId));
@@ -1308,7 +1309,8 @@ async function openQueuedQuestion(paneId: string, queued: ParsedPrompt, givenUp:
 
 async function closeOpenQuestion(paneId: string): Promise<void> {
   const screen = await liveScreen(paneId);
-  if (parsePrompt("codex", screen)?.responder === "codex-async-question") await paneSendKeys(paneId, [KEY.closeQueue]);
+  const key = parsePrompt("codex", screen)?.codexCloseQueueKey;
+  if (key) await paneSendKeys(paneId, [key]);
 }
 
 const SETTLE_MS = 1_500;
@@ -1997,7 +1999,7 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
         if (opensOmo) {
           // Alt+Up opens the form even with whitespace in the composer; no draft is submitted.
           // A remapped shortcut or a different question fails closed before any answer text.
-          await paneSendKeys(body.pane_id, [KEY.openQueue]);
+          await paneSendKeys(body.pane_id, [KEY.openOmoForm]);
           const deadline = Date.now() + SETTLE_MS;
           let opened: InteractivePrompt | null = null;
           while (Date.now() < deadline) {
@@ -2027,7 +2029,7 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
         const reader = registry.readerFor(responder);
         const interaction = body.custom_text === undefined ? reader?.interaction?.(parsed) : undefined;
         const checkBeforeText = responder === "fallback-gjc-menu" || responder === "pi-ask-question"
-          || responder === "pi-questionnaire-question" || responder === "agy-question";
+          || responder === "pi-questionnaire-question";
         const editorAnswer = body.custom_text !== undefined && (checkBeforeText || responder === "dsh-question"
           || responder === "claude-question" || responder === "omp-question" || responder === "omo-question" || responder === "omo-review" || responder === "hermes-question"
           || responder === "hermes-input" || responder === "opencode-v1-question")
@@ -2091,11 +2093,11 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
             && shown.nativeSteps?.index === parsed.nativeSteps?.index
             && (!onCursor || (shown.selectedIndex === cursor && ticked(shown) && (settled === null || (settled.selectedIndex === cursor && ticked(settled)))));
         };
-        let agyWriteInOpened = false;
         const togglesInPlace = (): boolean =>
           (responder === "hermes-question" && body.option_indices !== undefined)
-          || (responder === "agy-question" && parsed.multi_select && !agyWriteInOpened)
-          || (responder === "dsh-question" && body.option_indices !== undefined);
+          || (responder === "agy-question" && parsed.multi_select)
+          || (responder === "dsh-question" && body.option_indices !== undefined)
+          || parsed.claudeAsk === true;
         const ticks = new Set(parsed.checkedOptionIndices);
         function ticked(shown: ParsedPrompt): boolean {
           return !togglesInPlace() || (shown.checkedOptionIndices.length === ticks.size && shown.checkedOptionIndices.every((index) => ticks.has(index)));
@@ -2106,8 +2108,6 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
               return shown?.id === parsed.id && shown.selectedIndex === parsed.customMenuIndex && piQuestionnaireInputMatches(shown, draft);
             case "pi-ask-question":
               return shown?.id === parsed.id && shown.selectedIndex === parsed.customMenuIndex && shown.piAskTyping === true && shown.piAskDraft === draft;
-            case "agy-question":
-              return agyCustomEditorMatches(screen, parsed, ticks, draft);
             case "fallback-gjc-menu":
               return gjcCustomEditorMatches(screen, parsed, draft);
             default:
@@ -2138,8 +2138,27 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
           const lettaTyping = committed && responder === "letta-model" && body.custom_text !== undefined;
           const claudeDown = responder === "claude-question" && parsed.multi_select && step.keys?.[0] === KEY.down;
           const typedEditor = customTyped && step.keys?.length === 1 && (step.keys[0] === KEY.enter || claudeDown) ? editorAnswer : undefined;
-          if (!committed || togglesInPlace() || lettaTyping || typedEditor) {
-            const onCursor = !move && (step.keys?.every((key) => key === KEY.enter || key === KEY.space) ?? false);
+          if (step.agyEditor !== undefined) {
+            const expected = step.agyEditor;
+            const matches = (screen: string) => agyCustomEditorMatches(screen, parsed, ticks, expected);
+            // Antigravity can redraw after the RPC returns. Only wait on the same row or its field.
+            const until = Date.now() + SETTLE_MS;
+            for (;;) {
+              const left = until - Date.now();
+              if (left <= 0 || !asks() || request.signal.aborted || look.aborted) throw new KeyRefused();
+              const { text: screen } = await paneRead({ paneId: body.pane_id, source: "detection", timeoutMs: left });
+              if (matches(screen)) break;
+              const menu = parseAgyQuestion(screen);
+              const sameRow = agySameQuestion(menu, parsed) && menu.selectedIndex === parsed.customMenuIndex && ticked(menu);
+              if (!sameRow && !agyCustomEditorMatches(screen, parsed, ticks, { text: "" })
+                && !agyCustomEditorMatches(screen, parsed, ticks, "saved")) throw new KeyRefused();
+              await Bun.sleep(50);
+            }
+            const { written } = await verifyThenSend(look, guardUntil, Date.now() + SETTLE_MS,
+              (_, screen) => matches(screen), () => ({ written: write() }), "editor");
+            await written;
+          } else if (!committed || togglesInPlace() || lettaTyping || typedEditor) {
+            const onCursor = !move && (parsed.claudeAsk || (step.keys?.every((key) => key === KEY.enter || key === KEY.space) ?? false));
             const { written } = await verifyThenSend(look, guardUntil, Date.now() + SETTLE_MS,
               (shown, screen, settled) => {
                 if (typedEditor) {
@@ -2148,7 +2167,12 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
                   if (responder === "dsh-question") return dshFreeTextRow(screen, parsed, dshTypedText(typedEditor.text)) === "typed";
                   if (responder === "omp-question") return ompCustomEditorMatches(screen, typedEditor);
                   if (responder === "opencode-v1-question") return openCodeV1CustomEditorMatches(screen, typedEditor);
-                  return shown?.agent === parsed.agent && shown.customEditorMatches?.(typedEditor, claudeDown ? "editor" : "submit") === true;
+                  return shown?.agent === parsed.agent && ticked(shown) && shown.customEditorMatches?.(typedEditor, claudeDown ? "editor" : "submit") === true;
+                }
+                if (parsed.claudeAsk) {
+                  if (step.text !== undefined && (shown?.selectedIndex !== parsed.customMenuIndex || shown?.default_custom_text)) return false;
+                  // A checks-only submission must also have cleared any previous write-in.
+                  if (!editorAnswer && parsed.multi_select && step.keys?.includes(KEY.enter) && shown?.default_custom_text) return false;
                 }
                 return lettaTyping ? lettaSearchShown(shown, parsed, lettaSearch) : sameQuestion(shown, screen, onCursor, settled);
               }, () => ({ written: write() }),
@@ -2212,20 +2236,6 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
             }
             return false;
           }
-          if (responder === "agy-question") {
-            while (asks() && !request.signal.aborted && Date.now() < deadline) {
-              const read = await Promise.race([
-                paneRead({ paneId: body.pane_id, source: "detection" }),
-                Bun.sleep(Math.max(0, deadline - Date.now())).then(() => null),
-              ]);
-              if (!read || !asks() || request.signal.aborted || Date.now() >= deadline) return false;
-              if (inlineEditorMatches(null, read.text, draft)) return true;
-              const before = parseAgyQuestion(read.text);
-              if (!agySameQuestion(before, parsed) || before.selectedIndex !== parsed.customMenuIndex || !ticked(before)) return false;
-              await Bun.sleep(50);
-            }
-            return false;
-          }
           while (asks() && !request.signal.aborted && Date.now() < deadline) {
             const read = await Promise.race([
               paneRead({ paneId: body.pane_id, source: "detection" }),
@@ -2258,15 +2268,15 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
             if (!asks()) return promptChanged();
             // Wait for an editor opened by earlier keys before sending text. dsh draws typed text
             // incrementally; it gets the same settling wait before the final verify-and-send.
-            if (editorAnswer && committed && !customTyped && checkBeforeText && (responder !== "agy-question" || agyWriteInOpened)
+            if (editorAnswer && committed && !customTyped && checkBeforeText
               && !(await customEditorReady(""))) return promptChanged();
             // the paste can show a moment after its write: wait, bounded, for the editor to hold it before the fresh check of
-            // the Enter (gjc's menu and agy redraw late; pi's readers look once)
+            // the Enter (gjc's menu redraws late; pi's readers look once)
             if (editorAnswer && customTyped && (responder === "dsh-question" || checkBeforeText) && !(await customEditorReady(editorAnswer.text))) return promptChanged();
             if (responder === "letta-model" && body.custom_text !== undefined && committed && !(await customEditorReady(lettaSearch))) return promptChanged();
             // GJC's selector can close under the answer: its composer must not take the moves.
             if (move && walked && (list || reader?.reread === "each-move" || responder === "fallback-gjc-menu") && !(await onRow())) return promptChanged();
-            if (!move && (!committed || togglesInPlace())) {
+            if (!move && !step.agyEditor && (!committed || togglesInPlace())) {
               if ((moved || (togglesInPlace() && committed)) && !(await onRow())) return promptChanged();
               if (request.signal.aborted) return promptChanged();
             }
@@ -2274,7 +2284,6 @@ export async function handlePromptRequest(request: Request, url: URL, options: P
             const key: AnswerStep | null = step.pick ? (seen as ParsedPrompt | null)?.rowKey ?? null : step;
             if (key === null) return promptChanged();
             await sendStep(key, move, index < steps.length - 1);
-            if (responder === "agy-question" && body.custom_text !== undefined && !move && key.keys?.includes(KEY.enter)) agyWriteInOpened = true;
             // From here the typed editor is verified after the next key's look, in the same turn as its write.
             if (key.text !== undefined) {
               customTyped = true;

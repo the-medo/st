@@ -1,6 +1,6 @@
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, type PlatformPath, resolve, sep } from "node:path";
+import { type posix, dirname, join, resolve, sep } from "node:path";
 
 import type { DirectoryListing } from "../shared/protocol.ts";
 import { otherHostsShare } from "./windows-share.ts";
@@ -15,7 +15,7 @@ const MAX_NAME_BYTES = 255;
  * folder. null for a network share of another host on a Windows PC (windows-share.ts): the file viewer lists a
  * path it found no file at, which a link can name. `rules`: this system's; a test passes Windows' own.
  */
-export function resolveFolder(path: string, home: string, base?: string, rules: Pick<PlatformPath, "resolve" | "sep"> = { resolve, sep }): string | null {
+export function resolveFolder(path: string, home: string, base?: string, rules: Pick<typeof posix, "resolve" | "sep"> = { resolve, sep }): string | null {
   const trimmed = path.trim();
   const folder = trimmed === "" || trimmed === "~" ? home : trimmed.startsWith("~/") ? rules.resolve(home, trimmed.slice(2)) : base !== undefined ? rules.resolve(base, trimmed) : rules.resolve(trimmed);
   return rules.sep === "\\" && otherHostsShare(folder, [base === undefined ? null : rules.resolve(base), rules.resolve(home), rules.resolve(".")]) ? null : folder;
@@ -29,13 +29,13 @@ export function resolveFolder(path: string, home: string, base?: string, rules: 
  * folder the user typed or picked and sees before anything is read (a create request), which is how a share
  * becomes a pane's. `rules` and `home`: this system's; a test passes Windows' own.
  */
-export function expandedPath(value: string, own: ReadonlyArray<string | null> | "chosen" = [], rules: Pick<PlatformPath, "resolve" | "sep"> = { resolve, sep }, home = homedir()): string | null {
+export function expandedPath(value: string, own: ReadonlyArray<string | null> | "chosen" = [], rules: Pick<typeof posix, "resolve" | "sep"> = { resolve, sep }, home = homedir()): string | null {
   const expanded = value === "~" ? home : value.startsWith("~/") ? rules.resolve(home, value.slice(2)) : rules.resolve(value);
   return own !== "chosen" && rules.sep === "\\" && otherHostsShare(expanded, [...own, rules.resolve(home), rules.resolve(".")]) ? null : expanded;
 }
 
 /** `value` as expandedPath reads it, when it is a directory this user can read; null otherwise, with nothing read of a folder expandedPath refuses. */
-export function expandedDirectory(value: string, own: ReadonlyArray<string | null> | "chosen" = [], rules?: Pick<PlatformPath, "resolve" | "sep">, home?: string): string | null {
+export function expandedDirectory(value: string, own: ReadonlyArray<string | null> | "chosen" = [], rules?: Pick<typeof posix, "resolve" | "sep">, home?: string): string | null {
   const expanded = expandedPath(value, own, rules, home);
   if (expanded === null) return null;
   try {

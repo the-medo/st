@@ -33,7 +33,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, rea
 import { open as openHandle, readdir, readFile, type FileHandle } from "node:fs/promises";
 import { readStatuslineContext } from "./statusline.ts";
 import { transcriptReader, type TranscriptFile } from "./transcript-reader.ts";
-import nodePath, { basename, dirname, relative, sep, type PlatformPath } from "node:path";
+import nodePath, { basename, dirname, relative, sep } from "node:path";
 import { isDshProcess, jobDsh, resolveDshTranscript, dshConversation, dshToolOutput, type DshTranscript } from "./dsh.ts";
 import { isKiroChatProcess, resolveKiroTranscript, kiroConversation, kiroToolOutput, type KiroTranscript } from "./kiro.ts";
 import { authorizedTranscript } from "./transcript-store.ts";
@@ -1677,7 +1677,7 @@ export async function claudePaneSession(pane: HerdrPane): Promise<{ path: string
  * keeps at ~/.omp/profiles/<name>/agent/sessions. A Windows PC reports it in its own form
  * (drive letter, backslashes).
  */
-export function ompSessionStore(value: unknown, home: string, paths: PlatformPath = nodePath): string | null {
+export function ompSessionStore(value: unknown, home: string, paths: typeof nodePath.posix = nodePath): string | null {
   if (typeof value !== "string" || !value.endsWith(".jsonl") || !paths.isAbsolute(value) || !paths.isAbsolute(home)) return null;
   const store = paths.join(home, ".omp", "agent", "sessions");
   if (storeRelative(store, value, paths)) return store;

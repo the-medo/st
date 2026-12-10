@@ -55,10 +55,7 @@ export const KEY = {
   left: "left",
   backtab: "shift+tab",
   backspace: "backspace",
-  // opens Codex's queue on its first question, and closes it back to the main prompt
-  // (herdr's own alt+arrow bindings apply to the keyboard, not to keys sent to the pane)
-  openQueue: "alt+up",
-  closeQueue: "alt+down",
+  openOmoForm: "alt+up",
 } as const;
 
 type Responder =
@@ -122,6 +119,7 @@ export type ParsedPrompt = InteractivePrompt & {
   resultText?: string;
   catalogChanged?: true;
   responder: Responder;
+  codexCloseQueueKey?: string;
   omoQuestion?: { call: string; index: number };
   nativeSteps?: NativeSteps;
   openCodeForm?: {
@@ -138,6 +136,8 @@ export type ParsedPrompt = InteractivePrompt & {
   /** the pending request of OpenCode's permission service the card answers, and the decision each option sends */
   openCodePermission?: { requestID: string; sessionID: string; decisions: OpenCodePermissionDecision[] };
   piAskForm?: { identity: string; index: number };
+  /** Claude's Ask panel with an inline editor and (for checks) a Next or Submit row. */
+  claudeAsk?: true;
   claudeTabs?: { identity: string; index: number };
   piAskUser?: PiAskUserForm;
   piAskTyping?: true;
@@ -171,7 +171,8 @@ export type ParsedPrompt = InteractivePrompt & {
   rowKey?: AnswerStep | null;
 };
 
-export type AnswerStep = { keys?: string[]; text?: string; pick?: true };
+export type AgyEditorDraft = "saved" | { text: string };
+export type AnswerStep = { keys?: string[]; text?: string; pick?: true; agyEditor?: AgyEditorDraft };
 
 export type TypedEditorAnswer = { readonly prompt: ParsedPrompt; readonly text: string };
 

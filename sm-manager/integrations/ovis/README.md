@@ -55,9 +55,11 @@ the thread or take ownership of its tools or approvals.
 
 ## Conversation providers
 
-S.T.'s New conversation page offers Codex (initially selected), Claude and Antigravity,
+S.T.'s New conversation page offers Codex, Claude and Antigravity,
 with model/reasoning choices and remaining weekly usage for each CLI's current
-account. It uses the existing CLI sign-in and usage reader without refreshing
+account. New users start on Codex. The tab restores an unfinished selection after navigation
+or reload. Each browser remembers the last agent launched and each agent’s last successful
+model and reasoning selections. It uses the existing CLI sign-in and usage reader without refreshing
 credentials. Missing or stale usage is shown as unavailable. Claude model aliases
 resolve through the installed CLI and organization policy.
 

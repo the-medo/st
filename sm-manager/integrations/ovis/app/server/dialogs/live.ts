@@ -1,5 +1,6 @@
 import { paneRead } from "../herdr/client.ts";
 import { ANSI_RE, type OmoAsk, PI_MODEL_HINT_RE, PROMPT_LINE_RE, type ParsedPrompt, SOLID_RULE_RE, cleanLine, findLastIndex, isDivider, wrapped } from "./shared.ts";
+import { claudeAskFrame, parseClaudeAsk } from "./claude-ask.ts";
 import { registry } from "./registry.ts";
 import { CODEX_ASK_HINT_RE, CODEX_ASYNC_ASK_HINT_RE, CODEX_CONTINUE_HINT_RE } from "./codex.ts";
 import { OMO_FOOTER_LINES, OMO_HINT_LINES, OMO_NOT_FOOTER_RE, OMO_OPTIONS_HINT_RE, OMO_PENDING_HINT_RE, OMO_REVIEW_HINT_RE, OMO_TYPING_HINT_RE, omoModelListWaits } from "./omo.ts";
@@ -94,7 +95,7 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   // The menu is still at the bottom. A narrow pane wraps its hint, so the last line alone can
   // be the hint's tail (`cancel`): the lines before it count only when the match runs into
   // the last one, never for a hint that ended above later output (an answered, stale menu).
-  const ends = (re: RegExp): boolean => [1, 2, 3].some((span) =>
+  const ends = (re: RegExp, spans = [1, 2, 3]): boolean => spans.some((span) =>
     re.test(shown.slice(-span).join(" ")) && (span === 1 || !re.test(shown.slice(-span, -1).join(" "))));
   if (prompt.responder.startsWith("pi-questionnaire-")) return true;
   if (prompt.responder === "pi-ask-question" || prompt.responder === "pi-ask-submit") return true;
@@ -108,7 +109,7 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   if (prompt.responder === "agy-approval") return agyApprovalTailIsActive(screen);
   if (prompt.responder === "hermes-approval") return true;
   if (prompt.responder === "codex-menu") return ends(CODEX_CONTINUE_HINT_RE);
-  if (prompt.responder === "codex-question") return ends(CODEX_ASK_HINT_RE);
+  if (prompt.responder === "codex-question") return ends(CODEX_ASK_HINT_RE, [1, 2, 3, 4]);
   if (prompt.responder === "codex-async-question") return cleanLines.slice(-4).some((line) => CODEX_ASYNC_ASK_HINT_RE.test(line)) || ends(CODEX_ASYNC_ASK_HINT_RE);
   if (prompt.responder === "claude-question") return ends(CLAUDE_ASK_HINT_RE);
   if (prompt.responder === "claude-submit") return CLAUDE_SUBMIT_TAIL_RE.test(last);
@@ -258,6 +259,10 @@ function hintAtEnd(shown: string[], atEnd: RegExp, footerLines: number, span = 3
 
 export function parsePrompt(agent: string, fullScreen: string, omoAsk: OmoAsk | null = null, omoTrusted = true, omoOpen: OmoAsk[] = [], sent: string | null = null, working = false): ParsedPrompt | null {
   const screen = agent === "claude" ? withoutClaudeSidePanel(fullScreen) : fullScreen;
+  if (agent === "claude") {
+    const ask = claudeAskFrame(screen);
+    if (ask) return parseClaudeAsk(screen, ask);
+  }
   if (agent === "pi" && isPiQuestionnaireScreen(screen)) return null; // requires native call binding
   const ctx = { agent, omoAsk, omoTrusted, omoOpen, sent, working };
   for (const reader of registry.readersFor(agent)) {

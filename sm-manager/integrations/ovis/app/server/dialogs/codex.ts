@@ -1,7 +1,7 @@
 import type { DialogReader } from "./registry.ts";
 import { pickerPlan } from "./interaction-plan.ts";
 import { type InteractivePrompt } from "../../shared/protocol.ts";
-import { ANSI_RE, type AnswerStep, KEY, NUMBERED_OPTION_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, keySteps, listNames, listRows, menuRows, navigationKeys, nearestQuestion, normalizeText, parseNumberedRows, sequentialRows, wrapped } from "./shared.ts";
+import { ANSI_RE, type AnswerStep, KEY, NUMBERED_OPTION_RE, type ParsedPrompt, cleanLine, findLastIndex, finishPrompt, isDivider, own, keySteps, listNames, listRows, menuRows, navigationKeys, joinWrapped, screenWidth, normalizeText, parseNumberedRows, sequentialRows, wrapped } from "./shared.ts";
 
 // the last of several questions submits them all
 export const CODEX_ASK_HINT_RE = /tab to add notes.*enter to submit (?:answer|all).*esc to interrupt/i;
@@ -54,27 +54,57 @@ function parseCodexContinueMenu(screen: string): ParsedPrompt | null {
   });
 }
 
+const CODEX_QUESTION_POSITION_RE = /^Question (\d+)\/(\d+)\b/;
+
+function codexQuestionHeading(lines: string[], firstRow: number) {
+  let start = firstRow;
+  // With no progress header, only the paragraph immediately above the options belongs to the question.
+  let paragraph = firstRow;
+  let foundText = false;
+  for (; start > 0; start--) {
+    const line = cleanLine(lines[start - 1]!);
+    const progress = line.match(CODEX_QUESTION_POSITION_RE);
+    if (progress) return { question: joinWrapped(lines.slice(start, firstRow), screenWidth(lines)), progress };
+    if (isDivider(line) || /^[›»•]\s/.test(line) || NUMBERED_OPTION_RE.test(line)) break;
+    if (!line && foundText && paragraph === firstRow) paragraph = start;
+    if (line) foundText = true;
+  }
+  return { question: joinWrapped(lines.slice(paragraph === firstRow ? start : paragraph, firstRow), screenWidth(lines)), progress: null };
+}
+
 function parseCodexQuestion(screen: string): ParsedPrompt | null {
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
-  const hintIndex = findLastIndex(lines, (_, index) => CODEX_ASK_HINT_RE.test(wrapped(lines, index)));
+  const hintIndex = findLastIndex(lines, (_, index) => CODEX_ASK_HINT_RE.test(wrapped(lines, index, 4)));
   if (hintIndex < 0) return null;
   const rows = menuRows(lines, Math.max(0, hintIndex - 48), hintIndex);
   if (!sequentialRows(rows) || rows.filter((row) => row.selected).length !== 1) return null;
   const customIndex = rows.findIndex((row) => /^None of the above\b/i.test(row.label));
   if (customIndex !== rows.length - 1 || customIndex < 1) return null;
-  const question = nearestQuestion(lines, rows[0]!.lineIndex);
+  const { question, progress } = codexQuestionHeading(lines, rows[0]!.lineIndex);
   if (!question) return null;
-  const options = rows.slice(0, customIndex).map((row) => {
-    const [label, ...description] = row.label.split(/\s{2,}/);
-    return { label: label!, description: description.length ? description.join(" ") : null };
+  const width = screenWidth(lines);
+  const options = rows.slice(0, customIndex).map((row, index) => {
+    const [label, inline] = row.label.split(/\s{2,}(.*)/s);
+    const labels = [label!];
+    const descriptions = inline ? [inline] : [];
+    const raw = lines[row.lineIndex]!;
+    const labelColumn = raw.match(/^\s*[›>❯]?\s*\d+\.\s+/)?.[0].length ?? 0;
+    for (const line of lines.slice(row.lineIndex + 1, rows[index + 1]!.lineIndex)) {
+      if (!cleanLine(line) || isDivider(line)) continue;
+      if (line.search(/\S/) > labelColumn) descriptions.push(line);
+      else {
+        const [name, detail] = cleanLine(line).split(/\s{2,}(.*)/s);
+        labels.push(name!);
+        if (detail) descriptions.push(detail);
+      }
+    }
+    return { label: joinWrapped(labels, width), description: joinWrapped(descriptions, width) || null };
   });
-  const progress = lines.slice(Math.max(0, rows[0]!.lineIndex - 6), rows[0]!.lineIndex)
-    .map(cleanLine).map((line) => line.match(/^Question (\d+)\/(\d+)/)).find(Boolean);
   const title = progress && progress[2] !== "1" ? own("Question {n} of {total}", { n: progress[1]!, total: progress[2]! }) : own("Question");
   // several questions, and the hint says ←/→ move between them without answering: the card's Back and Next
   const at = progress ? Number(progress[1]) - 1 : 0;
   const total = progress ? Number(progress[2]) : 1;
-  const navigates = total > 1 && at < total && CODEX_NAVIGATE_RE.test(wrapped(lines, hintIndex));
+  const navigates = total > 1 && at < total && CODEX_NAVIGATE_RE.test(wrapped(lines, hintIndex, 4));
   return finishPrompt("codex", {
     kind: "question", title, question, body: null, options,
     multi_select: false, custom_option_index: options.length,
@@ -126,18 +156,21 @@ function parseCodexAsyncQuestion(screen: string): ParsedPrompt | null {
     if (header < 0 && !/^Other\b/i.test(rows.at(-1)!.label)) return null;
     // a wrapped option continues on the lines under it: these rows carry no descriptions
     const labels = rows.map((row, index) => normalizeText([row.label, ...text(row.lineIndex + 1, rows[index + 1]?.lineIndex ?? hintIndex)].join(" ")));
-    question = header < 0 ? nearestQuestion(lines, rows[0]!.lineIndex) : normalizeText(questionLines(rows[0]!.lineIndex).join(" ")) || null;
+    question = header < 0 ? codexQuestionHeading(lines, rows[0]!.lineIndex).question : normalizeText(questionLines(rows[0]!.lineIndex).join(" ")) || null;
     options = labels.slice(0, -1).map((label) => ({ label, description: null }));
     menuLabels = labels;
     selectedIndex = rows.findIndex((row) => row.selected);
   }
   if (!question) return null;
   const at = position as RegExpMatchArray | null;
+  const footer = wrapped(lines, hintIndex, 4);
+  const closeKey = footer.match(/\b(?:skip|option \d+\/\d+)\s+(?:·\s*)?(alt\s*\+\s*↓|shift\s*\+\s*→)\s+main prompt\b/i)?.[1];
   return finishPrompt("codex", {
     kind: "question", title: at ? own("Question {n} of {total}", { n: at[1]!, total: at[2]! }) : own("Question"), question, body: null,
     // Codex keeps working while it asks: the card answers it, never a message typed in the chat
     options, multi_select: false, custom_option_index: options.length, queued: "open",
   }, {
+    ...(closeKey ? { codexCloseQueueKey: closeKey.toLowerCase().startsWith("shift") ? "shift+right" : "alt+down" } : {}),
     responder: "codex-async-question", menuLabels, selectedIndex, checkedOptionIndices: [],
     customMenuIndex: menuLabels.length === 0 ? 0 : menuLabels.length - 1, rejectWithEscapeIndex: null,
   });

@@ -5,6 +5,7 @@
   "scripts": {
     "build": "vite build && vite build --config vite.renderer.config.ts",
     "typecheck": "tsc -p ../integrations/ovis/app/shared/vendor/paseo-e2ee/tsconfig.json --emitDeclarationOnly && tsc --noEmit",
+    "typecheck:agents": "tsc -b ../services/ovis/tsconfig.json",
     "typecheck:gateway": "tsc -p ../services/web-gateway/tsconfig.json",
     "typecheck:publisher": "tsc -p ../services/artifact-publisher/tsconfig.json"
   },

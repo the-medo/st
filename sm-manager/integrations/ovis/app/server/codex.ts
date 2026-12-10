@@ -3,7 +3,7 @@ import { constants as sqliteConstants, Database } from "bun:sqlite";
 import { closeSync, existsSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { open, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import nodePath, { isAbsolute, join, type PlatformPath } from "node:path";
+import nodePath, { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseMarkdown, shownText, type InlineNode } from "../shared/markdown.ts";
 import type { ConversationPart, ConversationTurn, HerdrPane } from "../shared/protocol.ts";
@@ -691,7 +691,7 @@ export function storedCwdCondition(cwd: string): { where: string; params: string
  * another case: it is not another root. Past the drive letter the comparison is exact, as
  * `directoryKey` has it: a case-sensitive directory's `Sessions` is not `sessions`.
  */
-export function rolloutInsideStore(root: string, file: string, paths: PlatformPath = nodePath): boolean {
+export function rolloutInsideStore(root: string, file: string, paths: typeof nodePath.posix = nodePath): boolean {
   const key = (path: string) => directoryKey(paths.normalize(withoutVerbatimPrefix(path)));
   const base = key(root);
   const inside = base.endsWith(paths.sep) ? base : `${base}${paths.sep}`;

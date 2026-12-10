@@ -1,0 +1,6 @@
+{
+  "extends": "../../integrations/ovis/app/tsconfig.json",
+  "compilerOptions": { "types": ["bun"] },
+  "references": [{ "path": "../../integrations/ovis/app/shared/vendor/paseo-e2ee" }],
+  "include": ["index.ts"]
+}
