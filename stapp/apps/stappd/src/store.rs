@@ -88,12 +88,12 @@ fn set_house(db: &Connection, patch: &Value) -> Result<Value> {
 }
 
 pub(crate) fn editable_view(db: &Connection, name: &str) -> Result<()> {
-    let scene: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM views WHERE name=?1 AND json_extract(spec,'$.kind')='scene')",
+    let built_in: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM views WHERE name=?1 AND json_extract(spec,'$.kind') IN ('scene','gallery'))",
         [name],
         |r| r.get(0),
     )?;
-    ensure!(name != "home" && !scene, "Built-in view");
+    ensure!(name != "home" && !built_in, "Built-in view");
     Ok(())
 }
 
@@ -161,6 +161,9 @@ impl Store {
         }
         if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 14 {
             tx.execute_batch(include_str!("../migrations/014.sql"))?;
+        }
+        if tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? < 15 {
+            tx.execute_batch(include_str!("../migrations/015.sql"))?;
         }
         tx.commit()?;
         db.execute(

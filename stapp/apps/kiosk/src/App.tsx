@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, Clock, Folder, House, LayoutGrid, MessageSquare, X } from "lucide-react";
+import { Bot, Check, ChevronDown, Clock, Folder, House, Images, LayoutGrid, MessageSquare, X } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { ClockScene } from "./Scene";
 import { DroidHouse } from "./DroidHouse";
+import { Gallery } from "./Gallery";
 import { defaultHouse, type HouseSettings } from "./propertyProtocol";
 import { RecordWidgets } from "./RecordWidgets";
 import { ProjectManager } from "./ProjectManager";
@@ -21,10 +22,10 @@ const initialPanel: Panel = {
   revision: 0,
   spec: { kind: "dashboard", widgets: ["calendar", "tasks"] },
   records: [],
-  views: ["home", "clock", "robot"],
+  views: ["home", "clock", "gallery", "robot"],
 };
 const viewLabel = (view: string) =>
-  view === "home" ? "Home" : view === "clock" ? "3D clock" : view === "robot" ? "Robot" : view.replaceAll(/[-_]/g, " ");
+  view === "home" ? "Home" : view === "clock" ? "3D clock" : view === "robot" ? "Robot" : view === "gallery" ? "Gallery" : view.replaceAll(/[-_]/g, " ");
 
 function readPanel(): Panel {
   try {
@@ -245,11 +246,13 @@ export default function App() {
   }
   const dashboard = panel.spec.kind === "dashboard";
   const scene = panel.spec.kind === "scene";
+  const gallery = panel.spec.kind === "gallery";
+  const fullScreen = scene || gallery;
   const model = panel.spec.model === "robot" ? "robot" : "clock";
   return (
     <main className="shell" data-theme={theme.id}>
-      <div className={"console" + (dashboard ? " dash-layout" : scene ? " scene-layout" : "")}>
-        {!dashboard && !scene && (
+      <div className={"console" + (dashboard ? " dash-layout" : fullScreen ? " scene-layout" : "")}>
+        {!dashboard && !fullScreen && (
           <header className="masthead">
             <div className="identity">
               <img className="brand-mark" src={seam} width="36" height="36" alt="S.T." />
@@ -260,6 +263,7 @@ export default function App() {
           </header>
         )}
         {dashboard && <Dashboard panel={panel} online={online} connected={connected} onSaved={apply} />}
+        {gallery && <Gallery />}
         {scene && (
           <section className="stage" aria-label={model === "robot" ? "3D robot" : "3D clock"}>
             {model === "robot"
@@ -286,7 +290,7 @@ export default function App() {
             title={viewLabel(panel.view)}
           />
         )}
-        <footer key={scene ? panel.view : "navigation"} className="toolbar" id="faceplate-toolbar" popover={scene ? "auto" : undefined}>
+        <footer key={fullScreen ? panel.view : "navigation"} className="toolbar" id="faceplate-toolbar" popover={fullScreen ? "auto" : undefined}>
           <nav aria-label="Faceplate navigation">
             <button
               className={"nav-button" + (panel.view === "home" ? " active" : "")}
@@ -381,7 +385,7 @@ export default function App() {
         {menu === "views" && (
           <div className="view-list">
             {panel.views.map((name) => {
-              const Icon = name === "home" ? House : name === "clock" ? Clock : name === "robot" ? Bot : LayoutGrid;
+              const Icon = name === "home" ? House : name === "clock" ? Clock : name === "robot" ? Bot : name === "gallery" ? Images : LayoutGrid;
               return (
                 <button
                   key={name}

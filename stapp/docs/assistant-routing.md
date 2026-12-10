@@ -264,4 +264,8 @@ raw and effective routes matched all 46 labels (English 23/23, Czech 23/23).
 There were zero uncertain fallbacks and zero accepted errors. Median latency
 was 294 ms and p95 was 545 ms. This was classifier-only development testing.
 
+## Gallery routing check
+
+The Gallery development evaluation covers opening the slideshow, finding individual photos, listing album contents and questions about art galleries. After tuning on `experiments/laya/gallery.jsonl`, Clef Flash selected the expected raw and effective routes in all 12 cases (English 6/6, Czech 6/6), with zero uncertain fallbacks and zero accepted errors. Median classification time was 330 ms and p95 was 528 ms.
+
 The four droid corpora, including `experiments/laya/droid-deliveries.jsonl`, cover virtual orders, explicit real shopping, construction, inventory and nearby requests. Clef Flash selected all 56 expected routes before and after the confidence filter (29 English, 27 Czech), with zero fallbacks from low confidence. Median and p95 request latency were 295 ms and 523 ms against the hosted classifier.

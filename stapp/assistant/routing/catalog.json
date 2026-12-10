@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-07-devices",
+  "catalog_version": "2026-12-10-gallery",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
-  "instructions": "What action does the user want? Select the best assistant capability, or other if none fits. Bare object orders are for the droid. An order for \"your house\" addresses the droid.",
+  "instructions": "What action does the user want? Select the best assistant capability, or other if none fits. Gallery is the name of a faceplate screen. Opening Gallery or starting its slideshow is a display action. Bare object orders are for the droid. An order for \"your house\" addresses the droid.",
   "provisional_policy": {
     "minimum_probability": 0.65,
     "minimum_margin": 0.2,
@@ -115,7 +115,7 @@
     },
     {
       "id": "display",
-      "description": "Turn the faceplate screen on/off or change its view.",
+      "description": "Switch faceplate views (show Gallery, start the photo slideshow, show the clock or Robot) or turn the screen on/off.",
       "status": "existing-partial",
       "manuals": [
         "stapp/assistant/manuals/display.md"
@@ -129,7 +129,7 @@
     },
     {
       "id": "photos",
-      "description": "Search, list or display personal photographs or photo albums.",
+      "description": "Find or list specific photos and albums in Immich, or show an individually selected photo.",
       "status": "existing",
       "manuals": [
         "stapp/assistant/manuals/photos.md"

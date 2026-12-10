@@ -1,0 +1,12 @@
+{"id":"gallery-en-1","transcript":"show gallery","expected_route":"display","language":"en","tag":"direct"}
+{"id":"gallery-en-2","transcript":"Hey ST, show gallery.","expected_route":"display","language":"en","tag":"direct"}
+{"id":"gallery-en-3","transcript":"Start the photo slideshow on the faceplate.","expected_route":"display","language":"en","tag":"paraphrase"}
+{"id":"gallery-en-4","transcript":"Find a photo from our trip to the art gallery.","expected_route":"photos","language":"en","tag":"confusable"}
+{"id":"gallery-en-5","transcript":"Which pictures are in my Faceplate album?","expected_route":"photos","language":"en","tag":"confusable"}
+{"id":"gallery-en-6","transcript":"What is the difference between an art gallery and a museum?","expected_route":"other","language":"en","tag":"out_of_scope"}
+{"id":"gallery-cs-1","transcript":"Ukaž galerii.","expected_route":"display","language":"cs","tag":"direct"}
+{"id":"gallery-cs-2","transcript":"Přepni přední displej na galerii.","expected_route":"display","language":"cs","tag":"direct"}
+{"id":"gallery-cs-3","transcript":"Spusť na displeji prezentaci fotek.","expected_route":"display","language":"cs","tag":"paraphrase"}
+{"id":"gallery-cs-4","transcript":"Najdi fotku z naší návštěvy galerie.","expected_route":"photos","language":"cs","tag":"confusable"}
+{"id":"gallery-cs-5","transcript":"Jaké fotky jsou v albu Faceplate?","expected_route":"photos","language":"cs","tag":"confusable"}
+{"id":"gallery-cs-6","transcript":"Jaký je rozdíl mezi galerií a muzeem?","expected_route":"other","language":"cs","tag":"out_of_scope"}

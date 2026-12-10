@@ -834,7 +834,7 @@ class Daemon(unittest.TestCase):
                 capture_output=True, text=True, timeout=5,
             )
 
-        self.assertEqual(cli("faceplate").stdout.splitlines(), ["  clock", "* home", "  robot"])
+        self.assertEqual(cli("faceplate").stdout.splitlines(), ["  clock", "  gallery", "* home", "  robot"])
         self.assertEqual(cli("faceplate", "show", "robot").stdout.strip(), "robot")
         request = urllib.request.Request(self.url + "/api/events?selection_only=true",
                                          headers={"Authorization": "Bearer test-panel"})
@@ -844,7 +844,7 @@ class Daemon(unittest.TestCase):
         cli("faceplate", "show", "home")
         self.tool("save_view", name="work", spec={"kind": "dashboard", "widgets": ["tasks"]})
         self.assertEqual(json.loads(cli("faceplate", "list", "--json").stdout),
-                         {"view": "home", "views": ["clock", "home", "robot", "work"]})
+                         {"view": "home", "views": ["clock", "gallery", "home", "robot", "work"]})
         self.assertEqual(cli("faceplate", "switch", "work").stdout.strip(), "work")
         self.assertEqual(cli("faceplate", "current").stdout.strip(), "work")
         self.assertEqual(cli("faceplate", "next").stdout.strip(), "clock")
@@ -855,7 +855,7 @@ class Daemon(unittest.TestCase):
         self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["view"], "work")
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda _: cli("faceplate", "next").stdout.strip(), range(2)))
-        self.assertCountEqual(results, ["clock", "home"])
+        self.assertCountEqual(results, ["clock", "gallery"])
         self.assertEqual(json.loads(cli("show", "clock").stdout), {"view": "clock"})
         self.stop()
         self.start()
@@ -873,6 +873,18 @@ class Daemon(unittest.TestCase):
         self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["spec"]["model"], "robot")
         with self.assertRaisesRegex(ValueError, "Built-in view"):
             self.tool("publish_app", name="robot-2", html="replacement")
+
+    def test_gallery_migration_preserves_existing_custom_view(self):
+        self.stop()
+        with sqlite3.connect(self.data / "stapp.sqlite") as db:
+            db.execute("UPDATE views SET spec=? WHERE name='gallery'", ('{"kind":"photo","asset":"gallery"}',))
+            db.execute("PRAGMA user_version=14")
+        self.start()
+        for name, kind in [("gallery", "photo"), ("gallery-2", "gallery")]:
+            self.tool("show_view", name=name)
+            self.assertEqual(json.loads(self.http("/api/display", "test-panel")[0])["spec"]["kind"], kind)
+        with self.assertRaisesRegex(ValueError, "Built-in view"):
+            self.tool("publish_app", name="gallery-2", html="replacement")
 
     def test_records_views_and_frame(self):
         for kind in ("task", "event"):

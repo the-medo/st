@@ -23,7 +23,7 @@ const panel: Panel = {
   house: { ...defaultHouse },
   theme: "bluehour",
   revision: 1,
-  views: ["home", "clock", "robot", "picture", "custom"],
+  views: ["home", "clock", "gallery", "robot", "picture", "custom"],
   spec: { kind: "dashboard", widgets: ["calendar", "tasks"] },
   planner_status: "ok",
   task_projects: [],
@@ -35,6 +35,8 @@ const panel: Panel = {
 const task = panel.records[1];
 let events: ReadableStreamDefaultController<string> | undefined;
 const projectKeys: string[] = [];
+let galleryPhotos: string[] = [];
+const previousPhotos: (string | null)[] = [];
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -72,6 +74,7 @@ const server = Bun.serve({
           const specs: Record<string, Panel["spec"]> = {
             home: { kind: "dashboard", widgets: ["calendar", "tasks"] },
             clock: { kind: "scene" },
+            gallery: { kind: "gallery" },
             robot: { kind: "scene", model: "robot" },
             picture: { kind: "photo", asset: "picture" },
             custom: { kind: "app", asset: "custom" },
@@ -100,6 +103,13 @@ const server = Bun.serve({
       Object.assign(task, patch, { version: "v3" });
       panel.revision++;
       return Response.json(panel);
+    }
+    if (path === "/api/asset/gallery/next") {
+      const previous = new URL(req.url).searchParams.get("previous");
+      previousPhotos.push(previous);
+      if (!galleryPhotos.length) return Response.json(null);
+      const index = previous === "0" && galleryPhotos.length > 1 ? 1 : 0;
+      return Response.json({ id: String(index), data: previous === String(index) ? undefined : galleryPhotos[index] });
     }
     if (path === "/api/asset/photo/picture") {
       return new Response(Bun.file(new URL("../src/landscapes/dune.webp", import.meta.url)));
@@ -302,6 +312,37 @@ try {
     await page.getByRole("button", { name: "Home", exact: true }).tap();
     await page.getByText("Test event").waitFor();
   }
+  galleryPhotos = await page.evaluate(() => ["#ce8344", "#428566"].map(color => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 3;
+    canvas.height = 4;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 3, 4);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  }));
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  await page.getByRole("button", { name: "Views", exact: true }).tap();
+  await page.getByRole("button", { name: "Gallery", exact: true }).tap();
+  const photo = page.locator(".gallery img");
+  await photo.waitFor();
+  assert.deepEqual(await photo.boundingBox(), { x: 0, y: 0, width: 800, height: 480 });
+  assert.equal(await photo.evaluate(el => getComputedStyle(el).objectFit), "contain");
+  await page.clock.fastForward(29_999);
+  assert.deepEqual(previousPhotos, [null]);
+  await page.clock.fastForward(1);
+  await page.locator(`.gallery img[src$="${galleryPhotos[1]}"]`).waitFor();
+  assert.equal(await photo.count(), 1);
+  assert.deepEqual(previousPhotos, [null, "0"]);
+  galleryPhotos = [];
+  await page.clock.fastForward(30_000);
+  await page.getByText("Add photos to the Faceplate album in Immich.").waitFor();
+  await page.getByRole("button", { name: "Faceplate controls" }).tap();
+  await page.getByRole("button", { name: "Home", exact: true }).tap();
+  await page.getByText("Test event").waitFor();
+  await page.clock.fastForward(30_000);
+  assert.deepEqual(previousPhotos, [null, "0", "1"]);
+  await page.clock.resume();
   assert.ok(events);
   panel.room_reply = "Message from room";
   events.enqueue("data: " + JSON.stringify(panel) + "\n\n");

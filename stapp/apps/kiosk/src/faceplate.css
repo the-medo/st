@@ -212,6 +212,12 @@ dialog::backdrop { background: #08090ab8; backdrop-filter: blur(6px); }
 .scene { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
 .console.scene-layout { width: 100%; min-height: 0; padding: 0; gap: 0; grid-template-rows: minmax(0,1fr); }
 .scene-layout .stage { position: relative; border: 0; border-radius: 0; }
+.gallery { display: grid; place-items: center; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: #000; color: #eee; }
+.gallery p { margin: 24px; text-align: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .gallery img { animation: gallery-reveal 450ms ease-out; }
+  @keyframes gallery-reveal { from { opacity: 0; } to { opacity: 1; } }
+}
 .scene-controls-toggle { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; border: 0; padding: 0; }
 .scene-controls-toggle:focus-visible { outline-offset: -3px; }
 .toolbar[popover] { position: fixed; inset: auto 0 0; width: 100%; margin: 0; padding: 8px 12px;
