@@ -14,12 +14,15 @@ export type Control =
   | { kind: "choice"; key: string; label: string; value: string | null; options: string[] }
   | { kind: "button"; key: string; label: string };
 
+export type SensorReading = { label: string; value: string; lastChanged?: string };
+
 export type ConnectedDevice = {
   id: string;
   name: string;
   kind: "light" | "purifier" | "washer";
   available: boolean;
   status: string;
-  readings: { label: string; value: string }[];
+  readings: SensorReading[];
+  consumption?: SensorReading[];
   controls: Control[];
 };

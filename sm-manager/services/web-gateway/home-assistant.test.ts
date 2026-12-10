@@ -74,6 +74,58 @@ test("maps device capabilities, renamed entities and washer controls to current 
   expect(() => deviceCommand(offline, { device: "washer", control: "start" })).toThrow();
 });
 
+test("WiZ scenes and white temperatures take precedence over derived RGB values", () => {
+  function bulb(
+    attributes: { color_mode: string; rgb_color?: number[]; effect?: string; color_temp_kelvin?: number },
+    state = "on",
+  ) {
+    const states = snapshot().map((current) =>
+      current.entity_id === "light.spot"
+        ? { ...current, state, attributes: { ...current.attributes, ...attributes } }
+        : current,
+    );
+    return dashboardDevices(devices, entities, states).find((d) => d.card.id === "bulb")!.card;
+  }
+  const reportedValue = (card: ReturnType<typeof bulb>, key: string) => card.controls.find((c) => c.key === key);
+  const scene = bulb({ color_mode: "brightness", effect: "Relax", rgb_color: [1, 2, 3] });
+  expect(scene.readings).toContainEqual({ label: "Scene", value: "Relax" });
+  expect(reportedValue(scene, "color")).toMatchObject({ value: null });
+  expect(reportedValue(scene, "temperature")).toMatchObject({ value: null });
+  const white = bulb({ color_mode: "color_temp", color_temp_kelvin: 2800, rgb_color: [255, 255, 255] });
+  expect(reportedValue(white, "color")).toMatchObject({ value: null });
+  expect(reportedValue(white, "temperature")).toMatchObject({ value: 2800 });
+  const custom = bulb({ color_mode: "rgbw", rgb_color: [30, 50, 90] });
+  expect(reportedValue(custom, "color")).toMatchObject({ value: "#1e325a" });
+  expect(bulb({ color_mode: "brightness" }).readings).toContainEqual({ label: "Colour", value: "Not reported" });
+  expect(bulb({ color_mode: "brightness", effect: "Relax" }, "off").readings).toEqual([]);
+});
+
+test("washer readings preserve the source units and change times independently", () => {
+  const meterEntities = [
+    entity("washer", "xiaomi_home", "sensor.energy", "example_power_consumption_p_2_36"),
+    entity("washer", "xiaomi_home", "sensor.water", "example_water_consumption_p_2_35"),
+  ];
+  const energy = {
+    entity_id: "sensor.energy",
+    state: "1.25",
+    attributes: { unit_of_measurement: "kWh" },
+    last_changed: "2025-01-03T11:00:00Z",
+  };
+  const water = { entity_id: "sensor.water", state: "48", attributes: {}, last_changed: "2025-01-03T11:01:00Z" };
+  function meters(waterAttributes: { unit_of_measurement?: string }) {
+    return dashboardDevices(
+      devices,
+      [...entities, ...meterEntities],
+      [...snapshot(), energy, { ...water, attributes: waterAttributes }],
+    ).find((d) => d.card.id === "washer")!.card.consumption;
+  }
+  expect(meters({})).toEqual([
+    { label: "Electricity", value: "1.25 kWh", lastChanged: energy.last_changed },
+    { label: "Water (unit unspecified)", value: "48", lastChanged: water.last_changed },
+  ]);
+  expect(meters({ unit_of_measurement: "L" })?.[1]).toMatchObject({ label: "Water", value: "48 L" });
+});
+
 test("household gateway reads HA and sends only the selected device command", async () => {
   const calls: unknown[] = [];
   const ha = Bun.serve({

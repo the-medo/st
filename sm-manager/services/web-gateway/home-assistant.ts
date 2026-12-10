@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ConnectedDevice, Control } from "../../packages/device-dashboard";
+import type { ConnectedDevice, Control, SensorReading } from "../../packages/device-dashboard";
 
 type Attributes = {
   friendly_name?: string;
@@ -9,6 +9,8 @@ type Attributes = {
   unit_of_measurement?: string;
   brightness?: number;
   rgb_color?: number[];
+  color_mode?: string;
+  effect?: string | null;
   color_temp_kelvin?: number;
   supported_color_modes?: string[];
   min_color_temp_kelvin?: number;
@@ -19,7 +21,7 @@ type Attributes = {
   preset_modes?: string[];
   supported_features?: number;
 };
-type State = { entity_id: string; state: string; attributes: Attributes };
+type State = { entity_id: string; state: string; attributes: Attributes; last_changed?: string };
 type Entity = {
   entity_id: string;
   device_id: string | null;
@@ -81,13 +83,14 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
       card.controls.push(control);
       bindings.push({ control, service: { domain: domainOf(entity), entity: entity.entity_id, service, field } });
     }
-    function reading(label: string, entity: Member | undefined) {
+    function reading(label: string, entity: Member | undefined, target: SensorReading[] = card.readings) {
       const current = entity?.current;
       if (!current) return;
       const unit = current.attributes.unit_of_measurement;
-      card.readings.push({
+      target.push({
         label,
         value: unavailable(current.state) ? "—" : [current.state, unit].filter(Boolean).join(" "),
+        ...(current.last_changed && { lastChanged: current.last_changed }),
       });
     }
     if (wiz || fan) {
@@ -95,6 +98,14 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
     }
     if (wiz) {
       const modes = attrs.supported_color_modes ?? [];
+      const rgbModes = ["rgb", "rgbw", "rgbww", "hs", "xy"];
+      const active = state === "on";
+      const effect = active ? attrs.effect : null;
+      const rgb = active && !effect && rgbModes.includes(attrs.color_mode ?? "") ? asHex(attrs.rgb_color) : null;
+      const kelvin = active && !effect && attrs.color_mode === "color_temp" ? attrs.color_temp_kelvin : null;
+      if (effect) card.readings.push({ label: "Scene", value: effect });
+      else if (active && !rgb && !kelvin && modes.some((mode) => rgbModes.includes(mode) || mode === "color_temp"))
+        card.readings.push({ label: "Colour", value: "Not reported" });
       if (modes.some((m) => m !== "onoff" && m !== "unknown")) {
         bind(
           {
@@ -122,20 +133,15 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
             min: attrs.min_color_temp_kelvin,
             max: attrs.max_color_temp_kelvin,
             step: 1,
-            value: attrs.color_temp_kelvin ?? null,
+            value: kelvin ?? null,
           },
           wiz,
           "turn_on",
           "color_temp_kelvin",
         );
       }
-      if (modes.some((m) => ["rgb", "rgbw", "rgbww", "hs", "xy"].includes(m))) {
-        bind(
-          { kind: "color", key: "color", label: "Colour", value: asHex(attrs.rgb_color) },
-          wiz,
-          "turn_on",
-          "rgb_color",
-        );
+      if (modes.some((m) => rgbModes.includes(m))) {
+        bind({ kind: "color", key: "color", label: "Colour", value: rgb }, wiz, "turn_on", "rgb_color");
       }
     }
     if (fan) {
@@ -185,8 +191,15 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
         reading("Time left", suffix("_left_time_p_2_10"));
       }
       reading("Door", suffix("_door_state_p_2_9"));
-      reading("Electricity", suffix("_power_consumption_p_2_36"));
-      reading("Water reading", suffix("_water_consumption_p_2_35"));
+      const consumption: SensorReading[] = [];
+      reading("Electricity", suffix("_power_consumption_p_2_36"), consumption);
+      const water = suffix("_water_consumption_p_2_35");
+      reading(
+        water?.current?.attributes.unit_of_measurement ? "Water" : "Water (unit unspecified)",
+        water,
+        consumption,
+      );
+      if (consumption.length) card.consumption = consumption;
       reading("Fault", suffix("_fault_p_2_4"));
       if (editable && program?.current?.attributes.options) {
         bind(

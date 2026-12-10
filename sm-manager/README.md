@@ -245,7 +245,11 @@ Open **Devices → Device dashboard** in the React console to see connected WiZ 
 VeSync purifiers and Xiaomi washers. The gateway uses the local Home Assistant
 connection in `~/.config/stapp/homeassistant.json` (`api_url` and `token`) and
 the console's existing household access policy. The browser receives device readings
-and the controls available for each device. An open dashboard refreshes every ten seconds.
+and the controls available for each device. The visible dashboard checks Home Assistant
+every ten seconds. For WiZ bulbs, it shows the active scene, RGB colour or white
+temperature as reported by the bulb. Washer consumption readings include the
+unit and last change time when Home Assistant provides them. The washer sensors
+do not specify a usage period.
 
 ## Tasks and Calendar
 

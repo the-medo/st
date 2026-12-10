@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { Check, Fan, Lightbulb, Power, RefreshCw, WashingMachine } from "lucide-react";
+import { Check, Fan, Lightbulb, Power, RefreshCw, WashingMachine, X } from "lucide-react";
 import { Link } from "react-router";
 import type { ConnectedDevice, Control } from "../../../../packages/device-dashboard";
 import { api, usePoll } from "../../lib/api";
@@ -12,6 +12,7 @@ type Send = (control: Control, value?: boolean | string | number) => Promise<boo
 
 function Setting({ control, send }: { control: Control; send: Send }) {
   const id = useId();
+  const colourInput = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   if (control.kind === "power") {
     return (
@@ -57,7 +58,7 @@ function Setting({ control, send }: { control: Control; send: Send }) {
 
   const isRange = control.kind === "range";
   const displayed = draft ?? control.value;
-  const inputValue = displayed ?? (isRange ? control.min : "#ffffff");
+  const choosingColour = !isRange && displayed === null;
   return (
     <form
       className="dd-edit"
@@ -66,7 +67,7 @@ function Setting({ control, send }: { control: Control; send: Send }) {
         if (draft !== null && (await send(control, isRange ? Number(draft) : draft))) setDraft(null);
       }}
     >
-      <label htmlFor={id}>{control.label}</label>
+      <label htmlFor={id}>{!isRange && draft !== null ? "New colour" : control.label}</label>
       {isRange && <output htmlFor={id}>{displayed === null ? "—" : displayed + " " + control.unit}</output>}
       <div className="dd-edit-line">
         {isRange ? (
@@ -76,11 +77,42 @@ function Setting({ control, send }: { control: Control; send: Send }) {
             min={control.min}
             max={control.max}
             step={control.step}
-            value={inputValue}
+            value={displayed ?? control.min}
             onChange={(e) => setDraft(e.target.value)}
           />
         ) : (
-          <input id={id} type="color" value={inputValue} onChange={(e) => setDraft(e.target.value)} />
+          <>
+            {choosingColour && (
+              <button
+                type="button"
+                className="dd-pick"
+                onClick={() => {
+                  setDraft("#ffffff");
+                  colourInput.current?.click();
+                }}
+              >
+                Choose colour…
+              </button>
+            )}
+            <input
+              id={id}
+              ref={colourInput}
+              type="color"
+              hidden={choosingColour}
+              value={displayed ?? "#ffffff"}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            {draft !== null && (
+              <button
+                type="button"
+                className="dd-apply"
+                aria-label="Discard colour edit"
+                onClick={() => setDraft(null)}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </>
         )}
         <button
           type="submit"
@@ -93,6 +125,21 @@ function Setting({ control, send }: { control: Control; send: Send }) {
         </button>
       </div>
     </form>
+  );
+}
+
+function formatTime(iso: string) {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "at an unknown time";
+  return (
+    <time dateTime={iso}>
+      {date.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })}
+    </time>
   );
 }
 
@@ -167,6 +214,24 @@ function DevicePanel({
           ))}
         </dl>
       )}
+      {device.consumption && (
+        <section className="dd-consumption" aria-label="Washer consumption sensors">
+          <h4>Washer consumption sensors</h4>
+          <p>
+            The washer reports these readings without a usage period. Xiaomi Home’s usage history is unavailable
+            here.
+          </p>
+          <dl className="dd-readings">
+            {device.consumption.map((r) => (
+              <div key={r.label}>
+                <dt>{r.label}</dt>
+                <dd>{r.value}</dd>
+                {r.lastChanged && <dd className="dd-reading-time">Last changed {formatTime(r.lastChanged)}</dd>}
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       <fieldset className="dd-controls" disabled={disabled} aria-label={`${device.name} controls`}>
         {device.controls
           .filter((c) => c.kind !== "power")
@@ -208,7 +273,9 @@ export default function DeviceDashboard() {
         </div>
         <div className="dd-update">
           {at > 0 && (
-            <span>Updated {new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+            <span title="Checks Home Assistant every 10 seconds while this page is visible">
+              Last checked {new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </span>
           )}
           <button
             type="button"
