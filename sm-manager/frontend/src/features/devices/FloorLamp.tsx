@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Palette, Sun } from "lucide-react";
+import { type CSSProperties, useId, useRef, useState } from "react";
+import { ArrowDownUp, Sun, Thermometer } from "lucide-react";
 import type { ConnectedDevice, Control, FloorLampLayout } from "../../../../packages/device-dashboard";
 import { Modal } from "../../components/Ui";
 import { api } from "../../lib/api";
@@ -39,7 +39,7 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
       {sockets.map(({ x, angle, position }, i) => {
         const bulb = bulbs[i];
         const on = bulb?.available && bulb.status === "on";
-        const colour = bulb?.controls.find((c) => c.kind === "color")?.value ?? "#f6f3eb";
+        const colour = bulb?.displayColor ?? bulb?.controls.find((c) => c.kind === "color")?.value ?? "#f6f3eb";
         const level = bulb?.controls.find((c) => c.kind === "range" && c.key === "brightness");
         const brightness = level?.kind === "range" ? (level.value ?? 100) : 100;
         const beamId = id + "-beam-" + i;
@@ -80,7 +80,7 @@ function BulbControls({
 }) {
   const { position, x } = sockets[index]!;
   const { busy, notice, send } = useDeviceCommand(device, refresh);
-  const [editing, setEditing] = useState(false);
+  const [editingTemperature, setEditingTemperature] = useState(false);
   const [brightness, setBrightness] = useState<number | null>(null);
   const pendingLevel = useRef<number | null>(null);
   const heading = useId();
@@ -88,13 +88,19 @@ function BulbControls({
   const level = device.controls.find(
     (c): c is Extract<Control, { kind: "range" }> => c.key === "brightness" && c.kind === "range",
   );
-  const colours = device.controls.filter((c) => c.key === "color" || c.key === "temperature");
-  const rgb = colours.find((c) => c.kind === "color");
-  const temp = colours.find((c) => c.kind === "range");
-  const mode =
-    device.readings.find((r) => r.label === "Scene")?.value ??
-    (rgb?.kind === "color" ? rgb.value : null) ??
-    (temp?.kind === "range" && temp.value ? temp.value + " K" : null);
+  const rgb = device.controls.find((c) => c.kind === "color");
+  const temp = device.controls.find(
+    (c): c is Extract<Control, { kind: "range" }> => c.kind === "range" && c.key === "temperature",
+  );
+  const lit = device.available && device.status === "on";
+  const displayColor = lit ? (device.displayColor ?? rgb?.value) : undefined;
+  const scene = device.readings.find((r) => r.label === "Scene")?.value;
+  const subtitle = !device.available
+    ? "Unavailable"
+    : lit
+      ? (scene ?? (temp?.value ? temp.value + " K" : null))
+      : null;
+  const swatchHint = displayColor ?? (scene && lit ? scene + " · RGB unavailable" : "Choose colour");
   const disabled = !device.available || stale || busy;
   const percent = brightness ?? level?.value;
   async function commitBrightness() {
@@ -110,8 +116,7 @@ function BulbControls({
         role="switch"
         className="dd-shade-hit"
         aria-label={position + " shade"}
-        aria-checked={device.available && device.status === "on"}
-        title={position + " shade · " + (device.available ? device.status : "Unavailable")}
+        aria-checked={lit}
         style={{
           gridRow: index + 1,
           marginInlineStart: `clamp(0px, calc(50% + ${x - 71 - 22}px), calc(100% - 44px))`,
@@ -119,13 +124,17 @@ function BulbControls({
         disabled={!power || disabled}
         onClick={() => power && void send(power, !power.value)}
       />
-      <article className="dd-socket" aria-labelledby={heading} data-device="light" style={{ gridRow: index + 1 }}>
+      <article
+        className="dd-socket"
+        aria-labelledby={heading}
+        data-device="light"
+        data-lit={lit}
+        style={{ gridRow: index + 1, "--bulb-colour": displayColor ?? undefined } as CSSProperties}
+      >
         <header>
           <div>
             <h3 id={heading}>{position} bulb</h3>
-            <span className="dd-lamp-mode">
-              {device.available ? mode || (device.status === "on" ? "On" : "Off") : "Unavailable"}
-            </span>
+            {subtitle && <span className="dd-lamp-mode">{subtitle}</span>}
           </div>
           {power && (
             <fieldset disabled={disabled}>
@@ -159,15 +168,39 @@ function BulbControls({
               <span>{percent == null ? "—" : percent + "%"}</span>
             </label>
           )}
-          {colours.length > 0 && (
+          {temp && (
             <button
-              className="dd-colours"
-              aria-label="Adjust colour"
-              title="Adjust colour"
-              onClick={() => setEditing(true)}
+              type="button"
+              className="dd-temperature"
+              aria-label="Adjust white temperature"
+              title="White temperature"
+              onClick={() => setEditingTemperature(true)}
             >
-              <Palette size={16} aria-hidden="true" />
+              <Thermometer size={16} aria-hidden="true" />
             </button>
+          )}
+          {rgb && (
+            <label className="dd-colour-swatch" title={swatchHint}>
+              <span aria-hidden="true" style={{ background: displayColor ?? undefined }} />
+              <input
+                type="color"
+                aria-label={position + " bulb colour"}
+                defaultValue={displayColor ?? "#f6f3eb"}
+                onClick={(e) => {
+                  e.currentTarget.value = displayColor ?? "#f6f3eb";
+                }}
+                ref={(input) => {
+                  if (!input) return;
+                  // Native change commits the picker selection. React's onChange also fires during a drag.
+                  input.onchange = () => {
+                    if (!disabled) void send(rgb, input.value);
+                  };
+                  return () => {
+                    input.onchange = null;
+                  };
+                }}
+              />
+            </label>
           )}
         </fieldset>
         {notice.text && (
@@ -178,16 +211,10 @@ function BulbControls({
             {notice.text}
           </span>
         )}
-        {editing && (
-          <Modal title={position + " bulb"} close={() => setEditing(false)}>
-            <p className="dd-modal-note">
-              {device.name}
-              {mode ? " · " + mode : ""}
-            </p>
+        {editingTemperature && temp && (
+          <Modal title={position + " bulb"} close={() => setEditingTemperature(false)}>
             <fieldset className="dd-colour-settings" disabled={disabled}>
-              {colours.map((c) => (
-                <Setting key={c.key} control={c} send={send} />
-              ))}
+              <Setting control={temp} send={send} />
             </fieldset>
             {notice.text && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
           </Modal>

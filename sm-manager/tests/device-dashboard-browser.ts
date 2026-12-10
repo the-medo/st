@@ -43,6 +43,16 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     controls: [
       { kind: "power", key: "power", label: "Power", value: true },
       { kind: "range", key: "brightness", label: "Brightness", value: 55, min: 1, max: 100, step: 1, unit: "%" },
+      {
+        kind: "range",
+        key: "temperature",
+        label: "White temperature",
+        value: null,
+        min: 2200,
+        max: 6500,
+        step: 1,
+        unit: "K",
+      },
       ...bulb.controls,
     ],
   }));
@@ -62,6 +72,14 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
         if (target && power) {
           target.status = body.value ? "on" : "off";
           power.value = body.value;
+        }
+      }
+      if (body.control === "color") {
+        const target = lampBulbs.find((d) => d.id === body.device);
+        const rgb = target?.controls.find((c) => c.kind === "color");
+        if (target && rgb) {
+          target.readings = [];
+          target.displayColor = rgb.value = body.value;
         }
       }
       return route.fulfill({ json: { accepted: true } });
@@ -114,22 +132,32 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     const topShade = lamp.getByRole("switch", { name: "Top shade" });
     const beams = lamp.locator(".dd-light-beam");
     await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
+    assert.equal(await top.getAttribute("data-lit"), "false");
+    assert.equal(await top.locator(".dd-lamp-mode").count(), 0);
     assert.equal(await beams.count(), 2);
     const turnOn = sendToLamp();
     await topShade.press("Space");
     assert.deepEqual((await turnOn).postDataJSON(), { device: "a", control: "power", value: true });
     await lamp.getByRole("switch", { name: "Top shade", checked: true }).waitFor();
     assert.equal(await beams.count(), 3);
+    assert.equal(await top.getAttribute("data-lit"), "true");
+    assert.equal(await top.locator(".dd-lamp-mode").textContent(), "Relax");
     assert.equal(await top.getByRole("switch").getAttribute("aria-checked"), "true");
     const dim = sendToLamp();
     await top.getByRole("slider", { name: "Brightness" }).press("ArrowRight");
     assert.deepEqual((await dim).postDataJSON(), { device: "a", control: "brightness", value: 56 });
-    await top.getByRole("button", { name: "Adjust colour" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Choose colour…" }).click();
-    await page.getByRole("dialog").locator('input[type="color"]').fill("#345678");
+    const directPicker = top.getByLabel("Top bulb colour");
+    const swatch = top.locator(".dd-colour-swatch span");
+    assert.match(await swatch.evaluate((el) => getComputedStyle(el).backgroundImage), /conic-gradient/);
     const color = sendToLamp();
-    await page.getByRole("dialog").getByRole("button", { name: "Apply colour" }).click();
+    await directPicker.fill("#345678");
     assert.deepEqual((await color).postDataJSON(), { device: "a", control: "color", value: "#345678" });
+    await top.getByTitle("#345678").waitFor();
+    assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(52, 86, 120)");
+    assert.equal(await top.locator(".dd-lamp-mode").count(), 0);
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await top.getByRole("button", { name: "Adjust white temperature" }).click();
+    await page.getByRole("dialog").getByRole("slider", { name: "White temperature" }).waitFor();
     await page.getByRole("dialog").getByRole("button", { name: "Close dialog" }).click();
     await lamp.getByRole("button", { name: "Arrange bulbs" }).click();
     const arrange = page.getByRole("dialog");

@@ -88,13 +88,16 @@ test("WiZ scenes and white temperatures take precedence over derived RGB values"
   }
   const reportedValue = (card: ReturnType<typeof bulb>, key: string) => card.controls.find((c) => c.key === key);
   const scene = bulb({ color_mode: "brightness", effect: "Relax", rgb_color: [1, 2, 3] });
+  expect(scene.displayColor).toBeUndefined();
   expect(scene.readings).toContainEqual({ label: "Scene", value: "Relax" });
   expect(reportedValue(scene, "color")).toMatchObject({ value: null });
   expect(reportedValue(scene, "temperature")).toMatchObject({ value: null });
   const white = bulb({ color_mode: "color_temp", color_temp_kelvin: 2800, rgb_color: [255, 255, 255] });
+  expect(white.displayColor).toBe("#ffffff");
   expect(reportedValue(white, "color")).toMatchObject({ value: null });
   expect(reportedValue(white, "temperature")).toMatchObject({ value: 2800 });
   const custom = bulb({ color_mode: "rgbw", rgb_color: [30, 50, 90] });
+  expect(custom.displayColor).toBe("#1e325a");
   expect(reportedValue(custom, "color")).toMatchObject({ value: "#1e325a" });
   expect(bulb({ color_mode: "brightness" }).readings).toContainEqual({ label: "Colour", value: "Not reported" });
   expect(bulb({ color_mode: "brightness", effect: "Relax" }, "off").readings).toEqual([]);

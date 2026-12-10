@@ -22,6 +22,8 @@ export type ConnectedDevice = {
   kind: "light" | "purifier" | "washer";
   available: boolean;
   status: string;
+  /** Reported RGB or Home Assistant's RGB preview of the active white temperature. */
+  displayColor?: string;
   readings: SensorReading[];
   consumption?: SensorReading[];
   controls: Control[];

@@ -103,6 +103,8 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
       const effect = active ? attrs.effect : null;
       const rgb = active && !effect && rgbModes.includes(attrs.color_mode ?? "") ? asHex(attrs.rgb_color) : null;
       const kelvin = active && !effect && attrs.color_mode === "color_temp" ? attrs.color_temp_kelvin : null;
+      const displayColor = kelvin ? asHex(attrs.rgb_color) : rgb;
+      if (displayColor) card.displayColor = displayColor;
       if (effect) card.readings.push({ label: "Scene", value: effect });
       else if (active && !rgb && !kelvin && modes.some((mode) => rgbModes.includes(mode) || mode === "color_temp"))
         card.readings.push({ label: "Colour", value: "Not reported" });
