@@ -1,133 +1,14 @@
-import { useId, useRef, useState } from "react";
-import { Check, Fan, Lightbulb, Power, RefreshCw, WashingMachine, X } from "lucide-react";
+import { useId } from "react";
+import { Fan, Lightbulb, RefreshCw, WashingMachine } from "lucide-react";
 import { Link } from "react-router";
-import type { ConnectedDevice, Control } from "../../../../packages/device-dashboard";
-import { api, usePoll } from "../../lib/api";
+import type { ConnectedDevice, DeviceDashboardData } from "../../../../packages/device-dashboard";
+import { usePoll } from "../../lib/api";
 import { Notice } from "../../components/Ui";
+import { endpoint, Setting, useDeviceCommand } from "./deviceControls";
+import { FloorLamp } from "./FloorLamp";
 import "./device-dashboard.css";
 
-const endpoint = "/api/device-dashboard";
 const icons = { light: Lightbulb, purifier: Fan, washer: WashingMachine };
-type Send = (control: Control, value?: boolean | string | number) => Promise<boolean>;
-
-function Setting({ control, send }: { control: Control; send: Send }) {
-  const id = useId();
-  const colourInput = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState<string | null>(null);
-  if (control.kind === "power") {
-    return (
-      <button
-        type="button"
-        className="dd-power"
-        role="switch"
-        aria-label="Power"
-        aria-checked={control.value}
-        onClick={() => void send(control, !control.value)}
-      >
-        <Power size={15} />
-        {control.value ? "On" : "Off"}
-      </button>
-    );
-  }
-  if (control.kind === "button")
-    return (
-      <button type="button" className="dd-command" onClick={() => void send(control)}>
-        {control.label}
-      </button>
-    );
-  if (control.kind === "choice")
-    return (
-      <div className="dd-setting">
-        <label htmlFor={id}>{control.label}</label>
-        <select
-          id={id}
-          value={control.options.includes(control.value ?? "") ? control.value! : ""}
-          onChange={(e) => void send(control, e.target.value)}
-        >
-          <option value="" disabled>
-            {control.key === "preset" ? "No preset" : "Choose…"}
-          </option>
-          {control.options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </div>
-    );
-
-  const isRange = control.kind === "range";
-  const displayed = draft ?? control.value;
-  const choosingColour = !isRange && displayed === null;
-  return (
-    <form
-      className="dd-edit"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (draft !== null && (await send(control, isRange ? Number(draft) : draft))) setDraft(null);
-      }}
-    >
-      <label htmlFor={id}>{!isRange && draft !== null ? "New colour" : control.label}</label>
-      {isRange && <output htmlFor={id}>{displayed === null ? "—" : displayed + " " + control.unit}</output>}
-      <div className="dd-edit-line">
-        {isRange ? (
-          <input
-            id={id}
-            type="range"
-            min={control.min}
-            max={control.max}
-            step={control.step}
-            value={displayed ?? control.min}
-            onChange={(e) => setDraft(e.target.value)}
-          />
-        ) : (
-          <>
-            {choosingColour && (
-              <button
-                type="button"
-                className="dd-pick"
-                onClick={() => {
-                  setDraft("#ffffff");
-                  colourInput.current?.click();
-                }}
-              >
-                Choose colour…
-              </button>
-            )}
-            <input
-              id={id}
-              ref={colourInput}
-              type="color"
-              hidden={choosingColour}
-              value={displayed ?? "#ffffff"}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            {draft !== null && (
-              <button
-                type="button"
-                className="dd-apply"
-                aria-label="Discard colour edit"
-                onClick={() => setDraft(null)}
-              >
-                <X size={16} />
-              </button>
-            )}
-          </>
-        )}
-        <button
-          type="submit"
-          className="dd-apply"
-          disabled={draft === null}
-          aria-label={`Apply ${control.label.toLowerCase()}`}
-          title={`Apply ${control.label.toLowerCase()}`}
-        >
-          <Check size={16} />
-        </button>
-      </div>
-    </form>
-  );
-}
-
 function formatTime(iso: string) {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "at an unknown time";
@@ -152,33 +33,9 @@ function DevicePanel({
   stale: boolean;
   refresh: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
-  const [notice, setNotice] = useState({ text: "", error: false });
+  const { busy, notice, send } = useDeviceCommand(device, refresh);
   const titleId = useId();
   const Icon = icons[device.kind];
-  const send: Send = async (control, value) => {
-    if (pending.current) return false;
-    pending.current = true;
-    setBusy(true);
-    setNotice({ text: "Sending…", error: false });
-    try {
-      await api(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-st-device-control": "1" },
-        body: JSON.stringify({ device: device.id, control: control.key, value }),
-      });
-      setNotice({ text: `${control.label} command sent.`, error: false });
-      return true;
-    } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : "Command failed.", error: true });
-      return false;
-    } finally {
-      pending.current = false;
-      setBusy(false);
-      refresh();
-    }
-  };
   const power = device.controls.find((c) => c.kind === "power");
   const disabled = !device.available || stale || busy;
   return (
@@ -249,15 +106,11 @@ function DevicePanel({
 }
 
 export default function DeviceDashboard() {
-  const { data, at, error, refresh } = usePoll<{ devices: ConnectedDevice[] }>(
-    endpoint,
-    10000,
-    true,
-    "when-stale",
-  );
+  const { data, at, error, refresh } = usePoll<DeviceDashboardData>(endpoint, 10000, true, "when-stale");
   const devices = data?.devices ?? [];
+  const lamp = data?.floorLamp;
   const groups = [
-    { title: "Lighting", items: devices.filter((d) => d.kind === "light") },
+    { title: "Lighting", items: devices.filter((d) => d.kind === "light" && !lamp?.bulbs.includes(d.id)) },
     { title: "Appliances", items: devices.filter((d) => d.kind !== "light") },
   ];
   return (
@@ -291,18 +144,23 @@ export default function DeviceDashboard() {
       {error && <Notice retry={refresh}>{error}</Notice>}
       {!data && !error && <p role="status">Loading devices…</p>}
       {data && !devices.length && <Notice>No supported Home Assistant devices are connected.</Notice>}
-      {groups
-        .filter((group) => group.items.length > 0)
-        .map(({ title, items }) => (
-          <section key={title} className="dd-group">
-            <h2>{title}</h2>
-            <div className="dd-grid">
-              {items.map((device) => (
-                <DevicePanel key={device.id} device={device} stale={Boolean(error)} refresh={refresh} />
-              ))}
-            </div>
-          </section>
-        ))}
+      <div className={lamp ? "dd-room-layout" : undefined}>
+        {lamp && <FloorLamp layout={lamp} devices={devices} stale={Boolean(error)} refresh={refresh} />}
+        <div>
+          {groups
+            .filter((group) => group.items.length > 0)
+            .map(({ title, items }) => (
+              <section key={title} className="dd-group">
+                <h2>{title}</h2>
+                <div className="dd-grid">
+                  {items.map((device) => (
+                    <DevicePanel key={device.id} device={device} stale={Boolean(error)} refresh={refresh} />
+                  ))}
+                </div>
+              </section>
+            ))}
+        </div>
+      </div>
       <Link to="/devices" className="dd-inventory">
         Device inventory
       </Link>

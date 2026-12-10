@@ -189,6 +189,24 @@ test("household gateway reads HA and sends only the selected device command", as
         service_data: {},
       },
     ]);
+    writeFileSync(
+      join(dir, "device-dashboard-lamp.json"),
+      JSON.stringify({ bulbs: ["bulb", "b", "c"], arranged: false }),
+    );
+    const reorder = (lampOrder: string[]) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-st-device-control": "1" },
+        body: JSON.stringify({ lampOrder }),
+      });
+    expect((await reorder(["bulb", "bulb", "b"])).status).toBe(409);
+    expect((await reorder(["bulb", "b", "fan"])).status).toBe(409);
+    expect((await reorder(["c", "b", "bulb"])).status).toBe(200);
+    expect(((await (await fetch(url)).json()) as { floorLamp: unknown }).floorLamp).toEqual({
+      bulbs: ["c", "b", "bulb"],
+      arranged: true,
+    });
+    expect(calls).toHaveLength(1);
     expect((await deviceDashboardRequest(new Request(url), join(dir, "missing"))).status).toBe(503);
   } finally {
     gateway.stop(true);

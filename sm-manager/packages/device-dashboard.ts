@@ -26,3 +26,6 @@ export type ConnectedDevice = {
   consumption?: SensorReading[];
   controls: Control[];
 };
+
+export type FloorLampLayout = { bulbs: [string, string, string]; arranged: boolean };
+export type DeviceDashboardData = { devices: ConnectedDevice[]; floorLamp?: FloorLampLayout };

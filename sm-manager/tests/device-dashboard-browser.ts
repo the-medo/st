@@ -36,11 +36,38 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     consumption: [{ label: "Water (unit unspecified)", value: "48", lastChanged: changedAt }],
   };
   let online = true;
+  const lampBulbs: ConnectedDevice[] = ["a", "b", "c"].map((id) => ({
+    ...bulb,
+    id,
+    name: "Spot " + id,
+    controls: [
+      { kind: "power", key: "power", label: "Power", value: true },
+      { kind: "range", key: "brightness", label: "Brightness", value: 55, min: 1, max: 100, step: 1, unit: "%" },
+      ...bulb.controls,
+    ],
+  }));
+  let order = ["a", "b", "c"];
+  let arranged = false;
   const path = "**/api/device-dashboard";
   await page.route(path, (route) => {
-    if (route.request().method() === "POST") return route.fulfill({ json: { accepted: true } });
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      if (body.lampOrder) {
+        order = body.lampOrder;
+        arranged = true;
+      }
+      return route.fulfill({ json: { accepted: true } });
+    }
     return route.fulfill({
-      json: { devices: [{ ...purifier, available: online, status: online ? "on" : "Unavailable" }, bulb, washer] },
+      json: {
+        devices: [
+          { ...purifier, available: online, status: online ? "on" : "Unavailable" },
+          bulb,
+          washer,
+          ...lampBulbs,
+        ],
+        floorLamp: { bulbs: order, arranged },
+      },
     });
   });
   try {
@@ -68,6 +95,34 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     const usage = page.getByRole("region", { name: "Washer consumption sensors" });
     await usage.getByText("Water (unit unspecified)").waitFor();
     assert.equal(await usage.locator("time").getAttribute("datetime"), changedAt);
+    const lamp = page.getByRole("region", { name: "Living room floor lamp" });
+    const top = lamp.getByRole("article", { name: "Top bulb" });
+    const sendToLamp = () =>
+      page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/device-dashboard"));
+    const power = sendToLamp();
+    await top.getByRole("switch").click();
+    assert.deepEqual((await power).postDataJSON(), { device: "a", control: "power", value: false });
+    await top.getByText("Power command sent.").waitFor({ state: "attached" });
+    const dim = sendToLamp();
+    await top.getByRole("slider", { name: "Brightness" }).press("ArrowRight");
+    assert.deepEqual((await dim).postDataJSON(), { device: "a", control: "brightness", value: 56 });
+    await top.getByRole("button", { name: "Adjust colour" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Choose colour…" }).click();
+    await page.getByRole("dialog").locator('input[type="color"]').fill("#345678");
+    const color = sendToLamp();
+    await page.getByRole("dialog").getByRole("button", { name: "Apply colour" }).click();
+    assert.deepEqual((await color).postDataJSON(), { device: "a", control: "color", value: "#345678" });
+    await page.getByRole("dialog").getByRole("button", { name: "Close dialog" }).click();
+    await lamp.getByRole("button", { name: "Arrange bulbs" }).click();
+    const arrange = page.getByRole("dialog");
+    await arrange.getByLabel("Top shade").selectOption("c");
+    assert.equal(await arrange.getByLabel("Bottom shade").inputValue(), "a");
+    await arrange.getByRole("button", { name: "Save positions" }).click();
+    await arrange.waitFor({ state: "hidden" });
+    await page.reload();
+    const swapped = sendToLamp();
+    await top.getByRole("switch").click();
+    assert.deepEqual((await swapped).postDataJSON(), { device: "c", control: "power", value: false });
     online = false;
     await page.getByRole("button", { name: "Refresh devices" }).click();
     await panel.getByText("Unavailable").waitFor();

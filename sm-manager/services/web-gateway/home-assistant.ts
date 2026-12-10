@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import type { ConnectedDevice, Control, SensorReading } from "../../packages/device-dashboard";
+import { dirname, join } from "node:path";
+import type { ConnectedDevice, Control, FloorLampLayout, SensorReading } from "../../packages/device-dashboard";
 
 type Attributes = {
   friendly_name?: string;
@@ -345,6 +345,42 @@ async function exchange(configPath: string, command?: CommandInput) {
   });
 }
 
+function isBulbOrder(value: unknown): value is FloorLampLayout["bulbs"] {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    new Set(value).size === 3 &&
+    value.every((id) => typeof id === "string" && id.length > 0)
+  );
+}
+
+async function readLamp(path: string): Promise<FloorLampLayout | undefined> {
+  try {
+    const lamp = JSON.parse(await readFile(path, "utf8"));
+    if (!isBulbOrder(lamp?.bulbs)) throw new Error("Invalid floor lamp layout");
+    return { bulbs: lamp.bulbs, arranged: lamp.arranged === true };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+async function arrangeLamp(path: string, order: unknown) {
+  const current = await readLamp(path);
+  if (!current || !isBulbOrder(order) || !order.every((id) => current.bulbs.includes(id)))
+    throw new RequestError(409, "Choose each of the three lamp bulbs once.");
+  const temporary = path + "." + crypto.randomUUID();
+  try {
+    await writeFile(temporary, JSON.stringify({ bulbs: order, arranged: true }) + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
 export async function deviceDashboardRequest(
   request: Request,
   configPath = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "stapp", "homeassistant.json"),
@@ -352,7 +388,11 @@ export async function deviceDashboardRequest(
   const json = (body: unknown, status = 200) =>
     Response.json(body, { status, headers: { "cache-control": "no-store" } });
   try {
-    if (request.method === "GET") return json({ devices: await exchange(configPath) });
+    const lampPath = join(dirname(configPath), "device-dashboard-lamp.json");
+    if (request.method === "GET") {
+      const [devices, floorLamp] = await Promise.all([exchange(configPath), readLamp(lampPath)]);
+      return json({ devices, floorLamp });
+    }
     if (request.method !== "POST") return json({ error: "Use GET or POST." }, 405);
     if (
       request.headers.get("content-type")?.split(";")[0] !== "application/json" ||
@@ -373,11 +413,15 @@ export async function deviceDashboardRequest(
       }
       chunks.push(value);
     }
-    let body: CommandInput | null;
+    let body: (CommandInput & { lampOrder?: unknown }) | null;
     try {
       body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     } catch {
       return json({ error: "Invalid JSON." }, 400);
+    }
+    if (body && typeof body === "object" && "lampOrder" in body) {
+      await arrangeLamp(lampPath, body.lampOrder);
+      return json({ accepted: true });
     }
     if (!body || typeof body !== "object" || typeof body.device !== "string" || typeof body.control !== "string")
       return json({ error: "Invalid device control." }, 400);

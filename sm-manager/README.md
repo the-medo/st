@@ -251,6 +251,11 @@ temperature as reported by the bulb. Washer consumption readings include the
 unit and last change time when Home Assistant provides them. The washer sensors
 do not specify a usage period.
 
+The living room lamp uses the three Home Assistant device registry IDs in the
+private `device-dashboard-lamp.json` beside `homeassistant.json`. Its `bulbs`
+array runs from the top shade to the bottom. **Arrange bulbs** saves the order
+for everyone. Other lights keep their individual controls.
+
 ## Tasks and Calendar
 
 With DAVe configured, the sidebar opens **Tasks** at `/planner/tasks` and
