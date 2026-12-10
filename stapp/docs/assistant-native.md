@@ -39,11 +39,14 @@ full `display_text` and short `speech_text`. The latter is limited to 45 words.
 ## Speech use
 
 Say **Hey S.T.** or **Okay S.T.**, pronouncing the letters “ess tee”, then your
-request. The Linux room microphone works in three stages.
+request. The Linux room listener also accepts **Hey SD** (“ess dee”) and **Hasty**.
+The keyword detector and transcript confirmation both recognize these aliases;
+the wake phrase is removed before the request is submitted. The Linux room
+microphone works in three stages.
 
 1. WebRTC checks 20 ms frames for speech. A rolling two seconds of audio stay in RAM.
 2. During speech, the English sherpa-onnx GigaSpeech Zipformer 3.3M INT8 spotter
-   checks for the two wake phrases. It replays the onset and waits through brief pauses.
+   checks for the wake phrases. It replays the onset and waits through brief pauses.
    TV dialogue can keep this stage running. A single microphone can also hear the
    actual wake phrase coming from the TV.
 3. On an accepted wake claim, the room client streams the utterance, including

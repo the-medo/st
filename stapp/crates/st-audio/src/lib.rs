@@ -135,7 +135,8 @@ impl Engine {
         c.model_config.num_threads = 1;
         c.model_config.provider = Some("cpu".into());
         if room {
-            // Require spoken letters. The single wordpiece "ST" can also start "Steve".
+            // Use explicit phrases and aliases. The single wordpiece "ST" can
+            // also start "Steve", so it is excluded from the room keywords.
             c.keywords_threshold = 0.12;
             c.keywords_buf =
                 Some(include_str!("../../../assistant/audio/st-room-keywords.txt").into());
@@ -365,22 +366,31 @@ pub fn confirmed_wake(text: &str) -> Option<String> {
     if !word.is_empty() {
         words.push((word, text.len()));
     }
-    if !words
-        .first()
-        .is_some_and(|(w, _)| matches!(w.as_str(), "hey" | "okay" | "ok"))
-    {
-        return None;
-    }
-    let n = if words.get(1).is_some_and(|(w, _)| w == "st") {
-        2
-    } else if words
-        .get(1)
-        .zip(words.get(2))
-        .is_some_and(|((a, _), (b, _))| (a == "s" && b == "t") || (a == "ess" && b == "tee"))
-    {
-        3
-    } else {
-        return None;
+    let first = words.first()?.0.as_str();
+    let n = match first {
+        "hasty" => 1,
+        "hey" | "okay" | "ok" => {
+            if words
+                .get(1)
+                .is_some_and(|(w, _)| w == "st" || (first == "hey" && w == "sd"))
+            {
+                2
+            } else if words
+                .get(1)
+                .zip(words.get(2))
+                .is_some_and(|((a, _), (b, _))| {
+                    (a == "s" && b == "t")
+                        || (a == "ess" && b == "tee")
+                        || (first == "hey"
+                            && ((a == "s" && b == "d") || (a == "ess" && b == "dee")))
+                })
+            {
+                3
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
     };
     Some(
         text[words[n - 1].1..]
@@ -429,5 +439,43 @@ mod tests {
             confirmed_wake("Okay, S.T., list tasks"),
             Some("list tasks".into())
         );
+    }
+    #[test]
+    fn wake_aliases_preserve_the_request() {
+        for prefix in [
+            "Hey SD",
+            "HEY S.D.",
+            "Hey, S D",
+            "Hey ess dee",
+            "Hasty",
+            "hAsTy",
+        ] {
+            let input = format!("{prefix}, přidej úkol: say hasty tomorrow.");
+            assert_eq!(
+                confirmed_wake(&input),
+                Some("přidej úkol: say hasty tomorrow.".into()),
+                "{prefix}"
+            );
+        }
+        assert_eq!(confirmed_wake("Hasty!"), Some(String::new()));
+        assert_eq!(confirmed_wake("Hey S.D."), Some(String::new()));
+    }
+    #[test]
+    fn wake_aliases_require_complete_words_at_the_start() {
+        for text in [
+            "",
+            "Hastily list my tasks",
+            "Hastiness is a problem",
+            "Hey SDL, list tasks",
+            "Hey Stevie, list tasks",
+            "Hey S do something",
+            "Okay SD, list tasks",
+            "Please say Hasty",
+            "I said hey SD",
+            "Good morning. Hasty, list tasks",
+        ] {
+            assert_eq!(confirmed_wake(text), None, "{text}");
+            assert_eq!(strip_wake(text), text, "{text}");
+        }
     }
 }

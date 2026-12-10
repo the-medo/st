@@ -52,12 +52,21 @@ def main():
             assert f'confirmed_count: {expected}' in result,(name,result)
             if expected:assert 'transcript:' in result,result
         if args.room_fluid:
+            # Room aliases use Fluid confirmation. Whisper hears the synthetic
+            # "Hasty" as "Hey Steve", which must still be rejected.
+            synth('hey-sd', 'Hey, ess dee. Please list my tasks.')
+            synth('hasty', 'Hasty. Please list my tasks.')
             dialogue = synth('tv-dialogue', "The show returns after the break. Stay with us for the evening news. Okay, Steve, let's check the weather.")
             bare = synth('bare-initials', 'S T. Please list my tasks.')
-            for clip in [dialogue, bare, root/'no-wake.wav', root/'neighbor.wav']:
+            for clip in [dialogue, bare, root/'no-wake.wav']:
                 result = run(clip.stem+'-room', '--check-room-audio', clip)
                 assert 'wake_count: 0' in result, (clip, result)
-            for name, phrase in [('hey', 'air quality'), ('okay', 'list my tasks')]:
+            # "Hasty" sounds close enough to "Hey Steve" to open provisional
+            # capture. Full Fluid confirmation must still reject that neighbor.
+            result = run('neighbor-room', '--check-room-audio', root/'neighbor.wav')
+            assert 'confirmed_count: 0' in result and 'transcript:' not in result, result
+            for name, phrase in [('hey', 'air quality'), ('okay', 'list my tasks'),
+                                 ('hey-sd', 'list my tasks'), ('hasty', 'list my tasks')]:
                 result = run(name+'-room', '--check-room-audio', root/(name+'.wav'))
                 assert 'confirmed_count: 1' in result and phrase in result.lower(), result
 
@@ -124,6 +133,8 @@ def main():
         args.report.parent.mkdir(parents=True,exist_ok=True)
         args.report.write_text(json.dumps({'kind':'synthetic-audio-only','long_audio_seconds':round(duration,2),'cases':reports},indent=2)+'\n')
     print('Passed: Hey ST, Okay ST, two negative phrases, 60s silence, and long transcript tail.')
+    if args.room_fluid:
+        print('Passed: room Fluid confirmation including Hey SD and Hasty aliases.')
     for r in reports:
         print(r['case'],r['wall_seconds'],'seconds',r.get('max_rss_mib','n/a'),'MiB peak RSS')
 
