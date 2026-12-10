@@ -51,7 +51,8 @@ def render_units(config, runtime, service_path):
     gateway = {'port': config['port'], 'publicOrigin': config['public_url'],
                'monitorOrigin': f"http://127.0.0.1:{settings['monitor_port']}",
                'ovisOrigin': f"http://127.0.0.1:{settings['ovis_port']}",
-               'ownerLogin': settings['owner_login'], 'ovisToken': token}
+               'ownerLogin': settings['owner_login'],
+               'allowedLogins': settings.get('allowed_logins', []), 'ovisToken': token}
     stapp_dir = Path.home() / '.config/stapp'
     panel_key = stapp_dir / 'panel.key'
     if panel_key.is_file():

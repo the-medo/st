@@ -62,6 +62,21 @@ class ProductionTests(unittest.TestCase):
             # systemd returns zero even when it ignores a malformed EnvironmentFile.
             self.assertEqual(result.stderr.strip(), '')
 
+    def test_household_access_survives_reinstall_and_can_be_revoked(self):
+        self.config['v2']['allowed_logins'] = ['member@example.test']
+        production.render_units(self.config, self.runtime, '/bin')
+        gateway = production.paths(self.config)[2]
+        original = json.loads(gateway.read_text())
+        self.assertEqual(original['allowedLogins'], ['member@example.test'])
+        production.render_units(self.config, self.runtime, '/bin')
+        self.assertEqual(json.loads(gateway.read_text())['allowedLogins'], original['allowedLogins'])
+        del self.config['v2']['allowed_logins']
+        production.render_units(self.config, self.runtime, '/bin')
+        revoked = json.loads(gateway.read_text())
+        self.assertEqual(revoked['allowedLogins'], [])
+        self.assertEqual(revoked['ownerLogin'], original['ownerLogin'])
+        self.assertEqual(revoked['ownerAuth'], original['ownerAuth'])
+
     def test_failed_activation_restores_config_units_and_preserves_data(self):
         original = {key: value for key, value in self.config.items() if key != 'v2'}
         self.config_path.write_text(json.dumps(original))
