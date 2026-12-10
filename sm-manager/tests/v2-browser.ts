@@ -362,6 +362,7 @@ try {
     hasTouch: true,
   });
   touch.on("pageerror", (error) => errors.push(error.message));
+  await verifyDeviceDashboard(touch, base);
   await touch.goto(base);
   await touch.getByRole("button", { name: "More", exact: true }).tap();
   await touch

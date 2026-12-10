@@ -2,6 +2,52 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import type { ConnectedDevice } from "../packages/device-dashboard";
 
+async function verifyTouchDimmer(page: Page, dimmerCommands: number[]) {
+  const lamp = page.getByRole("region", { name: "Living room floor lamp" });
+  const shade = lamp.getByRole("switch", { name: "Top shade" });
+  const top = lamp.getByRole("article", { name: "Top bulb" });
+  const slider = top.getByRole("slider", { name: "Brightness" });
+  await shade.tap();
+  await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
+  assert.equal(await slider.inputValue(), "55");
+  assert.deepEqual(
+    await shade.evaluate((el) => [
+      getComputedStyle(el).backgroundColor,
+      getComputedStyle(el).getPropertyValue("-webkit-tap-highlight-color"),
+      getComputedStyle(el).outlineStyle,
+      getComputedStyle(el, "::before").opacity,
+    ]),
+    ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none", "0"],
+  );
+
+  await slider.scrollIntoViewIfNeeded();
+  const track = (await slider.boundingBox())!;
+  const y = track.y + track.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: track.x + track.width * 0.55, y }],
+    });
+    for (const fraction of [0.4, 0.25, 0.1, 0]) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: track.x + 1 + (track.width - 2) * fraction, y }],
+      });
+    }
+    assert.deepEqual(dimmerCommands, []);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await top.getByText("Brightness command sent.").waitFor({ state: "attached" });
+    await top.getByText("0%", { exact: true }).waitFor();
+    await page.touchscreen.tap(track.x + track.width - 1, y);
+    await lamp.getByRole("switch", { name: "Top shade", checked: true }).waitFor();
+    assert.equal(await slider.inputValue(), "100");
+    assert.deepEqual(dimmerCommands, [0, 100]);
+  } finally {
+    await cdp.detach();
+  }
+}
+
 export async function verifyDeviceDashboard(page: Page, base: string) {
   const purifier: ConnectedDevice = {
     id: "purifier",
@@ -42,7 +88,7 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     name: "Spot " + id,
     controls: [
       { kind: "power", key: "power", label: "Power", value: true },
-      { kind: "range", key: "brightness", label: "Brightness", value: 55, min: 1, max: 100, step: 1, unit: "%" },
+      { kind: "range", key: "brightness", label: "Brightness", value: 55, min: 0, max: 100, step: 1, unit: "%" },
       {
         kind: "range",
         key: "temperature",
@@ -56,6 +102,7 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
       ...bulb.controls.map((c) => ({ ...c })),
     ],
   }));
+  const dimmerCommands: number[] = [];
   let order = ["a", "b", "c"];
   let arranged = false;
   const colourResponse = Promise.withResolvers<void>();
@@ -68,8 +115,23 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
         order = body.lampOrder;
         arranged = true;
       }
+      const target = lampBulbs.find((d) => d.id === body.device);
+      if (target && body.control === "brightness") {
+        const level = target.controls.find((c) => c.kind === "range" && c.key === "brightness");
+        const power = target.controls.find((c) => c.kind === "power");
+        if (level && power) {
+          level.value = body.value;
+          power.value = body.value > 0;
+          target.status = power.value ? "on" : "off";
+          dimmerCommands.push(body.value);
+        }
+      }
+      if (target && body.control === "temperature") {
+        const temperature = target.controls.find((c) => c.kind === "range" && c.key === "temperature");
+        if (temperature) temperature.value = body.value;
+        target.displayColor = "#ffae6f";
+      }
       if (body.control === "power") {
-        const target = lampBulbs.find((d) => d.id === body.device);
         const power = target?.controls.find((c) => c.kind === "power");
         if (target && power) {
           target.status = body.value ? "on" : "off";
@@ -96,6 +158,10 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
   });
   try {
     await page.goto(base + "/device-dashboard");
+    if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+      await verifyTouchDimmer(page, dimmerCommands);
+      return;
+    }
     const panel = page.getByRole("article", { name: purifier.name });
     await panel.getByText("80 %").waitFor();
     const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/device-dashboard"));
@@ -141,9 +207,27 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     assert.equal(await top.getAttribute("data-lit"), "true");
     assert.equal(await top.locator(".dd-lamp-mode").textContent(), "Relax");
     assert.equal(await top.getByRole("switch").getAttribute("aria-checked"), "true");
+    const slider = top.getByRole("slider", { name: "Brightness" });
+    assert.equal(await slider.inputValue(), "55");
     const dim = sendToLamp();
-    await top.getByRole("slider", { name: "Brightness" }).press("ArrowRight");
+    await slider.press("ArrowRight");
     assert.deepEqual((await dim).postDataJSON(), { device: "a", control: "brightness", value: 56 });
+    await top.getByText("56%", { exact: true }).waitFor();
+    await slider.scrollIntoViewIfNeeded();
+    const track = (await slider.boundingBox())!;
+    const startX = track.x + track.width * 0.56;
+    const y = track.y + track.height / 2;
+    await page.mouse.move(startX, y);
+    await page.mouse.down();
+    await page.mouse.move(track.x + 1, y, { steps: 10 });
+    assert.deepEqual(dimmerCommands, [56]);
+    await page.mouse.up();
+    await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
+    assert.equal(await slider.inputValue(), "0");
+    await page.mouse.click(track.x + track.width - 1, y);
+    await lamp.getByRole("switch", { name: "Top shade", checked: true }).waitFor();
+    await top.getByText("100%", { exact: true }).waitFor();
+    assert.deepEqual(dimmerCommands, [56, 0, 100]);
     const directPicker = top.getByLabel("Top bulb colour");
     const swatch = top.locator(".dd-colour-swatch span");
     await swatch.locator("svg").waitFor();
@@ -159,7 +243,7 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     assert.equal(await top.locator(".dd-lamp-mode").textContent(), "Relax");
     rejectColour = true;
     await directPicker.fill("#aaa777");
-    await top.getByRole("alert").filter({ hasText: "Colour command failed." }).waitFor();
+    await lamp.getByRole("alert").filter({ hasText: "Colour command failed." }).waitFor();
     await top.getByTitle("Last colour #345678").waitFor();
     rejectColour = false;
     await topShade.click();
@@ -167,6 +251,7 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     await page.reload();
     await top.getByTitle("Last colour #345678").waitFor();
     assert.equal(await top.getAttribute("data-lit"), "false");
+    assert.equal(await slider.inputValue(), "100");
     assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(52, 86, 120)");
     await lamp.getByRole("article", { name: "Middle bulb" }).getByTitle("Choose colour").waitFor();
     // A subsequently reported colour takes precedence over the remembered picker value.
@@ -177,6 +262,12 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(31, 117, 67)");
     assert.equal(await top.locator(".dd-lamp-mode").count(), 0);
     assert.equal(await page.getByRole("dialog").count(), 0);
+    const reset = sendToLamp();
+    await top.getByRole("button", { name: "Warm white", exact: true }).click();
+    assert.deepEqual((await reset).postDataJSON(), { device: "a", control: "temperature", value: 2700 });
+    await top.getByText("2700 K").waitFor();
+    await top.getByTitle("#ffae6f").waitFor();
+    assert.equal(await slider.inputValue(), "100");
     await top.getByRole("button", { name: "Adjust white temperature" }).click();
     await page.getByRole("dialog").getByRole("slider", { name: "White temperature" }).waitFor();
     await page.getByRole("dialog").getByRole("button", { name: "Close dialog" }).click();
@@ -188,7 +279,7 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     await arrange.waitFor({ state: "hidden" });
     await page.reload();
     const swapped = sendToLamp();
-    await lamp.getByRole("article", { name: "Bottom bulb" }).getByTitle("#1f7543").waitFor();
+    await lamp.getByRole("article", { name: "Bottom bulb" }).getByTitle("#ffae6f").waitFor();
     await top.getByTitle("Choose colour").waitFor();
     await topShade.click();
     assert.deepEqual((await swapped).postDataJSON(), { device: "c", control: "power", value: false });

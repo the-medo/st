@@ -1,3 +1,5 @@
+import { Database } from "bun:sqlite";
+import { chmodSync } from "node:fs";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,7 +23,13 @@ type Attributes = {
   preset_modes?: string[];
   supported_features?: number;
 };
-type State = { entity_id: string; state: string; attributes: Attributes; last_changed?: string };
+type State = {
+  entity_id: string;
+  state: string;
+  attributes: Attributes;
+  last_updated?: string;
+  last_changed?: string;
+};
 type Entity = {
   entity_id: string;
   device_id: string | null;
@@ -33,7 +41,7 @@ type Device = { id: string; name: string; name_by_user?: string; model?: string 
 type Member = Entity & { current?: State };
 type Service = { domain: string; service: string; entity: string; field?: string };
 type Binding = { control: Control; service: Service };
-type BoundDevice = { card: ConnectedDevice; bindings: Binding[] };
+type BoundDevice = { card: ConnectedDevice; bindings: Binding[]; updatedAt?: string };
 
 const unavailable = (state?: string) => !state || state === "unavailable" || state === "unknown";
 const domainOf = (e: Entity) => e.entity_id.split(".")[0]!;
@@ -115,10 +123,13 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
             key: "brightness",
             label: "Brightness",
             unit: "%",
-            min: 1,
+            min: 0,
             max: 100,
             step: 1,
-            value: attrs.brightness == null ? null : Math.round((attrs.brightness / 255) * 100),
+            value:
+              attrs.brightness == null
+                ? null
+                : Math.max(active ? 1 : 0, Math.round((attrs.brightness / 255) * 100)),
           },
           wiz,
           "turn_on",
@@ -229,7 +240,7 @@ export function dashboardDevices(devices: Device[], entities: Entity[], states: 
       if (active)
         bind({ kind: "button", key: "stop", label: "Stop cycle" }, suffix("_stop_washing_a_2_1"), "press");
     }
-    results.push({ card, bindings });
+    results.push({ card, bindings, updatedAt: main.current?.last_updated ?? main.current?.last_changed });
   }
   return results.sort((a, b) => a.card.name.localeCompare(b.card.name));
 }
@@ -254,6 +265,7 @@ export function deviceCommand(
   const { control, service } = binding;
   let value = input.value;
   let name = service.service;
+  let field = service.field;
   const invalid = () => new RequestError(400, "Invalid control value.");
   switch (control.kind) {
     case "power":
@@ -263,6 +275,10 @@ export function deviceCommand(
     case "range":
       if (typeof value !== "number" || !Number.isInteger(value) || value < control.min || value > control.max)
         throw invalid();
+      if (field === "brightness_pct" && value === 0) {
+        name = "turn_off";
+        field = undefined;
+      }
       break;
     case "choice":
       if (typeof value !== "string" || !control.options.includes(value)) throw invalid();
@@ -281,11 +297,42 @@ export function deviceCommand(
     domain: service.domain,
     service: name,
     target: { entity_id: service.entity },
-    service_data: service.field ? { [service.field]: value } : {},
+    service_data: field ? { [field]: value } : {},
   };
 }
 
 type CommandInput = Parameters<typeof deviceCommand>[1];
+
+// Home Assistant normally omits brightness when a light is off. Keep the dimmer's
+// last setting shared across clients, including an explicit zero from the slider.
+function syncDimmerLevels(configPath: string, devices: BoundDevice[], command?: CommandInput, sentAt = 0) {
+  const path = join(dirname(configPath), "device-dimmer-levels.sqlite");
+  using db = new Database(path, { create: true });
+  chmodSync(path, 0o600);
+  db.exec(
+    "PRAGMA busy_timeout = 1000; CREATE TABLE IF NOT EXISTS dimmers (id TEXT PRIMARY KEY, percent INTEGER NOT NULL, updated INTEGER NOT NULL)",
+  );
+  const store = db.query(`INSERT INTO dimmers (id, percent, updated) VALUES (?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET percent = excluded.percent, updated = excluded.updated
+    WHERE excluded.updated > dimmers.updated OR (excluded.updated = dimmers.updated AND excluded.percent != dimmers.percent)`);
+  const read = db.query<{ percent: number; updated: number }, [string]>(
+    "SELECT percent, updated FROM dimmers WHERE id = ?",
+  );
+  db.transaction(() => {
+    for (const { card, updatedAt } of devices) {
+      const level = card.controls.find((c) => c.kind === "range" && c.key === "brightness");
+      if (card.kind !== "light" || level?.kind !== "range") continue;
+      const timestamp = Date.parse(updatedAt ?? "") || 0;
+      if (card.status === "on" && level.value !== null) store.run(card.id, level.value, timestamp);
+      if (command?.device === card.id && command.control === "brightness" && typeof command.value === "number") {
+        store.run(card.id, command.value, sentAt);
+      }
+      const saved = read.get(card.id);
+      if (saved && (card.status === "off" || (card.status === "on" && saved.updated > timestamp)))
+        level.value = saved.percent;
+    }
+  }).immediate();
+}
 
 async function exchange(configPath: string, command?: CommandInput) {
   const { api_url, token } = JSON.parse(await readFile(configPath, "utf8"));
@@ -305,6 +352,8 @@ async function exchange(configPath: string, command?: CommandInput) {
     const ws = new WebSocket(url);
     const timer = setTimeout(() => fail(), 12000);
     let devices: Device[] | undefined, entities: Entity[] | undefined, states: State[] | undefined;
+    let dashboard: BoundDevice[] = [];
+    let sentAt = 0;
     function close() {
       clearTimeout(timer);
       ws.onclose = ws.onerror = ws.onmessage = null;
@@ -314,9 +363,16 @@ async function exchange(configPath: string, command?: CommandInput) {
       close();
       reject(error);
     }
-    function complete(cards: ConnectedDevice[]) {
+    function complete() {
       close();
-      resolve(cards);
+      if (!command || command.control === "power" || command.control === "brightness") {
+        try {
+          syncDimmerLevels(configPath, dashboard, command, sentAt);
+        } catch {
+          console.warn("Could not save or read the device dashboard’s remembered dimmer levels.");
+        }
+      }
+      resolve(dashboard.map((d) => d.card));
     }
     ws.onerror = ws.onclose = () => fail();
     ws.onmessage = (event) => {
@@ -343,14 +399,16 @@ async function exchange(configPath: string, command?: CommandInput) {
             ),
           );
         }
-        if (msg.id === 4) return complete([]);
+        if (msg.id === 4) return complete();
         if (msg.id === 1) devices = msg.result;
         if (msg.id === 2) entities = msg.result;
         if (msg.id === 3) states = msg.result;
         if (!devices || !entities || !states) return;
-        const dashboard = dashboardDevices(devices, entities, states);
-        if (command) ws.send(JSON.stringify({ id: 4, ...deviceCommand(dashboard, command) }));
-        else complete(dashboard.map((d) => d.card));
+        dashboard = dashboardDevices(devices, entities, states);
+        if (command) {
+          sentAt = Date.now();
+          ws.send(JSON.stringify({ id: 4, ...deviceCommand(dashboard, command) }));
+        } else complete();
       } catch (error) {
         fail(error);
       }

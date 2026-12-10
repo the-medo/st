@@ -254,7 +254,11 @@ do not specify a usage period.
 The living room lamp uses the three Home Assistant device registry IDs in the
 private `device-dashboard-lamp.json` beside `homeassistant.json`. Its `bulbs`
 array runs from the top shade to the bottom. **Arrange bulbs** saves the order
-for everyone. Other lights keep their individual controls.
+for everyone. Slide to 0% to switch a bulb off, or tap its shade to toggle power
+and keep its brightness setting. The gateway remembers dimmer levels across
+clients in `device-dimmer-levels.sqlite` beside the connection file. **Warm white**
+returns the floor lamp bulb to 2700 K at its current brightness. Other lights keep
+their individual controls.
 
 ## Tasks and Calendar
 

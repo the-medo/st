@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useId, useState } from "react";
 import { ArrowDownUp, Pipette, Sun, Thermometer } from "lucide-react";
 import type { ConnectedDevice, Control, FloorLampLayout } from "../../../../packages/device-dashboard";
 import { Modal } from "../../components/Ui";
@@ -15,7 +15,7 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
   const id = useId();
   const metal = `url(#${id}-metal)`;
   return (
-    <svg className="dd-lamp-art" viewBox="0 0 142 390" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <svg className="dd-lamp-art" viewBox="0 0 142 432" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
         <linearGradient id={id + "-metal"}>
           <stop stopColor="#25272a" />
@@ -28,14 +28,14 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
         </filter>
       </defs>
       <g className="dd-guides" fill="none" strokeDasharray="2 4">
-        <path d="M92 49H142 M43 147H142 M100 245H142" />
+        <path d="M92 56H142 M43 168H142 M100 280H142" />
       </g>
-      <path d="M74 370c22 9 44-1 67 1" fill="none" stroke="#37383a" strokeWidth="2" />
-      <ellipse cx="67" cy="374" rx="33" ry="3" fill="currentColor" opacity=".09" />
-      <path d="M34 365q33-11 65 0v5c-1 10-63 10-65 0z" fill="#222426" stroke="#656668" strokeWidth=".8" />
-      <ellipse cx="66.5" cy="365" rx="32.5" ry="7" fill={metal} />
-      <path d="M64 17h5v348q-2.5 2-5 0z" fill={metal} stroke="#68696a" strokeWidth=".7" />
-      <path d="M67 43h10 M67 143H40 M67 242l17-4" stroke="#535456" strokeWidth="4.3" strokeLinecap="round" />
+      <path d="M74 412c22 9 44-1 67 1" fill="none" stroke="#37383a" strokeWidth="2" />
+      <ellipse cx="67" cy="416" rx="33" ry="3" fill="currentColor" opacity=".09" />
+      <path d="M34 407q33-11 65 0v5c-1 10-63 10-65 0z" fill="#222426" stroke="#656668" strokeWidth=".8" />
+      <ellipse cx="66.5" cy="407" rx="32.5" ry="7" fill={metal} />
+      <path d="M64 24h5v383q-2.5 2-5 0z" fill={metal} stroke="#68696a" strokeWidth=".7" />
+      <path d="M67 50h10 M67 164H40 M67 277l17-4" stroke="#535456" strokeWidth="4.3" strokeLinecap="round" />
       {sockets.map(({ x, angle, position }, i) => {
         const bulb = bulbs[i];
         const on = bulb?.available && bulb.status === "on";
@@ -44,7 +44,7 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
         const brightness = level?.kind === "range" ? (level.value ?? 100) : 100;
         const beamId = id + "-beam-" + i;
         return (
-          <g key={position} transform={`translate(${x} ${49 + 98 * i}) rotate(${angle})`}>
+          <g key={position} transform={`translate(${x} ${56 + 112 * i}) rotate(${angle})`}>
             {on && (
               <g className="dd-light-beam" opacity={0.28 + (0.72 * brightness) / 100}>
                 <defs>
@@ -144,6 +144,54 @@ function BulbColourPicker({
   );
 }
 
+function BulbDimmer({
+  level,
+  lit,
+  send,
+}: {
+  level: Extract<Control, { kind: "range" }>;
+  lit: boolean;
+  send: (control: Control, value: number) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const [submitted, setSubmitted] = useState<{ level: typeof level; value: number } | null>(null);
+  const percent = draft ?? (submitted?.level === level ? submitted.value : level.value);
+  async function commit(value: number) {
+    const willBeLit = value > 0;
+    if (value !== level.value || lit !== willBeLit) {
+      if (await send(level, value)) setSubmitted({ level, value });
+    }
+    setDraft(null);
+  }
+  return (
+    <div className="dd-dimmer">
+      <Sun size={15} aria-hidden="true" />
+      <input
+        aria-label="Brightness"
+        aria-valuetext={percent == null ? "Unknown brightness" : percent + "%"}
+        type="range"
+        min={level.min}
+        max={level.max}
+        step={level.step}
+        value={percent ?? level.min}
+        onInput={(e) => setDraft(e.currentTarget.valueAsNumber)}
+        onPointerCancel={() => setDraft(null)}
+        ref={(input) => {
+          if (!input) return;
+          // Let the browser finish the drag before committing its final value.
+          input.onchange = () => {
+            if (!input.matches(":disabled")) void commit(input.valueAsNumber);
+          };
+          return () => {
+            input.onchange = null;
+          };
+        }}
+      />
+      <span>{percent == null ? "—" : percent + "%"}</span>
+    </div>
+  );
+}
+
 function BulbControls({
   device,
   index,
@@ -158,8 +206,6 @@ function BulbControls({
   const { position, x } = sockets[index]!;
   const { busy, notice, send } = useDeviceCommand(device, refresh);
   const [editingTemperature, setEditingTemperature] = useState(false);
-  const [brightness, setBrightness] = useState<number | null>(null);
-  const pendingLevel = useRef<number | null>(null);
   const heading = useId();
   const power = device.controls.find((c) => c.kind === "power");
   const level = device.controls.find(
@@ -178,13 +224,7 @@ function BulbControls({
       ? (scene ?? (temp?.value ? temp.value + " K" : null))
       : null;
   const disabled = !device.available || stale || busy;
-  const percent = brightness ?? level?.value;
-  async function commitBrightness() {
-    const next = pendingLevel.current;
-    pendingLevel.current = null;
-    if (level && next !== null && next !== level.value && !disabled) await send(level, next);
-    setBrightness(null);
-  }
+  const whiteKelvin = temp && Math.max(temp.min, Math.min(temp.max, 2700));
   return (
     <>
       <button
@@ -219,30 +259,19 @@ function BulbControls({
           )}
         </header>
         <fieldset className="dd-socket-tools" disabled={disabled} aria-label={position + " bulb controls"}>
-          {level && (
-            <label className="dd-dimmer">
-              <Sun size={15} aria-hidden="true" />
-              <input
-                aria-label="Brightness"
-                type="range"
-                min={level.min}
-                max={level.max}
-                step={level.step}
-                value={percent ?? level.min}
-                onChange={(e) => {
-                  pendingLevel.current = e.currentTarget.valueAsNumber;
-                  setBrightness(pendingLevel.current);
-                }}
-                onPointerUp={() => void commitBrightness()}
-                onKeyUp={() => void commitBrightness()}
-                onBlur={() => void commitBrightness()}
-                onPointerCancel={() => {
-                  pendingLevel.current = null;
-                  setBrightness(null);
-                }}
-              />
-              <span>{percent == null ? "—" : percent + "%"}</span>
-            </label>
+          {level && <BulbDimmer level={level} lit={lit} send={send} />}
+          {(temp || rgb) && (
+            <button
+              type="button"
+              className="dd-white-reset"
+              title={whiteKelvin ? `Warm white · ${whiteKelvin} K` : "White"}
+              onClick={() => {
+                if (temp && whiteKelvin) void send(temp, whiteKelvin);
+                else if (rgb) void send(rgb, "#ffffff");
+              }}
+            >
+              {whiteKelvin ? "Warm white" : "White"}
+            </button>
           )}
           {temp && (
             <button
@@ -264,11 +293,8 @@ function BulbControls({
             />
           )}
         </fieldset>
-        {notice.text && (
-          <span
-            className={notice.error ? "dd-socket-error" : "dd-sr-only"}
-            role={notice.error ? "alert" : "status"}
-          >
+        {notice.text && !notice.error && (
+          <span className="dd-sr-only" role="status">
             {notice.text}
           </span>
         )}
@@ -281,6 +307,11 @@ function BulbControls({
           </Modal>
         )}
       </article>
+      {notice.error && (
+        <p className="dd-socket-error" role="alert" style={{ gridRow: 5 + index }}>
+          {position} bulb · {notice.text}
+        </p>
+      )}
     </>
   );
 }

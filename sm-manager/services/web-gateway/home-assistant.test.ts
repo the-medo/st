@@ -50,7 +50,19 @@ test("maps device capabilities, renamed entities and washer controls to current 
   const view = dashboardDevices(devices, entities, snapshot());
   const command = (device: string, control: string, value?: unknown) =>
     deviceCommand(view, { device, control, value });
-  expect(command("bulb", "brightness", 20).service_data).toEqual({ brightness_pct: 20 });
+  expect(view.find((d) => d.card.id === "bulb")?.card.controls.find((c) => c.key === "brightness")).toMatchObject({
+    min: 0,
+    max: 100,
+  });
+  expect(command("bulb", "brightness", 0)).toMatchObject({
+    service: "turn_off",
+    target: { entity_id: "light.spot" },
+    service_data: {},
+  });
+  expect(command("bulb", "brightness", 1).service_data).toEqual({ brightness_pct: 1 });
+  expect(command("bulb", "brightness", 100).service_data).toEqual({ brightness_pct: 100 });
+  expect(() => command("bulb", "brightness", -1)).toThrow();
+  expect(() => command("bulb", "brightness", 101)).toThrow();
   expect(command("bulb", "color", "#123456").service_data).toEqual({ rgb_color: [18, 52, 86] });
   expect(command("bulb", "temperature", 3000).service_data).toEqual({ color_temp_kelvin: 3000 });
   expect(command("fan", "speed", "50").service_data).toEqual({ percentage: 50 });
@@ -132,6 +144,20 @@ test("washer readings preserve the source units and change times independently",
 test("household gateway reads HA and sends only the selected device command", async () => {
   const calls: unknown[] = [];
   let rejectWizCommand = false;
+  let lightState = "on";
+  let lightBrightness = 128;
+  let lightUpdated = Date.now() - 60000;
+  const states = () =>
+    snapshot().map((s) =>
+      s.entity_id === "light.spot"
+        ? {
+            ...s,
+            state: lightState,
+            last_updated: new Date(lightUpdated).toISOString(),
+            attributes: { ...s.attributes, brightness: lightState === "on" ? lightBrightness : undefined },
+          }
+        : s,
+    );
   const ha = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -150,7 +176,7 @@ test("household gateway reads HA and sends only the selected device command", as
           return;
         }
         const result =
-          m.type === "get_states" ? snapshot() : m.type === "config/entity_registry/list" ? entities : devices;
+          m.type === "get_states" ? states() : m.type === "config/entity_registry/list" ? entities : devices;
         if (m.type === "call_service") {
           calls.push(m);
           if (rejectWizCommand) {
@@ -232,6 +258,35 @@ test("household gateway reads HA and sends only the selected device command", as
     const rejected = await send("power", true);
     expect(rejected.status).toBe(502);
     expect(await rejected.json()).toMatchObject({ error: expect.stringContaining("WiZ app’s Security settings") });
+    const brightness = async () => {
+      const current = (await (await fetch(url)).json()) as {
+        devices: { id: string; controls: { key: string; value: unknown }[] }[];
+      };
+      return current.devices.find((d) => d.id === "bulb")?.controls.find((c) => c.key === "brightness")?.value;
+    };
+    lightState = "off";
+    expect(await brightness()).toBe(50);
+    expect((await send("brightness", 0)).status).toBe(502);
+    expect(await brightness()).toBe(50);
+    rejectWizCommand = false;
+    expect((await send("brightness", 0)).status).toBe(200);
+    expect(await brightness()).toBe(0);
+    // A late pre-command poll must not replace the explicit zero.
+    lightState = "on";
+    expect(await brightness()).toBe(0);
+    lightState = "off";
+    expect(await brightness()).toBe(0);
+    expect((await send("power", true)).status).toBe(200);
+    lightState = "on";
+    lightUpdated = Date.now();
+    expect(await brightness()).toBe(50);
+    expect((await send("brightness", 100)).status).toBe(200);
+    lightBrightness = 255;
+    lightUpdated = Date.now();
+    expect(await brightness()).toBe(100);
+    expect((await send("power", false)).status).toBe(200);
+    lightState = "off";
+    expect(await brightness()).toBe(100);
     expect((await deviceDashboardRequest(new Request(url), join(dir, "missing"))).status).toBe(503);
   } finally {
     gateway.stop(true);
