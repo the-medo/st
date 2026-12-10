@@ -128,6 +128,7 @@ test("washer readings preserve the source units and change times independently",
 
 test("household gateway reads HA and sends only the selected device command", async () => {
   const calls: unknown[] = [];
+  let rejectWizCommand = false;
   const ha = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -147,7 +148,24 @@ test("household gateway reads HA and sends only the selected device command", as
         }
         const result =
           m.type === "get_states" ? snapshot() : m.type === "config/entity_registry/list" ? entities : devices;
-        if (m.type === "call_service") calls.push(m);
+        if (m.type === "call_service") {
+          calls.push(m);
+          if (rejectWizCommand) {
+            ws.send(
+              JSON.stringify({
+                id: m.id,
+                type: "result",
+                success: false,
+                error: {
+                  code: "home_assistant_error",
+                  translation_domain: "wiz",
+                  translation_key: "communication_error",
+                },
+              }),
+            );
+            return;
+          }
+        }
         ws.send(JSON.stringify({ id: m.id, type: "result", success: true, result }));
       },
     },
@@ -207,6 +225,10 @@ test("household gateway reads HA and sends only the selected device command", as
       arranged: true,
     });
     expect(calls).toHaveLength(1);
+    rejectWizCommand = true;
+    const rejected = await send("power", true);
+    expect(rejected.status).toBe(502);
+    expect(await rejected.json()).toMatchObject({ error: expect.stringContaining("WiZ app’s Security settings") });
     expect((await deviceDashboardRequest(new Request(url), join(dir, "missing"))).status).toBe(503);
   } finally {
     gateway.stop(true);

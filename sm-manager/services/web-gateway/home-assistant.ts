@@ -328,8 +328,19 @@ async function exchange(configPath: string, command?: CommandInput) {
           );
         }
         if (msg.type !== "result") return;
-        if (!msg.success)
-          return fail(msg.id === 4 ? new RequestError(502, "Home Assistant declined the command.") : undefined);
+        if (!msg.success) {
+          if (msg.id !== 4) return fail();
+          const wizCommunicationError =
+            msg.error?.translation_domain === "wiz" && msg.error.translation_key === "communication_error";
+          return fail(
+            new RequestError(
+              502,
+              wizCommunicationError
+                ? "WiZ command failed. Check local control in the WiZ app’s Security settings."
+                : "Home Assistant declined the command.",
+            ),
+          );
+        }
         if (msg.id === 4) return complete([]);
         if (msg.id === 1) devices = msg.result;
         if (msg.id === 2) entities = msg.result;
