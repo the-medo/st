@@ -4187,6 +4187,12 @@ Alert rows of the table above from the `--droplet-*` roles in `src/styles.css`.
   active tab and final review. Its numbered write-in row uses the card's text field.
   Checkbox questions accept selected options and typed text together. The terminal's
   Next or Submit row advances only after S.T. verifies the selections and typed answer.
+- Codex questions keep each wrapped label with its description at narrow pane widths.
+  The collapsed queue opens with the shortcut above the composer. After answering, the
+  card uses the next question's main-prompt shortcut to return focus to the composer.
+- Antigravity's saved write-in appears in the question's text field when revisiting a step.
+  Sending the displayed preview unchanged keeps the full native answer. An edit replaces
+  the saved answer after the card checks the native field and the selected options.
 - An option's preview (#1212): Claude Code draws AskUserQuestion's `preview` in a box beside its
   menu for the option under its cursor only, and its session file has no copy until the answer, so
   the card shows that box's text (`option_preview`, read off the screen) under that option, in line

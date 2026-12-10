@@ -1,7 +1,7 @@
 /** GJC transcript identity is published by its lifecycle extension; shared terminal/store helpers are also used by omp. */
 
 import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
-import nodePath, { join, type PlatformPath } from "node:path";
+import nodePath, { join } from "node:path";
 
 import { readGjcNativeBinding, validatedGjcNativeTranscript } from "./gjc-native.ts";
 import { darwinTerminal } from "./darwin-process.ts";
@@ -115,7 +115,7 @@ export function forgetGjcPane(paneId: string): void {
  * platform's own rules decide: a Windows path comes with backslashes and a drive letter whose
  * case means nothing, and a prefix test would take `sessions-evil` or a `..` for the store.
  */
-export function storeRelative(root: string, file: string, paths: PlatformPath = nodePath): string[] | null {
+export function storeRelative(root: string, file: string, paths: typeof nodePath.posix = nodePath): string[] | null {
   const relative = paths.relative(root, file);
   // another drive or share comes back absolute
   if (relative === "" || paths.isAbsolute(relative)) return null;
@@ -187,7 +187,7 @@ export function transcriptHeader(path: string): { cwd: string; version: unknown 
  * links are followed. `depth` is where sessions sit: 2 for `<cwd>/<id>.jsonl`, 1 for a session
  * directory of omp's own holding `<id>.jsonl`.
  */
-export function gjcSessionFile(root: string, path: string, paths: PlatformPath = nodePath, depth: 1 | 2 = 2): string | null {
+export function gjcSessionFile(root: string, path: string, paths: typeof nodePath.posix = nodePath, depth: 1 | 2 = 2): string | null {
   const parts = path.endsWith(".jsonl") ? storeRelative(root, path, paths) : null;
   if (!parts) return null;
   if (parts.length === depth) return path;

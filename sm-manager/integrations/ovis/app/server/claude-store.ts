@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { constants, type Dirent } from "node:fs";
 import { lstat, open, readFile, readdir, readlink, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import nodePath, { basename, dirname, isAbsolute, join, type PlatformPath } from "node:path";
+import nodePath, { basename, dirname, isAbsolute, join } from "node:path";
 import { directoryKey, withoutVerbatimPrefix } from "./codex.ts";
 import { darwinStartTime, sysctlCall } from "./darwin-process.ts";
 import { recentProcessTable } from "./gjc-runtime.ts";
@@ -157,7 +157,7 @@ export function configDirInPsLine(text: string): string | null {
  * one case. Past the drive letter case is kept: a case-sensitive directory's `.claude-Work` is
  * another store than `.claude-work`, and both go to the ambiguity check.
  */
-export function claudeStoreKey(store: string, id: { dev: bigint; ino: bigint } | null, paths: PlatformPath = nodePath): string {
+export function claudeStoreKey(store: string, id: { dev: bigint; ino: bigint } | null, paths: typeof nodePath.posix = nodePath): string {
   return id !== null && id.ino !== 0n ? `${id.dev}:${id.ino}` : directoryKey(paths.resolve(withoutVerbatimPrefix(store)));
 }
 

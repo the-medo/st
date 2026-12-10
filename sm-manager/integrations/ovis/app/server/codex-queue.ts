@@ -1,6 +1,6 @@
 import type { QueuedQuestion } from "./codex.ts";
 import type { InteractivePrompt } from "../shared/protocol.ts";
-import { ANSI_RE, cleanLine, findLastIndex, finishPrompt, normalizeText, own, publicPrompt, type ParsedPrompt } from "./dialogs/shared.ts";
+import { ANSI_RE, cleanLine, findLastIndex, finishPrompt, isDivider, normalizeText, own, publicPrompt, type ParsedPrompt } from "./dialogs/shared.ts";
 import { CODEX_ASYNC_ASK_HINT_RE, CODEX_QUEUE_HEADER_RE } from "./dialogs/codex.ts";
 import { sameText } from "./dialogs/omo.ts";
 
@@ -11,17 +11,24 @@ const CODEX_QUEUE_COUNT_RE = /^\?\s*(\d+)\s+questions?\b/;
  * (alt+↑ then opens nothing, checked on Codex 0.156.1), and an open question (its "enter submit …
  * skip" hint) or an approval under the queue holds the input itself.
  */
-export function queuedQuestionCount(screen: string): number {
-  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine).filter(Boolean);
+export function codexQuestionQueue(screen: string): { count: number; openKey: string | null } | null {
+  const lines = screen.replace(ANSI_RE, "").split(/\r?\n/).map(cleanLine).filter((line) => line && !isDivider(line));
   const header = findLastIndex(lines, (line) => CODEX_QUEUE_HEADER_RE.test(line));
   // the queue sits right above the main prompt and its status line
-  if (header < 0 || lines.length - header > 16) return 0;
-  if (lines.slice(header).some((line) => /^↳\s/.test(line) || /Messages to be submitted/i.test(line) || CODEX_ASYNC_ASK_HINT_RE.test(line))) return 0;
+  if (header < 0 || lines.length - header > 16) return null;
+  if (lines.slice(header).some((line) => /^↳\s/.test(line) || /Messages to be submitted/i.test(line) || CODEX_ASYNC_ASK_HINT_RE.test(line))) return null;
   const at = lines.findIndex((line, index) => index > header && index <= header + 7 && CODEX_QUEUE_COUNT_RE.test(line));
   // (the main prompt, not a numbered menu row the parser did not recognise; Codex 0.164 draws
   // the main prompt as » at Ultra reasoning effort, numbered menu rows keep ›)
-  if (at < 0 || !/\bto answer$/i.test(lines[at + 1] ?? "") || !/^[›»]\s(?!\d+\.)/.test(lines[at + 2] ?? "")) return 0;
-  return Number(lines[at]!.match(CODEX_QUEUE_COUNT_RE)![1]);
+  if (at < 0 || !/\bto answer$/i.test(lines[at + 1] ?? "") || !/^[›»]\s(?!\d+\.)/.test(lines[at + 2] ?? "")) return null;
+  const hint = lines[at + 1]!;
+  const openKey = /^shift\s*\+\s*←\s+to answer$/i.test(hint) ? "shift+left"
+    : /^alt\s*\+\s*↑\s+to answer$/i.test(hint) ? "alt+up" : null;
+  return { count: Number(lines[at]!.match(CODEX_QUEUE_COUNT_RE)![1]), openKey };
+}
+
+export function queuedQuestionCount(screen: string): number {
+  return codexQuestionQueue(screen)?.count ?? 0;
 }
 
 export interface QueueFront { question: string; options: string[] }
@@ -47,7 +54,7 @@ function queuedPrompt(count: number, unanswered: QueuedQuestion[], front: QueueF
 }
 
 export function codexQueuedPrompt(screen: string, unanswered: QueuedQuestion[], front: QueueFront | null = null): InteractivePrompt | null {
-  const count = queuedQuestionCount(screen);
-  const queued = count > 0 ? queuedPrompt(count, unanswered, front) : null;
+  const queue = codexQuestionQueue(screen);
+  const queued = queue?.openKey && queue.count > 0 ? queuedPrompt(queue.count, unanswered, front) : null;
   return queued ? publicPrompt(queued) : null;
 }

@@ -951,6 +951,35 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
     ]);
   });
 
+  test("keeps a wrapped Codex question and each option’s label and description together", () => {
+    const prompt = parseInteractivePrompt("codex", `
+› Earlier message
+• Earlier reply
+
+  Question 2/3 (2 unanswered)
+  Which parts of the garden should we water
+  before the first frost?
+
+  › 1. Raised beds     Soak the soil deeply
+                       before the freeze.
+    2. Established     Water the root zone
+       fruit trees     after sunset.
+    3. None of the above  Add details in notes (tab).
+  tab to add notes
+  enter to submit answer
+  ←/→ to navigate questions
+  esc to interrupt
+`);
+    expect(prompt).toMatchObject({
+      title: "Question 2 of 3", question: "Which parts of the garden should we water before the first frost?",
+      can_step_back: true, can_step_next: true,
+      options: [
+        { label: "Raised beds", description: "Soak the soil deeply before the freeze." },
+        { label: "Established fruit trees", description: "Water the root zone after sunset." },
+      ],
+    });
+  });
+
   test("parses the last of several Codex 0.156 questions and its folder trust prompt", () => {
     const last = parseInteractivePrompt("codex", `
   Question 2/2 (1 unanswered)
@@ -1168,6 +1197,15 @@ Press enter to confirm or esc to cancel
     };
     const shown = Object.fromEntries(Object.entries(screens).map(([name, screen]) => [name, [codexQueuedPrompt(screen, asked) !== null, codexQuestionsCollapsed(screen)]]));
     expect(shown).toEqual({ collapsed: [true, true], queuedMessage: [false, false], somethingBelow: [false, false], noHint: [false, false], numberedRow: [false, false], none: [false, false] });
+  });
+
+  test("reads the captured Codex 0.167 queue and leaves an unknown open shortcut to the terminal", () => {
+    const captured = readFileSync(new URL("./fixtures/herdr-core-cards/codex-question-queued-0.167.0.txt", import.meta.url), "utf8");
+    const questions = [{ key: "call:0", title: "Which color?", options: ["red", "blue"] }];
+    expect(codexQueuedPrompt(captured, questions)?.question).toBe("Which color?");
+    const unknown = captured.replace("shift+←", "f9");
+    expect(codexQueuedPrompt(unknown, questions)).toBeNull();
+    expect(codexQuestionsCollapsed(unknown)).toBe(true);
   });
 
   test("Ultra's » main prompt still sits under the queue, while a numbered row there does not", () => {
@@ -1459,7 +1497,8 @@ Press enter to continue
 
 • 알겠습니다.
 
-Which accelerator?
+Which accelerator should we use
+for local tests?
 
 › 1. CUDA
   2. CPU
@@ -1468,7 +1507,7 @@ Which accelerator?
 enter submit   ctrl + ] skip
 option 1/3   shift + → main prompt
 `);
-    expect(prompt).toMatchObject({ kind: "question", question: "Which accelerator?", custom_option_index: 2 });
+    expect(prompt).toMatchObject({ kind: "question", question: "Which accelerator should we use for local tests?", custom_option_index: 2 });
     expect(labels(prompt)).toEqual(["CUDA", "CPU"]);
   });
 
@@ -1478,7 +1517,8 @@ option 1/3   shift + → main prompt
 
 • 알겠습니다.
 
-Which backend?
+Which backend should we use
+for local tests?
 
 › 1. CUDA
   2. CPU
@@ -1486,7 +1526,7 @@ Which backend?
 
 tab to add notes | enter to submit answer | esc to interrupt
 `);
-    expect(prompt).toMatchObject({ kind: "question", question: "Which backend?", custom_option_index: 2 });
+    expect(prompt).toMatchObject({ kind: "question", question: "Which backend should we use for local tests?", custom_option_index: 2 });
     expect(labels(prompt)).toEqual(["CUDA", "CPU"]);
   });
 });
@@ -5045,6 +5085,41 @@ ${omoRule}
     });
   });
 
+  test.each(["replace", "keep", "remove", "editor changed", "clearing failed"])("Antigravity revisited write-in — %s", async (action) => {
+    const saved = "Custom Jest runner with local plugins";
+    const preview = action === "keep" ? "Custom Jest runner…" : saved;
+    const multi = action === "remove";
+    const menu = [
+      "Question", "────────────────────────────────────", "", "Question 1/2: Which runner?", "",
+      `  1. ${multi ? "[x] " : ""}Bun test`, `  2. ${multi ? "[ ] " : ""}Vitest`, `> 3. ✓ ${preview}`, "",
+      `↑/↓ Navigate · → Next · ${multi ? "space Toggle · " : ""}enter Write-in · esc Skip`,
+    ].join("\n");
+    const editor = (text: string) => menu.replace(/↑\/↓ Navigate[^\n]*$/, `Your answer:\n> ${text}\n\nenter Submit · esc Back`);
+    await withPane("agy", "blocked", menu, async (pane) => {
+      const prompt = (await card())!;
+      expect(prompt.default_custom_text).toBe(preview);
+      let value = action === "editor changed" ? "Unsaved terminal edit" : saved;
+      let submitted: string | null = null;
+      pane.onSent = (sent) => {
+        if (sent === "enter" && pane.sent.length > 1) submitted = value;
+        if (sent === "ctrl+u" && action !== "clearing failed") value = "";
+        if (sent.startsWith("text:")) value += sent.slice(5);
+        pane.screen = editor(value);
+      };
+      const target = action === "keep" ? preview : "Playwright";
+      const outcome = await answer(prompt.id, multi ? { option_indices: [0] } : { custom_text: target });
+      if (action === "editor changed" || action === "clearing failed") {
+        expect(outcome).toEqual({ status: 409, code: "prompt_changed" });
+        expect(submitted).toBeNull();
+        expect(pane.sent).toEqual(action === "editor changed" ? ["enter"] : ["enter", "ctrl+e", "ctrl+u"]);
+      } else {
+        expect(outcome.status).toBe(200);
+        expect(submitted).toBe(multi ? "" : action === "keep" ? saved : target);
+        if (action === "keep") expect(pane.sent).toEqual(["enter", "enter"]);
+      }
+    });
+  });
+
   test("answers an Antigravity tool confirmation by navigating to the chosen option and refuses a changed command", async () => {
     const draw = (command: string, cursor: 0 | 1 | 2) => [
       "Run Command",
@@ -7027,8 +7102,8 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
   });
 
   test('answers a managed collapsed question from indexed history with no rollout file', async () => {
-    const collapsed = '\n• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    alt+↑ to answer\n› Ask Codex to do anything\n';
-    const opened = (question: string, at = 0) => `\n• Queued follow-up inputs\n  ${question}\n  ${at === 0 ? '›' : ' '} 1. Active\n  ${at === 1 ? '›' : ' '} 2. All\n    3. Other\n  enter submit   ctrl+] skip   alt+↓ main prompt\n`;
+    const collapsed = '\n• WAITING\n• Queued follow-up inputs\n  ? 1 question · 8s\n    shift+← to answer\n─────────────────────────\n› Ask Codex to do anything\n';
+    const opened = (question: string, at = 0) => `\n• Queued follow-up inputs\n  ${question}\n  ${at === 0 ? '›' : ' '} 1. Active\n  ${at === 1 ? '›' : ' '} 2. All\n    3. Other\n  enter submit   ctrl+] skip   shift + → main prompt\n`;
     await withPane('codex', 'blocked', collapsed, async (pane) => {
       pane.cwd = pane.root;
       const id = '00000000-0000-4000-8000-000000000001';
@@ -7051,18 +7126,18 @@ Enter to select · ↑/↓ to navigate · Esc to cancel
         const queued = (await card(pane.root))!;
         expect(queued).toMatchObject({ question: 'Which default?', queued: 'collapsed' });
         // A different question now owns the input: never submit the old answer.
-        pane.onSent = (sent) => { pane.screen = sent === 'alt+down' ? collapsed : opened('A different question?'); };
+        pane.onSent = (sent) => { pane.screen = sent === 'shift+right' ? collapsed : opened('A different question?'); };
         expect((await answer(queued.id, { option_index: 1 }, { codexHome: pane.root })).status).toBe(409);
-        expect(pane.sent).toEqual(['alt+up', 'alt+down']);
+        expect(pane.sent).toEqual(['shift+left', 'shift+right']);
         pane.sent.length = 0;
         const current = (await card(pane.root))!;
         pane.onSent = (sent) => {
-          if (sent === 'alt+up') pane.screen = opened('Which default?');
+          if (sent === 'shift+left') pane.screen = opened('Which default?');
           if (sent === 'down') pane.screen = opened('Which default?', 1);
           if (sent === 'enter') pane.screen = '› Ask Codex to do anything\n';
         };
         expect(await answer(current.id, { option_index: 1 }, { codexHome: pane.root })).toEqual({ status: 200, code: undefined });
-        expect(pane.sent).toEqual(['alt+up', 'down', 'enter']);
+        expect(pane.sent).toEqual(['shift+left', 'down', 'enter']);
       } finally {
         for (const [key, value] of Object.entries(previous)) {
           if (value === undefined) delete process.env[key]; else process.env[key] = value;

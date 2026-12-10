@@ -6,6 +6,7 @@ import {
   PROMPT_LINE_RE,
   SOLID_RULE_RE,
   cleanLine,
+  editorRowsMatch,
   findLastIndex,
   finishPrompt,
   isDivider,
@@ -16,6 +17,8 @@ import {
   own,
   screenWidth,
   wrapped,
+  type AgyEditorDraft,
+  type AnswerStep,
   type CardWords,
   type ParsedPrompt,
   type PromptDraft,
@@ -183,7 +186,7 @@ export function agyAmendWaits(screen: string): boolean {
  * The open `Write-in...` editor: its `Your answer:` label (the nearest above the hint, however many rows a long answer
  * wraps onto) and the text it holds, the rows under the label joined with their `> ` taken off.
  */
-function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: number; text: string } | null {
+function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: number; rows: string[] } | null {
   const lines = screen.replace(ANSI_RE, "").split(/\r?\n/);
   const shown = lines.map(cleanLine).filter(Boolean);
   if (!shown.slice(-8).some((_, at, tail) => AGY_WRITE_IN_HINT_RE.test(tail.slice(at, at + 3).join(" ")))) return null;
@@ -193,16 +196,21 @@ function agyWriteInEditor(screen: string): { lines: string[]; answerIndex: numbe
   if (answerIndex < 0) return null;
   const rows = lines.slice(answerIndex + 1, hintIndex).map(cleanLine).filter(Boolean);
   if (rows.length === 0 || !rows[0]!.startsWith(">")) return null;
-  return { lines, answerIndex, text: [rows[0]!.slice(1), ...rows.slice(1)].join(" ") };
+  return { lines, answerIndex, rows: [rows[0]!.replace(/^> ?/, ""), ...rows.slice(1)] };
 }
 
-/**
- * The editor wraps a long answer onto rows of its own, so the two are compared without their whitespace.
- */
-export function agyCustomEditorMatches(screen: string, expected: ParsedPrompt, checked: ReadonlySet<number>, draft: string): boolean {
+/** Check both the native field and the question that owns it before changing or submitting it. */
+export function agyCustomEditorMatches(screen: string, expected: ParsedPrompt, checked: ReadonlySet<number>, draft: AgyEditorDraft): boolean {
   if (expected.responder !== "agy-question" || expected.customMenuIndex === null) return false;
   const editor = agyWriteInEditor(screen);
-  if (!editor || editor.text.replace(/\s/g, "") !== draft.replace(/\s/g, "")) return false;
+  if (!editor) return false;
+  if (draft === "saved") {
+    const preview = expected.default_custom_text;
+    if (!preview) return false;
+    const value = normalizeText(editor.rows.join(" "));
+    const clipped = preview.match(/^(.+?)(?:…|\.{3})$/);
+    if (!editorRowsMatch(editor.rows, preview) && value !== preview && !(clipped && value.startsWith(clipped[1]!))) return false;
+  } else if (!editorRowsMatch(editor.rows, draft.text)) return false;
   const { lines, answerIndex } = editor;
   const syntheticHint = [
     "↑/↓ Navigate",
@@ -309,9 +317,6 @@ export function parseAgyQuestion(screen: string): ParsedPrompt | null {
   const navigates = back || next;
   const title = total > 1 ? own("Question {n} of {total}", { n: String(n), total: String(total) }) : own("Question");
 
-  // When a write-in was already saved on a revisited question, Enter reopens a prefilled editor, so omit custom_option_index
-  // rather than appending onto the saved text; all ordinary choices and Back/Next navigation remain directly usable.
-  const customIndex = writeInFresh ? choices.length : null;
   const draft: PromptDraft = {
     kind: "question",
     title,
@@ -319,12 +324,38 @@ export function parseAgyQuestion(screen: string): ParsedPrompt | null {
     body: null,
     options: choices.map((row) => ({ label: row.label, description: null })),
     multi_select: multi,
-    ...(multi && writeInFresh ? { checks_with_text: true as const } : {}),
-    custom_option_index: customIndex,
+    ...(multi ? { checks_with_text: true as const } : {}),
+    custom_option_index: choices.length,
+    ...(writeInAnswered ? { default_custom_text: writeIn.label } : {}),
     ...(answeredIndex >= 0 ? { default_option_index: answeredIndex } : {}),
     ...(checked.length > 0 ? { default_option_indices: checked } : {}),
     ...(back ? { can_step_back: true } : {}),
     ...(next ? { can_step_next: true } : {}),
+  };
+  const stepsForAnswer = (text: string | null, picked: number[] = checked): AnswerStep[] => {
+    const want = new Set(picked);
+    const keys: string[] = [];
+    let cursor = selectedIndex;
+    for (const index of choices.keys()) {
+      if (want.has(index) === checked.includes(index)) continue;
+      keys.push(...navigationKeys(index - cursor), KEY.space);
+      cursor = index;
+    }
+    if (text === null && !writeInAnswered) {
+      // Enter on the write-in opens the field. Submit checks from an ordinary row.
+      if (cursor === choices.length) keys.push(KEY.up);
+      return keySteps([...keys, KEY.enter]);
+    }
+    const steps = keySteps([...keys, ...navigationKeys(choices.length - cursor), KEY.enter]);
+    const replacement = (text ?? "").replace(/\s*\r?\n\s*/g, " ").trim();
+    if (writeInAnswered && replacement === writeIn.label) {
+      // The menu can abbreviate a long answer. Submit the full native field untouched.
+      return [...steps, { keys: [KEY.enter], agyEditor: "saved" }];
+    }
+    if (writeInAnswered) steps.push({ keys: ["ctrl+e", "ctrl+u"], agyEditor: "saved" });
+    if (replacement) steps.push({ text: replacement, agyEditor: { text: "" } });
+    steps.push({ keys: [KEY.enter], agyEditor: { text: replacement } });
+    return steps;
   };
   const internal: Parameters<typeof finishPrompt>[2] = {
     ...(navigates ? { nativeSteps: { identity: `agy:${total}`, index: at, count: total, next: KEY.right, previous: KEY.left } } : {}),
@@ -332,44 +363,10 @@ export function parseAgyQuestion(screen: string): ParsedPrompt | null {
     menuLabels: namedRows.map((row) => row.label),
     selectedIndex,
     checkedOptionIndices: checked,
-    customMenuIndex: customIndex,
+    customMenuIndex: choices.length,
     rejectWithEscapeIndex: null,
-    ...(writeInFresh ? {
-      customSteps: (text: string, picked?: number[]) => {
-        const normalized = text.replace(/\s*\r?\n\s*/g, " ").trim();
-        const keys: string[] = [];
-        let cursor = selectedIndex;
-        if (multi && picked !== undefined) {
-          const want = new Set(picked);
-          for (const index of choices.keys()) {
-            if (want.has(index) === checked.includes(index)) continue;
-            keys.push(...navigationKeys(index - cursor), KEY.space);
-            cursor = index;
-          }
-        }
-        keys.push(...navigationKeys(choices.length - cursor), KEY.enter);
-        return [
-          ...keySteps(keys),
-          { text: normalized },
-          ...keySteps([KEY.enter]),
-        ];
-      },
-    } : {}),
-    ...(multi ? {
-      multiSteps: (picked: number[]) => {
-        const want = new Set(picked);
-        let cursor = selectedIndex;
-        const keys: string[] = [];
-        for (const index of choices.keys()) {
-          if (want.has(index) === checked.includes(index)) continue;
-          keys.push(...navigationKeys(index - cursor), KEY.space);
-          cursor = index;
-        }
-        // Enter on Write-in... opens the inline text input instead of submitting the checked choices.
-        if (cursor === choices.length) keys.push(KEY.up);
-        return keySteps([...keys, KEY.enter]);
-      },
-    } : {}),
+    customSteps: stepsForAnswer,
+    ...(multi ? { multiSteps: (picked: number[]) => stepsForAnswer(null, picked) } : {}),
   };
   const hashed = { can_step_back: undefined, can_step_next: undefined, default_option_index: undefined };
   const parsed = finishPrompt("agy", draft, internal, hashed);

@@ -72,7 +72,8 @@ test("reads a revisited multi-question prompt with a confirmed write-in preview"
   expect(prompt).not.toBeNull();
   expect(prompt.title).toBe("Question 1 of 2");
   expect(prompt.options.map((option) => option.label)).toEqual(["Bun test", "Vitest"]);
-  expect(prompt.custom_option_index).toBeNull();
+  expect(prompt.custom_option_index).toBe(2);
+  expect(prompt.default_custom_text).toBe("Custom Jest runner");
   expect(prompt.can_step_next).toBe(true);
 });
 
@@ -105,7 +106,7 @@ test("ticks rows and types a write-in in one answer on Antigravity 1.5.6's multi
   expect(prompt.checks_with_text).toBe(true);
   expect(prompt.options.map((option) => option.label)).toEqual(["(Recommended) Desktop", "Mobile", "Web"]);
   // Mobile ticked, then down to Write-in..., Enter opens its field, the text, Enter submits (sent to Antigravity 1.5.6: it answered "Mobile, TV")
-  expect(answerKeys(prompt, { option_indices: [1], custom_text: "TV" })).toEqual([...["down", "space", "down", "down", "enter"].map((key) => ({ keys: [key] })), { text: "TV" }, { keys: ["enter"] }]);
+  expect(answerKeys(prompt, { option_indices: [1], custom_text: "TV" })).toEqual([...["down", "space", "down", "down", "enter"].map((key) => ({ keys: [key] })), { text: "TV", agyEditor: { text: "" } }, { keys: ["enter"], agyEditor: { text: "TV" } }]);
 });
 
 test("gives a multiple choice a new card when its ticks change in the terminal", () => {

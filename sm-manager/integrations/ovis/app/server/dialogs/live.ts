@@ -95,7 +95,7 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   // The menu is still at the bottom. A narrow pane wraps its hint, so the last line alone can
   // be the hint's tail (`cancel`): the lines before it count only when the match runs into
   // the last one, never for a hint that ended above later output (an answered, stale menu).
-  const ends = (re: RegExp): boolean => [1, 2, 3].some((span) =>
+  const ends = (re: RegExp, spans = [1, 2, 3]): boolean => spans.some((span) =>
     re.test(shown.slice(-span).join(" ")) && (span === 1 || !re.test(shown.slice(-span, -1).join(" "))));
   if (prompt.responder.startsWith("pi-questionnaire-")) return true;
   if (prompt.responder === "pi-ask-question" || prompt.responder === "pi-ask-submit") return true;
@@ -109,7 +109,7 @@ export function promptTailIsActive(prompt: ParsedPrompt, screen: string): boolea
   if (prompt.responder === "agy-approval") return agyApprovalTailIsActive(screen);
   if (prompt.responder === "hermes-approval") return true;
   if (prompt.responder === "codex-menu") return ends(CODEX_CONTINUE_HINT_RE);
-  if (prompt.responder === "codex-question") return ends(CODEX_ASK_HINT_RE);
+  if (prompt.responder === "codex-question") return ends(CODEX_ASK_HINT_RE, [1, 2, 3, 4]);
   if (prompt.responder === "codex-async-question") return cleanLines.slice(-4).some((line) => CODEX_ASYNC_ASK_HINT_RE.test(line)) || ends(CODEX_ASYNC_ASK_HINT_RE);
   if (prompt.responder === "claude-question") return ends(CLAUDE_ASK_HINT_RE);
   if (prompt.responder === "claude-submit") return CLAUDE_SUBMIT_TAIL_RE.test(last);
