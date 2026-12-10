@@ -56,6 +56,14 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
         order = body.lampOrder;
         arranged = true;
       }
+      if (body.control === "power") {
+        const target = lampBulbs.find((d) => d.id === body.device);
+        const power = target?.controls.find((c) => c.kind === "power");
+        if (target && power) {
+          target.status = body.value ? "on" : "off";
+          power.value = body.value;
+        }
+      }
       return route.fulfill({ json: { accepted: true } });
     }
     return route.fulfill({
@@ -103,6 +111,16 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     await top.getByRole("switch").click();
     assert.deepEqual((await power).postDataJSON(), { device: "a", control: "power", value: false });
     await top.getByText("Power command sent.").waitFor({ state: "attached" });
+    const topShade = lamp.getByRole("switch", { name: "Top shade" });
+    const beams = lamp.locator(".dd-light-beam");
+    await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
+    assert.equal(await beams.count(), 2);
+    const turnOn = sendToLamp();
+    await topShade.press("Space");
+    assert.deepEqual((await turnOn).postDataJSON(), { device: "a", control: "power", value: true });
+    await lamp.getByRole("switch", { name: "Top shade", checked: true }).waitFor();
+    assert.equal(await beams.count(), 3);
+    assert.equal(await top.getByRole("switch").getAttribute("aria-checked"), "true");
     const dim = sendToLamp();
     await top.getByRole("slider", { name: "Brightness" }).press("ArrowRight");
     assert.deepEqual((await dim).postDataJSON(), { device: "a", control: "brightness", value: 56 });
@@ -121,11 +139,16 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     await arrange.waitFor({ state: "hidden" });
     await page.reload();
     const swapped = sendToLamp();
-    await top.getByRole("switch").click();
+    await topShade.click();
     assert.deepEqual((await swapped).postDataJSON(), { device: "c", control: "power", value: false });
+    await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
+    assert.equal(await beams.count(), 2);
+    lampBulbs[1]!.available = false;
     online = false;
     await page.getByRole("button", { name: "Refresh devices" }).click();
     await panel.getByText("Unavailable").waitFor();
+    assert.equal(await lamp.getByRole("switch", { name: "Middle shade" }).isDisabled(), true);
+    assert.equal(await beams.count(), 1);
     assert.equal(await panel.getByRole("switch", { name: "Power" }).isDisabled(), true);
   } finally {
     await page.unroute(path);

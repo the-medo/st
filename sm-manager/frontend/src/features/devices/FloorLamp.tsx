@@ -5,19 +5,17 @@ import { Modal } from "../../components/Ui";
 import { api } from "../../lib/api";
 import { endpoint, Setting, useDeviceCommand } from "./deviceControls";
 
-const sockets = ["Top", "Middle", "Bottom"] as const;
+const sockets = [
+  { position: "Top", x: 82, angle: -15 },
+  { position: "Middle", x: 37, angle: 15 },
+  { position: "Bottom", x: 92, angle: -15 },
+] as const;
 
 function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
   const id = useId();
   const metal = `url(#${id}-metal)`;
   return (
-    <svg
-      className="dd-lamp-art"
-      viewBox="0 0 142 390"
-      preserveAspectRatio="xMidYMid slice"
-      role="img"
-      aria-label="Black floor lamp with three cylindrical shades, pointing right, left and right"
-    >
+    <svg className="dd-lamp-art" viewBox="0 0 142 390" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
       <defs>
         <linearGradient id={id + "-metal"}>
           <stop stopColor="#25272a" />
@@ -25,6 +23,9 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
           <stop offset=".63" stopColor="#1f2021" />
           <stop offset="1" stopColor="#313335" />
         </linearGradient>
+        <filter id={id + "-soft-edge"} x="-40%" y="-20%" width="180%" height="150%">
+          <feGaussianBlur stdDeviation="1.7" />
+        </filter>
       </defs>
       <g className="dd-guides" fill="none" strokeDasharray="2 4">
         <path d="M92 49H142 M43 147H142 M100 245H142" />
@@ -35,24 +36,30 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
       <ellipse cx="66.5" cy="365" rx="32.5" ry="7" fill={metal} />
       <path d="M64 17h5v348q-2.5 2-5 0z" fill={metal} stroke="#68696a" strokeWidth=".7" />
       <path d="M67 43h10 M67 143H40 M67 242l17-4" stroke="#535456" strokeWidth="4.3" strokeLinecap="round" />
-      {[
-        [82, 49, -15],
-        [37, 147, 15],
-        [92, 245, -15],
-      ].map(([x, y, angle], i) => {
+      {sockets.map(({ x, angle, position }, i) => {
         const bulb = bulbs[i];
         const on = bulb?.available && bulb.status === "on";
-        const rgb = bulb?.controls.find((c) => c.kind === "color");
+        const colour = bulb?.controls.find((c) => c.kind === "color")?.value ?? "#f6f3eb";
+        const level = bulb?.controls.find((c) => c.kind === "range" && c.key === "brightness");
+        const brightness = level?.kind === "range" ? (level.value ?? 100) : 100;
+        const beamId = id + "-beam-" + i;
         return (
-          <g key={i} transform={`translate(${x} ${y}) rotate(${angle})`}>
+          <g key={position} transform={`translate(${x} ${49 + 98 * i}) rotate(${angle})`}>
+            {on && (
+              <g className="dd-light-beam" opacity={0.28 + (0.72 * brightness) / 100}>
+                <defs>
+                  <linearGradient id={beamId} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="17" y2="84">
+                    <stop stopColor={colour} stopOpacity=".95" />
+                    <stop offset=".35" stopColor={colour} stopOpacity=".48" />
+                    <stop offset="1" stopColor={colour} stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <path d="M-10 17h20l18 68h-56z" fill={`url(#${beamId})`} filter={`url(#${id}-soft-edge)`} />
+              </g>
+            )}
             <path d="M-11-18Q0-22 11-18v35q-11 5-22 0z" fill={metal} stroke="#6b6d6e" strokeWidth=".8" />
             <ellipse cy="-18" rx="11" ry="2.5" fill="#555759" />
-            <ellipse
-              cy="17"
-              rx="10.8"
-              ry="2.5"
-              fill={on ? (rgb?.kind === "color" && rgb.value) || "#b7b7ad" : "#1d1f20"}
-            />
+            <ellipse cy="17" rx="10.8" ry="2.5" fill={on ? colour : "#1d1f20"} />
           </g>
         );
       })}
@@ -62,15 +69,16 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
 
 function BulbControls({
   device,
-  position,
+  index,
   refresh,
   stale,
 }: {
   device: ConnectedDevice;
-  position: string;
+  index: number;
   refresh: () => void;
   stale: boolean;
 }) {
+  const { position, x } = sockets[index]!;
   const { busy, notice, send } = useDeviceCommand(device, refresh);
   const [editing, setEditing] = useState(false);
   const [brightness, setBrightness] = useState<number | null>(null);
@@ -96,77 +104,96 @@ function BulbControls({
     setBrightness(null);
   }
   return (
-    <article className="dd-socket" aria-labelledby={heading} data-device="light">
-      <header>
-        <div>
-          <h3 id={heading}>{position} bulb</h3>
-          <span className="dd-lamp-mode">
-            {device.available ? mode || (device.status === "on" ? "On" : "Off") : "Unavailable"}
-          </span>
-        </div>
-        {power && (
-          <fieldset disabled={disabled}>
-            <Setting control={power} send={send} />
-          </fieldset>
-        )}
-      </header>
-      <fieldset className="dd-socket-tools" disabled={disabled} aria-label={position + " bulb controls"}>
-        {level && (
-          <label className="dd-dimmer">
-            <Sun size={15} aria-hidden="true" />
-            <input
-              aria-label="Brightness"
-              type="range"
-              min={level.min}
-              max={level.max}
-              step={level.step}
-              value={percent ?? level.min}
-              onChange={(e) => {
-                pendingLevel.current = e.currentTarget.valueAsNumber;
-                setBrightness(pendingLevel.current);
-              }}
-              onPointerUp={() => void commitBrightness()}
-              onKeyUp={() => void commitBrightness()}
-              onBlur={() => void commitBrightness()}
-              onPointerCancel={() => {
-                pendingLevel.current = null;
-                setBrightness(null);
-              }}
-            />
-            <span>{percent == null ? "—" : percent + "%"}</span>
-          </label>
-        )}
-        {colours.length > 0 && (
-          <button
-            className="dd-colours"
-            aria-label="Adjust colour"
-            title="Adjust colour"
-            onClick={() => setEditing(true)}
+    <>
+      <button
+        type="button"
+        role="switch"
+        className="dd-shade-hit"
+        aria-label={position + " shade"}
+        aria-checked={device.available && device.status === "on"}
+        title={position + " shade · " + (device.available ? device.status : "Unavailable")}
+        style={{
+          gridRow: index + 1,
+          marginInlineStart: `clamp(0px, calc(50% + ${x - 71 - 22}px), calc(100% - 44px))`,
+        }}
+        disabled={!power || disabled}
+        onClick={() => power && void send(power, !power.value)}
+      />
+      <article className="dd-socket" aria-labelledby={heading} data-device="light" style={{ gridRow: index + 1 }}>
+        <header>
+          <div>
+            <h3 id={heading}>{position} bulb</h3>
+            <span className="dd-lamp-mode">
+              {device.available ? mode || (device.status === "on" ? "On" : "Off") : "Unavailable"}
+            </span>
+          </div>
+          {power && (
+            <fieldset disabled={disabled}>
+              <Setting control={power} send={send} />
+            </fieldset>
+          )}
+        </header>
+        <fieldset className="dd-socket-tools" disabled={disabled} aria-label={position + " bulb controls"}>
+          {level && (
+            <label className="dd-dimmer">
+              <Sun size={15} aria-hidden="true" />
+              <input
+                aria-label="Brightness"
+                type="range"
+                min={level.min}
+                max={level.max}
+                step={level.step}
+                value={percent ?? level.min}
+                onChange={(e) => {
+                  pendingLevel.current = e.currentTarget.valueAsNumber;
+                  setBrightness(pendingLevel.current);
+                }}
+                onPointerUp={() => void commitBrightness()}
+                onKeyUp={() => void commitBrightness()}
+                onBlur={() => void commitBrightness()}
+                onPointerCancel={() => {
+                  pendingLevel.current = null;
+                  setBrightness(null);
+                }}
+              />
+              <span>{percent == null ? "—" : percent + "%"}</span>
+            </label>
+          )}
+          {colours.length > 0 && (
+            <button
+              className="dd-colours"
+              aria-label="Adjust colour"
+              title="Adjust colour"
+              onClick={() => setEditing(true)}
+            >
+              <Palette size={16} aria-hidden="true" />
+            </button>
+          )}
+        </fieldset>
+        {notice.text && (
+          <span
+            className={notice.error ? "dd-socket-error" : "dd-sr-only"}
+            role={notice.error ? "alert" : "status"}
           >
-            <Palette size={16} aria-hidden="true" />
-          </button>
+            {notice.text}
+          </span>
         )}
-      </fieldset>
-      {notice.text && (
-        <span className={notice.error ? "dd-socket-error" : "dd-sr-only"} role={notice.error ? "alert" : "status"}>
-          {notice.text}
-        </span>
-      )}
-      {editing && (
-        <Modal title={position + " bulb"} close={() => setEditing(false)}>
-          <p className="dd-modal-note">
-            {device.name}
-            {mode ? " · " + mode : ""}
-          </p>
-          <fieldset className="dd-colour-settings" disabled={disabled}>
-            {colours.map((c) => (
-              <Setting key={c.key} control={c} send={send} />
-            ))}
-          </fieldset>
-          {notice.text && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-        </Modal>
-      )}
-    </article>
+        {editing && (
+          <Modal title={position + " bulb"} close={() => setEditing(false)}>
+            <p className="dd-modal-note">
+              {device.name}
+              {mode ? " · " + mode : ""}
+            </p>
+            <fieldset className="dd-colour-settings" disabled={disabled}>
+              {colours.map((c) => (
+                <Setting key={c.key} control={c} send={send} />
+              ))}
+            </fieldset>
+            {notice.text && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+          </Modal>
+        )}
+      </article>
+    </>
   );
 }
 
@@ -211,9 +238,9 @@ function ArrangeBulbs({
           }
         }}
       >
-        {sockets.map((s, i) => (
-          <label key={s}>
-            {s} shade
+        {sockets.map(({ position }, i) => (
+          <label key={position}>
+            {position} shade
             <select
               value={order[i]}
               disabled={busy}
@@ -269,17 +296,11 @@ export function FloorLamp({
       </div>
       <div className="dd-fixture-body">
         <LampSilhouette bulbs={bulbs} />
-        {sockets.map((position, i) =>
+        {sockets.map(({ position }, i) =>
           bulbs[i] ? (
-            <BulbControls
-              key={layout.bulbs[i]}
-              position={position}
-              device={bulbs[i]!}
-              refresh={refresh}
-              stale={stale}
-            />
+            <BulbControls key={layout.bulbs[i]} index={i} device={bulbs[i]!} refresh={refresh} stale={stale} />
           ) : (
-            <div key={layout.bulbs[i]} className="dd-socket">
+            <div key={layout.bulbs[i]} className="dd-socket" style={{ gridRow: i + 1 }}>
               <h3>{position} bulb</h3>
               <span className="dd-lamp-mode">Unavailable</span>
             </div>
