@@ -1,6 +1,15 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export type OwnerAuthConfig = { origin: string; sessionSecret: string };
+export function isAllowedLogin(
+  login: string | null,
+  owner: string | undefined,
+  additional: readonly string[] = [],
+) {
+  return !!login && [owner, ...additional].some(
+    (allowed) => !!allowed && allowed.toLowerCase() === login.toLowerCase(),
+  );
+}
 const SESSION = "__Host-st_owner",
   NONCE = "__Host-st_login";
 const lifetime = 30 * 86400;
@@ -39,6 +48,7 @@ export function ownerAuth(
   publicOrigin: string,
   owner: string,
   config: OwnerAuthConfig,
+  allowedLogins: readonly string[] = [],
 ) {
   const site = new URL(publicOrigin),
     identity = new URL(config.origin);
@@ -54,23 +64,26 @@ export function ownerAuth(
     );
   const pending = new Map<
     string,
-    { until: number; path: string; code?: string }
+    { until: number; path: string; code?: string; login?: string }
   >();
   const sign = (value: string) =>
     createHmac("sha256", config.sessionSecret)
       .update(value)
       .digest("base64url");
-  const session = () => {
-    const value = `${Math.floor(Date.now() / 1000) + lifetime}.${randomBytes(24).toString("base64url")}`;
+  const session = (login: string) => {
+    const value = `${Math.floor(Date.now() / 1000) + lifetime}.${randomBytes(24).toString("base64url")}.${Buffer.from(login).toString("base64url")}`;
     return `${value}.${sign(value)}`;
   };
   const valid = (request: Request) => {
     const value = cookies(request).get(SESSION) ?? "";
     const parts = value.split(".");
     return (
-      parts.length === 3 &&
+      (parts.length === 3 || parts.length === 4) &&
       Number(parts[0]) > Date.now() / 1000 &&
-      same(parts[2]!, sign(`${parts[0]}.${parts[1]}`))
+      same(parts.at(-1)!, sign(parts.slice(0, -1).join("."))) &&
+      // Existing three-part cookies were issued only to the owner. New cookies
+      // bind the login so removing an allowed user also revokes their sessions.
+      isAllowedLogin(parts.length === 3 ? owner : Buffer.from(parts[2]!, "base64url").toString(), owner, allowedLogins)
     );
   };
   return {
@@ -85,16 +98,17 @@ export function ownerAuth(
       if (url.pathname === "/_st/auth/login") {
         const state = url.searchParams.get("state") ?? "",
           entry = pending.get(state);
+        const login = request.headers.get("tailscale-user-login");
         if (
           request.method !== "GET" ||
           !atIdentity ||
-          request.headers.get("tailscale-user-login")?.toLowerCase() !==
-            owner.toLowerCase() ||
+          !isAllowedLogin(login, owner, allowedLogins) ||
           !entry
         )
-          return response(403, "ST owner sign-in required");
+          return response(403, "This Tailscale account is not allowed to access ST.");
         const code = randomBytes(32).toString("base64url");
         entry.code = code;
+        entry.login = login!;
         const callback = new URL("/_st/auth/callback", site);
         callback.searchParams.set("state", state);
         callback.searchParams.set("code", code);
@@ -108,6 +122,7 @@ export function ownerAuth(
           request.method !== "GET" ||
           host !== site.host ||
           !entry?.code ||
+          !isAllowedLogin(entry.login ?? null, owner, allowedLogins) ||
           !same(entry.code, code) ||
           cookies(request).get(NONCE) !== state
         )
@@ -118,15 +133,14 @@ export function ownerAuth(
           "cache-control": "no-store",
           "referrer-policy": "no-referrer",
         });
-        headers.append("set-cookie", cookie(SESSION, session(), lifetime));
+        headers.append("set-cookie", cookie(SESSION, session(entry.login!), lifetime));
         headers.append("set-cookie", cookie(NONCE, "", 0));
         return new Response(null, { status: 302, headers });
       }
       if (atIdentity)
-        return request.headers.get("tailscale-user-login")?.toLowerCase() ===
-          owner.toLowerCase()
+        return isAllowedLogin(request.headers.get("tailscale-user-login"), owner, allowedLogins)
           ? null
-          : response(403, "ST owner access required");
+          : response(403, "This Tailscale account is not allowed to access ST.");
       if (valid(request)) return null;
       // Only a top-level page navigation may begin a cross-origin login. Fetch/WS callers fail closed.
       if (

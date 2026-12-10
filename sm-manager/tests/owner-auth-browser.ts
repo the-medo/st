@@ -79,6 +79,7 @@ gateway = createGateway({
   monitorOrigin: `http://127.0.0.1:${backend.port}`,
   ovisOrigin: `http://127.0.0.1:${backend.port}`,
   ownerLogin: owner,
+  allowedLogins: ["member@example.test"],
   ovisToken: "fixture-secret",
   ownerAuth: {
     origin: `https://node.example.ts.net:${ingress.port}`,
@@ -138,7 +139,16 @@ try {
   assert.equal(api.authenticated, true);
   await page.reload();
   await page.getByRole("heading", { name: "ST fixture" }).waitFor();
-  // A different tailnet member cannot acquire an owner session.
+  // An explicitly allowed member completes the same browser handoff.
+  owner = "member@example.test";
+  const member = await browser.newPage({ ignoreHTTPSErrors: true });
+  await member.goto(origin);
+  await member.getByRole("heading", { name: "ST fixture" }).waitFor();
+  assert.equal(new URL(member.url()).origin, origin);
+  assert.equal(await member.evaluate(async () => (await fetch("/agents/api/health")).status), 200);
+  await member.reload();
+  await member.getByRole("heading", { name: "ST fixture" }).waitFor();
+  // An unlisted tailnet member cannot acquire a session.
   owner = "someone-else@example.test";
   const denied = await browser.newPage({ ignoreHTTPSErrors: true });
   const response = await denied.goto(origin);
@@ -148,7 +158,7 @@ try {
       (c) => c.name === "__Host-st_owner",
     ),
   );
-  console.log("Owner sign-in browser acceptance passed");
+  console.log("Owner and household member sign-in browser acceptance passed");
 } finally {
   await browser.close();
   ingress.stop(true);

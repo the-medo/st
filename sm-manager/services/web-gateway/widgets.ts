@@ -1,4 +1,5 @@
 import type { GatewayConfig } from "./gateway";
+import { isAllowedLogin } from "./owner-auth";
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -38,7 +39,7 @@ export async function widgetRequest(request: Request, config: GatewayConfig) {
   const identity = new URL(config.ownerAuth?.origin ?? config.publicOrigin);
   const path = new URL(request.url).pathname;
   const atIdentity = request.headers.get("host") === identity.host;
-  const owner = !!config.ownerLogin && request.headers.get("tailscale-user-login")?.toLowerCase() === config.ownerLogin.toLowerCase();
+  const owner = isAllowedLogin(request.headers.get("tailscale-user-login"), config.ownerLogin, config.allowedLogins);
   if (path === "/api/widgets/connection" && request.method === "GET") {
     if (!config.ownerLogin || (!config.ownerAuth || atIdentity) && !owner) return json({error: "Owner required"}, 403);
     return json({ api: identity.origin, web: new URL(config.publicOrigin).origin });

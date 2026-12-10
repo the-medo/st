@@ -53,8 +53,19 @@ The existing Tailscale HTTPS Serve route supplies verified owner identity. When
 the main URL uses a custom-domain TCP/TLS proxy that cannot carry that identity,
 opening ST briefly redirects through the existing Tailscale URL. A one-use code
 bound to a secure nonce cookie returns to ST and creates a signed, HttpOnly owner
-session lasting 30 days. API and WebSocket requests require this session. Another
-tailnet user or a forged identity header on the custom domain is rejected.
+session lasting 30 days. API and WebSocket requests require this session. An
+unlisted tailnet user or a forged identity header on the custom domain is rejected.
+
+To give another household member the same shared console access, add their exact
+Tailscale login to `v2.allowed_logins` in the private SM Manager configuration,
+for example `"allowed_logins": ["member@example.test"]`. Keep `owner_login` set
+to the owner. Reapply the saved profile with
+`python3 scripts/manage.py install --auto-update`, which regenerates the private
+configuration and restarts the services. Members
+open the normal public URL while connected to the tailnet; Tailscale verifies
+their own identity. This grants access to the shared console, including Agents,
+notes and planner; it does not create separate private workspaces. Removing a
+login and reapplying the configuration also invalidates that member's sessions.
 
 Private files in the configuration directory's `v2` folder hold the session signing
 secret and internal Agents credential, with mode 0600. The credential is supplied

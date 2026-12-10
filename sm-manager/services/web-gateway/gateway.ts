@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { widgetRequest } from "./widgets";
-import { ownerAuth, type OwnerAuthConfig } from "./owner-auth";
+import { isAllowedLogin, ownerAuth, type OwnerAuthConfig } from "./owner-auth";
 import { RecentHistory } from "./recent-history";
 import { parseRecentTarget } from "../../packages/recent-conversations";
 export type GatewayConfig = {
@@ -11,6 +11,7 @@ export type GatewayConfig = {
   stappOrigin?: string;
   stappToken?: string;
   ownerLogin?: string;
+  allowedLogins?: string[];
   ownerAuth?: OwnerAuthConfig;
   ovisToken?: string;
   recentHistoryPath?: string;
@@ -55,7 +56,7 @@ export function createGateway(config: GatewayConfig) {
   )
     throw new Error("Upstreams must use loopback");
   const auth = config.ownerAuth
-    ? ownerAuth(config.publicOrigin, config.ownerLogin ?? "", config.ownerAuth)
+    ? ownerAuth(config.publicOrigin, config.ownerLogin ?? "", config.ownerAuth, config.allowedLogins)
     : null;
   const publicHosts = new Map(
     [publicUrl, ...(auth ? [auth.origin] : [])].map((url) => [url.host, url]),
@@ -140,7 +141,7 @@ export function createGateway(config: GatewayConfig) {
       const wrenRoute = url.pathname === "/api/wren" || url.pathname.startsWith("/api/wren/");
       const shoppingRoute = url.pathname === "/api/shopping" || url.pathname.startsWith("/api/shopping/");
       if ((wrenRoute || shoppingRoute) && !auth && !localHosts.has(host) &&
-          (!config.ownerLogin || request.headers.get("tailscale-user-login")?.toLowerCase() !== config.ownerLogin.toLowerCase()))
+          !isAllowedLogin(request.headers.get("tailscale-user-login"), config.ownerLogin, config.allowedLogins))
         return Response.json({ error: shoppingRoute ? "Shopping history requires owner access." : "Wren requires owner access." }, { status: 403 });
       const devicesRoute =
         url.pathname === "/devices/api" ||
@@ -155,8 +156,7 @@ export function createGateway(config: GatewayConfig) {
         !auth &&
         host === publicUrl.host &&
         config.ownerLogin &&
-        request.headers.get("tailscale-user-login")?.toLowerCase() !==
-          config.ownerLogin.toLowerCase()
+        !isAllowedLogin(request.headers.get("tailscale-user-login"), config.ownerLogin, config.allowedLogins)
       )
         return new Response(
           notesRoute
