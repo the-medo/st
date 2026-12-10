@@ -209,7 +209,7 @@ python3 deploy/immich/manage.py status
 # After the server becomes healthy:
 python3 deploy/immich/setup-account.py --email owner@example.com --name Owner
 
-(cd apps/kiosk && npm ci && npm run build)
+(cd apps/kiosk && bun install --frozen-lockfile && bun run build)
 scripts/cargo build --release --locked
 python3 tests/photos.py
 python3 tests/integration.py

@@ -192,7 +192,7 @@ keeps credentials outside the repository and enables both systemd user services.
 
 ```sh
 scripts/cargo build --release --locked
-(cd apps/kiosk && npm ci && npm run build)
+(cd apps/kiosk && bun install --frozen-lockfile && bun run build)
 /path/to/python3 scripts/install-radicale
 ```
 
