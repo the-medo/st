@@ -255,8 +255,14 @@ def execute(job,decision,catalog,emit):
                         house_replay = {key: result[key] for key in ('id', 'url', 'revision')}
                 except Exception as error:result={'error':str(error)[:1000]};success=False
                 conn.send({'id':ident,'result':{'success':success,'contentItems':[{'type':'inputText','text':json.dumps(result,ensure_ascii=False)}]}})
-            elif method=='item/completed' and p['item'].get('type')=='agentMessage':
-                final.append(p['item'].get('text',''))
+            elif method=='item/completed':
+                item = p['item']
+                if item['type'] == 'agentMessage':
+                    final.append(item.get('text', ''))
+                elif (item['type'] == 'mcpToolCall' and item['server'] == 'rohlik'
+                      and p['turnId'] == turn_id and item['status'] == 'completed'
+                      and item.get('result') is not None and not item.get('error')):
+                    successful_tools.append({'tool': 'rohlik.' + item['tool'], 'call_id': item['id']})
             elif method=='turn/completed':
                 if p['turn']['status']!='completed':raise RuntimeError(str(p['turn'].get('error') or p['turn']['status']))
                 value=output(final[-1] if final else '') if assistant else {'display_text':final[-1] if final else 'No response.','speech_text':'The project response is ready.','status':'completed'}

@@ -120,6 +120,37 @@ class Routing(unittest.TestCase):
         self.assertEqual(result['status'],'failed')
         self.assertEqual([x['tool'] for x in result['confirmed_tools']], ['droid_objects','droid_set_object'])
 
+    def test_shopping_confirms_only_a_successful_rohlik_call_in_this_turn(self):
+        from agent import execute
+        call = {'type': 'mcpToolCall', 'id': 'lookup', 'server': 'rohlik',
+                'tool': 'batch_search_products', 'status': 'completed', 'result': {'content': []}}
+        answer = {'display_text': 'Oats', 'speech_text': 'Oats', 'status': 'completed'}
+        for turn, changes, expected in (
+            ('current', {}, True),
+            ('current', {'status': 'failed', 'error': {'message': 'Login required'}}, False),
+            ('current', {'result': None}, False),
+            ('current', {'server': 'unrelated'}, False),
+            ('previous', {}, False),
+        ):
+            with self.subTest(turn=turn, changes=changes):
+                conn = Mock(next_id=0)
+                conn.request.return_value = {'thread': {'id': 'shopping-thread'}}
+                conn.receive.side_effect = [
+                    {'id': 1, 'result': {'turn': {'id': 'current'}}},
+                    {'method': 'item/completed', 'params': {'threadId': 'shopping-thread',
+                     'turnId': turn, 'item': dict(call, **changes)}},
+                    {'method': 'item/completed', 'params': {'threadId': 'shopping-thread',
+                     'turnId': 'current', 'item': {'type': 'agentMessage', 'text': json.dumps(answer)}}},
+                    {'method': 'turn/completed', 'params': {'threadId': 'shopping-thread',
+                     'turn': {'id': 'current', 'status': 'completed'}}},
+                ]
+                with patch('agent.connection', return_value=conn):
+                    result = execute(dict(self.job, text='Find oats'), {'effective_route': 'shopping'},
+                                     CATALOG, lambda *args: None)
+                self.assertEqual(result['status'], 'completed' if expected else 'failed')
+                self.assertEqual(result['confirmed_tools'], [
+                    {'tool': 'rohlik.batch_search_products', 'call_id': 'lookup'}
+                ] if expected else [])
 
     def test_tv_requests_are_answered_in_english(self):
         from agent import execute

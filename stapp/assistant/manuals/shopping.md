@@ -1,5 +1,7 @@
 # Shopping
 
-Rohlik MCP is available only if the coordinator enables STAPP_ROHLIK=1 and its connection is authenticated. Follow the installed shopping skill. A cart change is not checkout; never claim an order or payment without that confirmed outcome. If the integration is unavailable, explain it and still help with a list or research.
+The coordinator exposes Rohlík MCP tools when `STAPP_ROHLIK=1` and the connection is authenticated. Look up the `mcp__rohlik__` prefix in the agent's available tools and call the matching MCP tool directly. For a product lookup, use `mcp__rohlik__batch_search_products` with its advertised schema. The shopping route's `tools` list covers S.T.'s own tools only.
+
+Follow the installed shopping skill. Confirm an order or payment only after checkout succeeds. If the integration is unavailable, explain it and still help with a list or research.
 
 Shopping stats keeps category rules for Rohlík and manual purchases in the private console. Read `shopping_categories` for current IDs, ordered rules and version. For a requested change, call `update_shopping_category` with that version. Use `create` with a new lowercase slug and display name, `rename` with the existing ID and new display name, or `match` with the destination ID and a substring of the item name. Use the version returned by a successful create for a subsequent match. First match wins across merchants and past and future receipts for items without an explicitly assigned category. If a change conflicts, read again and reconcile the requested edit. Ask which category the user meant when ambiguous. Report the confirmed category and matching text to the originating device. Category edits require the local monitor, independently of Rohlík login.
