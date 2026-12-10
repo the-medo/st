@@ -50,7 +50,7 @@ cover the shared backend, migration, backups and rollback.
 ~/.local/bin/st answer REQUEST_ID "Saturday"
 ```
 
-The owner shell has a separate inbox. Add `--device pc` or `--device room` when testing those deliveries locally. A remote key always has the device identity assigned during pairing. Use `ask --id UUID` to retry a submission with the same text. A disconnected client reads outstanding results on reconnect. If a worker disappears during a job, the daemon marks it interrupted after its lease expires. Check the effects of an interrupted task before starting another one.
+The owner shell has a separate inbox. Add `--device pc`, `--device room` or `--device tv` when testing those deliveries locally. A remote key always has the device identity assigned during pairing. Use `ask --id UUID` to retry a submission with the same text. A disconnected client reads outstanding results on reconnect. If a worker disappears during a job, the daemon marks it interrupted after its lease expires. Check the effects of an interrupted task before starting another one.
 
 `st` is the shared command for Agents, the planner, assistant, photos and system console.
 See the [CLI guide](docs/cli.md) for tasks, calendar events, notes, task projects,
@@ -148,6 +148,10 @@ systemctl --user status stapp-room
 ```
 
 The installer downloads local speech models and the English Piper voice. The room client explicitly selects its playback sink. Test the room microphone from the seat, then speak the same command from the PC while Steam plays through HDMI. If both microphones can hear the same utterance, add `STAPP_OVERLAP=1` to the host’s integrations environment file and restart STapp. This gives PC wake claims a short priority window. Leave it off for independent rooms unless testing shows overlap.
+
+## Pair the living-room TV
+
+The TV's S.T. app generates its own Ed25519 key. Copy only its public key to the Steam Machine and, as the STapp owner, run `deploy/steamos/pair-device tv /path/to/key.pub`. The TV reaches OpenSSH on the machine's home LAN address with that key. Its forced-command bridge fixes the `tv` identity, keeps its requests and inbox separate from the PC and room, and streams the remote's microphone to the shared Fluid worker like the room client. The TV skips the wake phrase because a button press starts each recording.
 
 ## Connect the front screen
 

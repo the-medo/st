@@ -572,7 +572,7 @@ pub fn run() -> Result<()> {
             } else {
                 &cli.device
             };
-            if !matches!(device, "pc" | "room") {
+            if !matches!(device, "pc" | "room" | "tv") {
                 bail!("Bridge needs a paired device")
             }
             let input = io::stdin();
