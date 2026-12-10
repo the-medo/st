@@ -6,6 +6,7 @@ import immichLogo from "../assets/service-logos/immich.svg";
 import paperlessLogo from "../assets/service-logos/paperless-ngx.png";
 import { PhoneNotifications } from "./PhoneNotifications";
 import { HomeTokenActivity } from "./token-activity/HomeTokenActivity";
+import { MediaServer, isMediaService } from "./media/MediaServer";
 import "./home-dashboard.css";
 import { useEffect, useState } from "react";
 import { isWorkmode, withWorkmode } from "../lib/workmode";
@@ -214,8 +215,9 @@ export function Home({
         <section className="home-services" aria-labelledby="home-services-title">
           <h1 id="home-services-title">Your services</h1>
           {!config && <Notice>Loading services…</Notice>}
+          {config && <MediaServer services={config.services.filter(isMediaService)} />}
           {config && <ul className="home-service-list">
-            {config.services.map(service => <li key={service.url + service.name}>
+            {config.services.filter(service => !isMediaService(service)).map(service => <li key={service.url + service.name}>
               <ServiceCard service={service} workmode={workmode} />
             </li>)}
           </ul>}

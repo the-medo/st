@@ -140,6 +140,27 @@ The **System monitor** card opens that same Overview; existing `#system` links
 remain an alias for it.
 
 Prusa Local uses `printer_url`; Planner appears when DAVe is configured.
+Home links with `"category": "Media"` appear together in a **Media server** box
+at the top of the service directory. They use their configured name and HTTPS
+destination, open in a new tab, and appear only once. The box is hidden
+when no media links are configured. Use the app names Jellyfin, Seerr,
+Audiobookshelf, Sonarr, Radarr, Chaptarr, Prowlarr and qBittorrent for their bundled
+logos; other media services use a link icon. Mark the existing Audiobookshelf
+entry as Media to include it in the box.
+
+The box shows a linked diagram of the media stack: Seerr requests movies and TV;
+Prowlarr finds releases for Sonarr, Radarr and Chaptarr; these managers send work
+to qBittorrent inside Gluetun's VPN. Completed downloads are imported into media
+libraries used by Jellyfin and Audiobookshelf. Amber boxes open apps in a new
+tab; green boxes represent folders. Hovering or focusing an app highlights its
+connections. The diagram describes the deployment topology, not live health.
+Unconfigured apps and their connections are omitted, and other media links
+remain available below the diagram. On narrow screens the diagram scrolls
+horizontally to preserve readable names and touch targets.
+
+Keep real service destinations in the private configuration, e.g.
+`{"name": "Prowlarr", "url": "https://indexers.example.com", "description": "Indexers", "category": "Media"}`.
+
 Air quality, Faceplate and System monitor are built in. Add other services to
 `home_links` in the private `~/.config/sm-manager/config.json`, then restart the
 monitor. Entries appear before the built-in services, in configuration order:
