@@ -53,13 +53,15 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
         step: 1,
         unit: "K",
       },
-      ...bulb.controls,
+      ...bulb.controls.map((c) => ({ ...c })),
     ],
   }));
   let order = ["a", "b", "c"];
   let arranged = false;
+  const colourResponse = Promise.withResolvers<void>();
+  let rejectColour = false;
   const path = "**/api/device-dashboard";
-  await page.route(path, (route) => {
+  await page.route(path, async (route) => {
     if (route.request().method() === "POST") {
       const body = route.request().postDataJSON();
       if (body.lampOrder) {
@@ -74,13 +76,9 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
           power.value = body.value;
         }
       }
-      if (body.control === "color") {
-        const target = lampBulbs.find((d) => d.id === body.device);
-        const rgb = target?.controls.find((c) => c.kind === "color");
-        if (target && rgb) {
-          target.readings = [];
-          target.displayColor = rgb.value = body.value;
-        }
+      if (body.control === "color" && lampBulbs.some((d) => d.id === body.device)) {
+        await colourResponse.promise;
+        if (rejectColour) return route.fulfill({ status: 502, json: { error: "Colour command failed." } });
       }
       return route.fulfill({ json: { accepted: true } });
     }
@@ -148,12 +146,35 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     assert.deepEqual((await dim).postDataJSON(), { device: "a", control: "brightness", value: 56 });
     const directPicker = top.getByLabel("Top bulb colour");
     const swatch = top.locator(".dd-colour-swatch span");
-    assert.match(await swatch.evaluate((el) => getComputedStyle(el).backgroundImage), /conic-gradient/);
+    await swatch.locator("svg").waitFor();
+    assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundImage), "none");
     const color = sendToLamp();
     await directPicker.fill("#345678");
     assert.deepEqual((await color).postDataJSON(), { device: "a", control: "color", value: "#345678" });
-    await top.getByTitle("#345678").waitFor();
+    // The request is still in flight, then the bulb continues reporting only its scene.
+    await top.getByTitle("Selected #345678").waitFor();
     assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(52, 86, 120)");
+    colourResponse.resolve();
+    await top.getByTitle("Last colour #345678").waitFor();
+    assert.equal(await top.locator(".dd-lamp-mode").textContent(), "Relax");
+    rejectColour = true;
+    await directPicker.fill("#aaa777");
+    await top.getByRole("alert").filter({ hasText: "Colour command failed." }).waitFor();
+    await top.getByTitle("Last colour #345678").waitFor();
+    rejectColour = false;
+    await topShade.click();
+    await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
+    await page.reload();
+    await top.getByTitle("Last colour #345678").waitFor();
+    assert.equal(await top.getAttribute("data-lit"), "false");
+    assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(52, 86, 120)");
+    await lamp.getByRole("article", { name: "Middle bulb" }).getByTitle("Choose colour").waitFor();
+    // A subsequently reported colour takes precedence over the remembered picker value.
+    lampBulbs[0]!.displayColor = "#1f7543";
+    lampBulbs[0]!.readings = [];
+    await topShade.click();
+    await top.getByTitle("#1f7543").waitFor();
+    assert.equal(await swatch.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(31, 117, 67)");
     assert.equal(await top.locator(".dd-lamp-mode").count(), 0);
     assert.equal(await page.getByRole("dialog").count(), 0);
     await top.getByRole("button", { name: "Adjust white temperature" }).click();
@@ -167,6 +188,8 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     await arrange.waitFor({ state: "hidden" });
     await page.reload();
     const swapped = sendToLamp();
+    await lamp.getByRole("article", { name: "Bottom bulb" }).getByTitle("#1f7543").waitFor();
+    await top.getByTitle("Choose colour").waitFor();
     await topShade.click();
     assert.deepEqual((await swapped).postDataJSON(), { device: "c", control: "power", value: false });
     await lamp.getByRole("switch", { name: "Top shade", checked: false }).waitFor();
@@ -179,6 +202,7 @@ export async function verifyDeviceDashboard(page: Page, base: string) {
     assert.equal(await beams.count(), 1);
     assert.equal(await panel.getByRole("switch", { name: "Power" }).isDisabled(), true);
   } finally {
+    colourResponse.resolve();
     await page.unroute(path);
   }
 }

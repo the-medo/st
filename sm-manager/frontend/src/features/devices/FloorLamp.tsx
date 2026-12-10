@@ -1,5 +1,5 @@
-import { type CSSProperties, useId, useRef, useState } from "react";
-import { ArrowDownUp, Sun, Thermometer } from "lucide-react";
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
+import { ArrowDownUp, Pipette, Sun, Thermometer } from "lucide-react";
 import type { ConnectedDevice, Control, FloorLampLayout } from "../../../../packages/device-dashboard";
 import { Modal } from "../../components/Ui";
 import { api } from "../../lib/api";
@@ -67,6 +67,83 @@ function LampSilhouette({ bulbs }: { bulbs: (ConnectedDevice | undefined)[] }) {
   );
 }
 
+function BulbColourPicker({
+  deviceId,
+  position,
+  reported,
+  select,
+}: {
+  deviceId: string;
+  position: string;
+  reported: string | null | undefined;
+  select: (colour: string) => Promise<boolean>;
+}) {
+  const storageKey = "st.floor-lamp.colour." + deviceId;
+  const [lastColour, setLastColour] = useState<string | null>(() => {
+    if (reported) return reported;
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved && /^#[0-9a-f]{6}$/i.test(saved) ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [sendingColour, setSendingColour] = useState<string | null>(null);
+  useEffect(() => {
+    if (reported) setLastColour(reported);
+  }, [reported]);
+  useEffect(() => {
+    if (!lastColour) return;
+    try {
+      localStorage.setItem(storageKey, lastColour);
+    } catch {
+      /* The in-memory swatch also works with browser storage disabled. */
+    }
+  }, [lastColour, storageKey]);
+
+  const colour = sendingColour ?? lastColour;
+  const hint = sendingColour
+    ? "Selected " + sendingColour
+    : colour && colour !== reported
+      ? "Last colour " + colour
+      : (colour ?? "Choose colour");
+  const seed = colour ?? "#f6f3eb";
+  async function commit(value: string) {
+    setSendingColour(value);
+    if (await select(value)) {
+      // A newer colour report can arrive before the command acknowledgement.
+      setLastColour((current) => (current === lastColour ? value : current));
+    }
+    setSendingColour(null);
+  }
+  return (
+    <label className="dd-colour-swatch" title={hint}>
+      <span aria-hidden="true" style={{ backgroundColor: colour ?? undefined }}>
+        {!colour && <Pipette size={14} />}
+      </span>
+      <input
+        type="color"
+        aria-label={position + " bulb colour"}
+        aria-description={hint}
+        defaultValue={seed}
+        onClick={(e) => {
+          e.currentTarget.value = seed;
+        }}
+        ref={(input) => {
+          if (!input) return;
+          // Submit only the committed selection, after any intermediate input events.
+          input.onchange = () => {
+            if (!input.matches(":disabled")) void commit(input.value);
+          };
+          return () => {
+            input.onchange = null;
+          };
+        }}
+      />
+    </label>
+  );
+}
+
 function BulbControls({
   device,
   index,
@@ -100,7 +177,6 @@ function BulbControls({
     : lit
       ? (scene ?? (temp?.value ? temp.value + " K" : null))
       : null;
-  const swatchHint = displayColor ?? (scene && lit ? scene + " · RGB unavailable" : "Choose colour");
   const disabled = !device.available || stale || busy;
   const percent = brightness ?? level?.value;
   async function commitBrightness() {
@@ -180,27 +256,12 @@ function BulbControls({
             </button>
           )}
           {rgb && (
-            <label className="dd-colour-swatch" title={swatchHint}>
-              <span aria-hidden="true" style={{ background: displayColor ?? undefined }} />
-              <input
-                type="color"
-                aria-label={position + " bulb colour"}
-                defaultValue={displayColor ?? "#f6f3eb"}
-                onClick={(e) => {
-                  e.currentTarget.value = displayColor ?? "#f6f3eb";
-                }}
-                ref={(input) => {
-                  if (!input) return;
-                  // Native change commits the picker selection. React's onChange also fires during a drag.
-                  input.onchange = () => {
-                    if (!disabled) void send(rgb, input.value);
-                  };
-                  return () => {
-                    input.onchange = null;
-                  };
-                }}
-              />
-            </label>
+            <BulbColourPicker
+              deviceId={device.id}
+              position={position}
+              reported={displayColor}
+              select={(value) => send(rgb, value)}
+            />
           )}
         </fieldset>
         {notice.text && (
