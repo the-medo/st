@@ -2,6 +2,8 @@
 import io
 import json
 import os
+import socketserver
+import threading
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +11,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 import urllib.error
+import urllib.request
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
 from routing import Router,build_context
@@ -75,6 +78,24 @@ class Routing(unittest.TestCase):
         self.assertEqual(output('broken')['status'],'failed')
         r=output(json.dumps({'display_text':'Full result','speech_text':'``` private logs ```','status':'completed'}))
         self.assertNotIn('private',r['speech_text']);self.assertEqual(r['display_text'],'Full result')
+
+    def test_only_standalone_greetings_run_directly_and_failures_are_reported(self):
+        from worker import greeting_routine, run
+        job = dict(self.job, claim='fixture', text='Good morning!')
+        for text in ('Translate good morning', 'Good morning, what time is it?', 'Say good night to Dad'):
+            self.assertIsNone(greeting_routine(dict(job, text=text)))
+        self.assertIsNone(greeting_routine(dict(job, thread='ongoing')))
+        self.assertIsNone(greeting_routine(dict(job, project='software')))
+        events = []
+        def fake_rpc(request, device=None):
+            if request['op'] == 'tools':
+                self.assertEqual((device, request['args']), ('room', {'enabled':False}))
+                raise ValueError('The paired display is disconnected.')
+            events.append(request)
+        with patch('worker.rpc', side_effect=fake_rpc):
+            run(job)
+        self.assertEqual([e['kind'] for e in events], ['routing','acknowledged','failed'])
+        self.assertIn('disconnected', events[-1]['text'])
 
     def test_short_design_followup_context_is_scoped_to_its_device(self):
         from agent import current_design
@@ -175,6 +196,63 @@ class Routing(unittest.TestCase):
 
 
 class Events(integration.Daemon):
+    def test_voice_and_app_share_faceplate_power_and_restore_after_restart(self):
+        from worker import run
+        pairing = "a" * 64
+        (self.data / "monitor.json").write_text(json.dumps({
+            "faceplate_edid_sha256":pairing, "data_dir":str(self.data)}))
+        preference = self.data / "faceplate-night-mode.json"
+        def remember(enabled, fingerprint=pairing):
+            temp = preference.with_suffix(".tmp")
+            temp.write_text(json.dumps({"fingerprint":fingerprint, "night_mode":enabled}))
+            temp.replace(preference)
+        remember(True, "b" * 64)  # A previous pairing must not put this one to sleep.
+        commands = []
+        class Helper(socketserver.StreamRequestHandler):
+            def handle(self):
+                command = self.rfile.readline()
+                commands.append(command)
+                enabled = command == b"on\n"
+                remember(enabled)
+                self.wfile.write(json.dumps({"available":True, "night_mode":enabled,
+                                             "night_mode_requested":enabled, "error":None}).encode())
+        runtime = self.data / "sm-manager"
+        runtime.mkdir()
+        helper = socketserver.UnixStreamServer(str(runtime / "faceplate.sock"), Helper)
+        self.addCleanup(helper.server_close)
+        threading.Thread(target=helper.serve_forever, daemon=True).start()
+        self.addCleanup(helper.shutdown)
+        path = "/api/faceplate-power"
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            self.http(path)
+        denied.exception.close()
+        self.assertEqual(denied.exception.code, 401)
+        request = urllib.request.Request(self.url + path, headers={"Authorization":"Bearer test-panel"})
+        def states(stream):
+            return (json.loads(line[5:]) for line in stream if line.startswith(b"data:"))
+        with urllib.request.urlopen(request, timeout=5) as stream:
+            changes = states(stream)
+            self.assertFalse(next(changes))
+            for phrase, target in [("Hey S.T., good night!", True), ("Good morning.", False)]:
+                self.ask("room", phrase, voice=True)
+                job = self.rpc({"op":"claim_job"}, "owner")
+                with patch("worker.ROUTER.decide", side_effect=AssertionError("routine needs no cloud")):
+                    run(job)
+                events = self.rpc({"op":"status", "id":job["id"]}, "room")["events"]
+                self.assertEqual(events[-1]["kind"], "completed")
+                self.assertEqual(next(changes), target)
+            # The existing app/CLI helper can change the preference independently.
+            remember(True)
+            self.assertTrue(next(changes))
+        self.assertEqual(commands, [b"on\n", b"off\n"])
+        self.stop()
+        self.start()
+        with urllib.request.urlopen(request, timeout=5) as stream:
+            self.assertTrue(next(states(stream)))
+        with self.assertRaisesRegex(ValueError, "active assistant request"):
+            self.rpc({"op":"tools", "name":"set_night_mode", "args":{"enabled":False}}, "room")
+        self.assertEqual(len(commands), 2)
+
     def test_phone_has_its_own_durable_request_and_spoken_reply(self):
         import uuid
         message = {'op': 'ask', 'id': str(uuid.uuid4()), 'text': 'Synthetic phone question', 'voice': True}

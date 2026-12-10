@@ -5,6 +5,7 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -12,6 +13,20 @@ import tempfile
 from agent import execute, reap_idle
 from routing import ROUTER, load_catalog
 from transport import rpc
+
+
+def greeting_routine(job):
+    if job['project'] != 'assistant' or job.get('thread'):
+        return None
+    phrase = job['text'].casefold().strip().rstrip('.!?').strip()
+    phrase = re.sub(r'^(?:hey|okay|ok)\s+(?:st|s[.\s]+t)\b[.,!\s]*', '', phrase)
+    if phrase in ('good night', 'goodnight'):
+        return True, 'en', 'Good night. Night mode is on.'
+    return {
+        'good morning': (False, 'en', 'Good morning. The faceplate is awake.'),
+        'dobrou noc': (True, 'cs', 'Dobrou noc. Noční režim je zapnutý.'),
+        'dobré ráno': (False, 'cs', 'Dobré ráno. Displej je vzhůru.'),
+    }.get(phrase)
 
 
 def save_health(value, name="router-health.json"):
@@ -25,6 +40,20 @@ def save_health(value, name="router-health.json"):
 def run(job):
     def emit(kind,text='',payload=None):
         return rpc({'op':'worker_event','kind':kind,'text':text,'payload':payload,'id':job['id'],'claim':job['claim']})
+    if routine := greeting_routine(job):
+        night, language, speech = routine
+        emit('routing', '', {'effective_route':'display', 'reason':'greeting_routine', 'provider':'local'})
+        ack = 'Zkontroluji displej.' if language == 'cs' else 'I’ll check the faceplate.'
+        emit('acknowledged', ack, {'speech_text':ack})
+        try:
+            result = rpc({'op':'tools', 'name':'set_night_mode', 'args':{'enabled':night},
+                          'job':job['id'], 'claim':job['claim'], 'key':'greeting'}, job['device'])
+            if result.get('night_mode') is not night:
+                raise ValueError('Faceplate power was not confirmed')
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            speech = 'Displej změnu nepotvrdil.' if language == 'cs' else 'The faceplate didn’t confirm the change.'
+            return emit('failed', f'{speech} {error}', {'speech_text':speech, 'reply_mode':'closed'})
+        return emit('completed', speech, {'speech_text':speech, 'reply_mode':'closed', 'night_mode':night})
     if os.getenv('STAPP_ASSISTANT_PROFILE','clef')=='legacy':
         from worker_legacy import run as legacy
         return legacy(job)

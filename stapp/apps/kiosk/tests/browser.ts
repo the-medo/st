@@ -34,6 +34,9 @@ const panel: Panel = {
 };
 const task = panel.records[1];
 let events: ReadableStreamDefaultController<string> | undefined;
+let power: ReadableStreamDefaultController<string> | undefined;
+let night = false;
+let worldReads = 0;
 const projectKeys: string[] = [];
 let galleryPhotos: string[] = [];
 const previousPhotos: (string | null)[] = [];
@@ -48,9 +51,20 @@ const server = Bun.serve({
       return new Response(property.html.replace("</head>",()=>"<script>"+clockShim+"</script></head>"),
         {headers: {"Content-Type":"text/html","Content-Security-Policy":propertyCSP}});
     }
-    if (path === "/droid-world/state.json") return Response.json(world, {headers: {"Cache-Control": "no-store"}});
+    if (path === "/droid-world/state.json") {
+      worldReads++;
+      return Response.json(world, {headers: {"Cache-Control": "no-store"}});
+    }
     if (/^\/droid-world\/releases\/fixture-(one|two)\/index\.html$/.test(path)) {
       return new Response(property.html, {headers: {"Content-Type": "text/html", "Content-Security-Policy": propertyCSP, "Cache-Control":"private, max-age=31536000, immutable"}});
+    }
+    if (path === "/api/faceplate-power") {
+      return new Response(new ReadableStream<string>({
+        start(controller) {
+          power = controller;
+          controller.enqueue("data: " + night + "\n\n");
+        },
+      }), { headers: { "Content-Type": "text/event-stream" } });
     }
     if (path === "/api/events") {
       const stream = new ReadableStream<string>({
@@ -238,6 +252,25 @@ try {
       await plan.getByRole("button", {name:"Watch Greenhouse"}).tap();
       await robot.locator('.scene[data-room="greenhouse"][data-lighting="night"]').waitFor();
       assert.deepEqual(panel.house, {camera:"greenhouse", lighting:"night"});
+      night = true;
+      assert.ok(power);
+      power.enqueue("data: true\n\n");
+      await page.getByRole("main", {name:"Faceplate standby"}).waitFor();
+      assert.equal(await host.count(), 0);
+      await context.setOffline(true);
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.getByRole("main", {name:"Faceplate standby"}).waitFor();
+      const readsAsleep = worldReads;
+      await page.clock.fastForward(10_000);
+      assert.equal(await host.count(), 0);
+      await context.setOffline(false);
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.getByRole("main", {name:"Faceplate standby"}).waitFor();
+      await page.clock.fastForward(10_000);
+      assert.equal(worldReads, readsAsleep);
+      night = false;
+      power.enqueue("data: false\n\n");
+      await robot.locator('.scene[data-room="greenhouse"][data-lighting="night"] .scene-description').waitFor({state:"attached"});
       const dark = await robot.locator("canvas").screenshot();
       await houseMap.tap();
       await plan.getByRole("button", {name:"Day", exact:true}).tap();

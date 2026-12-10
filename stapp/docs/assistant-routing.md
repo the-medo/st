@@ -70,7 +70,7 @@ automatically granted allowlist. Inspect actual runtime capability availability.
 | databases | Database inventory contract, ownership/freshness and selected DB/schema metadata | `database_status` reads `GET /api/dbs` for connections; SQL/backup capabilities require an appropriate connector and separate permission |
 | air_quality | AirQ fields/units/freshness from `sm-manager/README.md`, requested time window | `air_quality` reads `GET /api/air-quality`; no implied ventilation actuator or medical interpretation |
 | droid_house | Virtual property manual, originating device, live inventory and active build | Inspect and set virtual objects, queue and steer a build, check progress or return its replay URL. Preview, publish and undo use the owner CLI. |
-| display | `stapp/README.md`, view schemas, selected physical panel identity | `show_view`, `save_view`, `publish_app`, `st night`; arbitrary brightness is not implemented |
+| display | `stapp/README.md`, view schemas, selected physical panel identity | `show_view`, `save_view`, `publish_app` and `set_night_mode` for the paired display |
 | photos | `stapp/docs/immich.md`, album/search tool schemas, configured account scope | Existing list/search/show; cannot delete/upload photos or alter sharing |
 | shopping | `stapp/assistant/.agents/skills/shopping/SKILL.md`, configured Rohlík tool schemas and cart context | Search/cart when authorized; read and edit the versioned Shopping stats categories through the local console |
 | printing | Owner's `3d-print-stuff/AGENTS.md` and linked printer/material notes, selected job/model references | External setup: resolve registered project path; status/upload adapter still needed; physical print requires explicit request |
@@ -269,3 +269,9 @@ was 294 ms and p95 was 545 ms. This was classifier-only development testing.
 The Gallery development evaluation covers opening the slideshow, finding individual photos, listing album contents and questions about art galleries. After tuning on `experiments/laya/gallery.jsonl`, Clef Flash selected the expected raw and effective routes in all 12 cases (English 6/6, Czech 6/6), with zero uncertain fallbacks and zero accepted errors. Median classification time was 330 ms and p95 was 528 ms.
 
 The four droid corpora, including `experiments/laya/droid-deliveries.jsonl`, cover virtual orders, explicit real shopping, construction, inventory and nearby requests. Clef Flash selected all 56 expected routes before and after the confidence filter (29 English, 27 Czech), with zero fallbacks from low confidence. Median and p95 request latency were 295 ms and 523 ms against the hosted classifier.
+
+## Night mode routines
+
+Standalone good-night and good-morning greetings in new assistant requests call `set_night_mode` directly through the authenticated job. Explicit power requests can also discover the display tool through normal routing. The coordinator checks the helper’s confirmed power and requested state before recording success.
+
+The December 3 classifier-only development check combined the 100 baseline transcripts with `experiments/laya/night-mode.jsonl`. Clef Flash matched 105/112 raw and effective routes (English 77/83, Czech 28/29), with six uncertain fallbacks and four incorrect accepted routes. Median latency was 316 ms and p95 was 568 ms. All 12 new cases matched, including translations and reminders (English 7/7, Czech 5/5, zero fallbacks or accepted errors, median 306 ms, p95 771 ms).

@@ -1,0 +1,12 @@
+{"id": "night-01", "transcript": "Good night.", "expected_route": "display", "language": "en", "tag": "routine"}
+{"id": "night-02", "transcript": "Hey ST, good morning.", "expected_route": "display", "language": "en", "tag": "routine"}
+{"id": "night-03", "transcript": "Enable night mode on the faceplate.", "expected_route": "display", "language": "en", "tag": "power"}
+{"id": "night-04", "transcript": "Wake the droid screen back up.", "expected_route": "display", "language": "en", "tag": "power"}
+{"id": "night-05", "transcript": "Translate good night into Italian.", "expected_route": "other", "language": "en", "tag": "translation"}
+{"id": "night-06", "transcript": "Remind me to say good morning to Dad tomorrow.", "expected_route": "planner", "language": "en", "tag": "reminder"}
+{"id": "night-07", "transcript": "Switch off the virtual lamp inside the droid house.", "expected_route": "droid_house", "language": "en", "tag": "virtual"}
+{"id": "night-08", "transcript": "Dobrou noc.", "expected_route": "display", "language": "cs", "tag": "routine"}
+{"id": "night-09", "transcript": "Dobré ráno.", "expected_route": "display", "language": "cs", "tag": "routine"}
+{"id": "night-10", "transcript": "Zapni noční režim na displeji.", "expected_route": "display", "language": "cs", "tag": "power"}
+{"id": "night-11", "transcript": "Jak se řekne dobré ráno francouzsky?", "expected_route": "other", "language": "cs", "tag": "translation"}
+{"id": "night-12", "transcript": "Připomeň mi ráno zavolat tátovi.", "expected_route": "planner", "language": "cs", "tag": "reminder"}

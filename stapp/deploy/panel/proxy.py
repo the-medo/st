@@ -58,6 +58,7 @@ class Panel(SimpleHTTPRequestHandler):
                 "/api/display",
                 "/api/events",
                 "/api/events?attention=true",
+                "/api/faceplate-power",
                 "/api/planner",
             )
             and not self.path.startswith("/api/asset/")
@@ -91,7 +92,7 @@ class Panel(SimpleHTTPRequestHandler):
                     if key in response.headers:
                         self.send_header(key, response.headers[key])
                 self.end_headers()
-                if self.path in ("/api/events", "/api/events?attention=true"):
+                if self.path in ("/api/events", "/api/events?attention=true", "/api/faceplate-power"):
                     for line in response:
                         self.wfile.write(line)
                         self.wfile.flush()

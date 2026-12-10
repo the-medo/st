@@ -47,6 +47,7 @@ def tool(tool_name, description, required, **props):
 
 
 TOOLS = [
+    tool("set_night_mode", "Set night mode on the shared physical faceplate. Enabled sleeps the screen and unloads its view. Disabled wakes it.", ["enabled"], enabled={"type":"boolean"}),
     tool("photos_status", "Check the private Immich photo backend and get its browser URL.", []),
     tool("photos_albums", "List albums accessible to the configured S.T. Immich account.", []),
     tool("photos_recent", "List recent timeline photos from the configured S.T. account, with links.", [], limit=I, page=I),

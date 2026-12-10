@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026-12-10-gallery",
+  "catalog_version": "2026-12-10-night-mode",
   "provider": "cloudflare",
   "model": "clef-flash",
   "provider_model_id": "@cf/cloudflare/clef-flash",
@@ -115,15 +115,16 @@
     },
     {
       "id": "display",
-      "description": "Switch faceplate views (show Gallery, start the photo slideshow, show the clock or Robot) or turn the screen on/off.",
-      "status": "existing-partial",
+      "description": "Switch faceplate views (show Gallery, start the photo slideshow, show the clock or Robot) or turn the screen on/off. Good night and good morning are faceplate sleep and wake routines.",
+      "status": "existing",
       "manuals": [
         "stapp/assistant/manuals/display.md"
       ],
       "tools": [
         "show_view",
         "save_view",
-        "publish_app"
+        "publish_app",
+        "set_night_mode"
       ],
       "acknowledgement": "I’ll check the display request."
     },

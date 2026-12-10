@@ -168,6 +168,10 @@ python3 ~/.local/lib/stapp-panel/session.py
 
 The next graphical login starts the shell automatically. Chromium displays the locally installed shell on loopback. A local relay authenticates to STapp. The home dashboard retains the last state during a backend outage. Photos and custom HTML require the backend to serve their assets. The capture process sends frames of the selected output every two seconds. SM Manager reads the most recent frame and timestamp. Select only the faceplate output.
 
+Say **“Hey ST, good night”** or enable **Devices → Faceplate → Night mode** in SM Manager to put the paired display to sleep. The shared kiosk unloads its active view, including the droid renderer, and the dedicated panel capture publisher pauses. The room microphone stays available. **“Hey ST, good morning”** or turning the switch off wakes the screen and reloads the current shared view with its saved settings. The sleep request survives a reboot. Map previews and construction replays opened separately remain available.
+
+The coordinator and SM Manager normally run under the same account. For a nondefault monitor configuration file, set `STAPP_MONITOR_CONFIG` in the host environment to the same file passed to SM Manager. The coordinator reads the paired display’s saved preference and sends changes on the authenticated `/api/faceplate-power` event stream. On a separately installed panel, update the shell, relay and capture publisher together with the panel installer.
+
 ```sh
 st import-photo holiday /path/to/holiday.jpg
 st import-app orbit /path/to/self-contained.html

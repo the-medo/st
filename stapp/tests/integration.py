@@ -61,6 +61,8 @@ class Daemon(unittest.TestCase):
             STAPP_PANEL_KEY="test-panel",
             STAPP_OVERLAP="1",
             STAPP_PROJECTS_ROOT=str(self.data / "projects"),
+            STAPP_MONITOR_CONFIG=str(self.data / "monitor.json"),
+            XDG_RUNTIME_DIR=str(self.data),
         )
         self.start()
 

@@ -5,6 +5,7 @@ mod devices_store;
 mod droid;
 mod droid_proposals;
 mod enex;
+mod night_mode;
 mod notes;
 mod notes_http;
 mod notes_store;
@@ -47,6 +48,7 @@ pub(crate) struct App {
     origin: String,
     panel_key: String,
     proposal_ready: Arc<tokio::sync::Notify>,
+    night_control: Arc<tokio::sync::Mutex<()>>,
     gateway_token: String,
     claims: Arc<Mutex<HashMap<String, (Instant, String)>>>,
     attention: tokio::sync::watch::Sender<HashMap<String, u64>>,
@@ -565,6 +567,9 @@ async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
     if v["op"] == "tools" {
         let name = v["name"].as_str().unwrap_or("");
         anyhow::ensure!(v["args"].is_object(), "Expected tool arguments");
+        if name == "set_night_mode" {
+            return night_mode::tool(a, device, v).await;
+        }
         if let Some(op) = name.strip_prefix("droid_") {
             return droid::tool(a, device, v, op).await;
         }
@@ -818,6 +823,7 @@ async fn main() -> Result<()> {
         claims: Default::default(),
         attention: tokio::sync::watch::channel(HashMap::new()).0,
         proposal_ready: Default::default(),
+        night_control: Default::default(),
         planner: planner::Client::from_env(),
     };
     tokio::spawn(droid_proposals::deliver(app.clone()));
@@ -842,6 +848,7 @@ async fn main() -> Result<()> {
         .route("/api/records/{id}", post(edit_record))
         .route("/api/planner", get(planner_read).post(planner_write))
         .route("/api/events", get(updates))
+        .route("/api/faceplate-power", get(night_mode::stream))
         .route("/api/frame", get(frame).post(upload_frame))
         .route("/api/asset/gallery/next", get(gallery_next))
         .route("/api/asset/gallery/photos", get(gallery_page))
