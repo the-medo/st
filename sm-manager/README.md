@@ -141,7 +141,7 @@ remain an alias for it.
 
 Prusa Local uses `printer_url`; Planner appears when DAVe is configured.
 Home links with `"category": "Media"` appear together in a **Media server** box
-at the top of the service directory. They use their configured name and HTTPS
+below the other service boxes. They use their configured name and HTTPS
 destination, open in a new tab, and appear only once. The box is hidden
 when no media links are configured. Use the app names Jellyfin, Seerr,
 Audiobookshelf, Sonarr, Radarr, Chaptarr, Prowlarr and qBittorrent for their bundled

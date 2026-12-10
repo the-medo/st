@@ -215,12 +215,12 @@ export function Home({
         <section className="home-services" aria-labelledby="home-services-title">
           <h1 id="home-services-title">Your services</h1>
           {!config && <Notice>Loading services…</Notice>}
-          {config && <MediaServer services={config.services.filter(isMediaService)} />}
           {config && <ul className="home-service-list">
             {config.services.filter(service => !isMediaService(service)).map(service => <li key={service.url + service.name}>
               <ServiceCard service={service} workmode={workmode} />
             </li>)}
           </ul>}
+          {config && <MediaServer services={config.services.filter(isMediaService)} />}
         </section>
         <HomeTokenActivity workmode={workmode} />
       </div>
