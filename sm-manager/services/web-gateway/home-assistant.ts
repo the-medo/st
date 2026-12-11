@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite";
 import { chmodSync } from "node:fs";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { rename, rm, writeFile } from "node:fs/promises";
+import { homeAssistantConnection, homeAssistantConfigPath, isBulbOrder, readLamp } from "../../packages/home-assistant-connection";
 import { dirname, join } from "node:path";
-import type { ConnectedDevice, Control, FloorLampLayout, SensorReading } from "../../packages/device-dashboard";
+import type { ConnectedDevice, Control, SensorReading } from "../../packages/device-dashboard";
 
 type Attributes = {
   friendly_name?: string;
@@ -337,19 +337,7 @@ function syncDimmerLevels(configPath: string, devices: BoundDevice[], command?: 
 }
 
 async function exchange(configPath: string, command?: CommandInput) {
-  const { api_url, token } = JSON.parse(await readFile(configPath, "utf8"));
-  const url = new URL(api_url);
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
-    typeof token !== "string" ||
-    !token
-  )
-    throw new Error("Invalid private Home Assistant configuration");
-  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
-  url.pathname = "/api/websocket";
-  url.search = "";
-  url.hash = "";
+  const { url, token } = await homeAssistantConnection(configPath);
   return new Promise<ConnectedDevice[]>((resolve, reject) => {
     const ws = new WebSocket(url);
     const timer = setTimeout(() => fail(), 12000);
@@ -418,26 +406,6 @@ async function exchange(configPath: string, command?: CommandInput) {
   });
 }
 
-function isBulbOrder(value: unknown): value is FloorLampLayout["bulbs"] {
-  return (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    new Set(value).size === 3 &&
-    value.every((id) => typeof id === "string" && id.length > 0)
-  );
-}
-
-async function readLamp(path: string): Promise<FloorLampLayout | undefined> {
-  try {
-    const lamp = JSON.parse(await readFile(path, "utf8"));
-    if (!isBulbOrder(lamp?.bulbs)) throw new Error("Invalid floor lamp layout");
-    return { bulbs: lamp.bulbs, arranged: lamp.arranged === true };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
 async function arrangeLamp(path: string, order: unknown) {
   const current = await readLamp(path);
   if (!current || !isBulbOrder(order) || !order.every((id) => current.bulbs.includes(id)))
@@ -456,7 +424,7 @@ async function arrangeLamp(path: string, order: unknown) {
 
 export async function deviceDashboardRequest(
   request: Request,
-  configPath = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "stapp", "homeassistant.json"),
+  configPath = homeAssistantConfigPath(),
 ) {
   const json = (body: unknown, status = 200) =>
     Response.json(body, { status, headers: { "cache-control": "no-store" } });

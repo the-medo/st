@@ -48,7 +48,7 @@ test("native registration persists privately, rotates per installation and expos
   const f = fixture();
   try {
     const publicConfig = await (await f.service.handle(request("/config"), "/config")).json();
-    expect(publicConfig).toEqual({configured: true, devices: 0, error: null, config});
+    expect(publicConfig).toEqual({configured: true, devices: 0, error: null, config, lampUpdates: true});
     expect((await f.enroll()).ok).toBe(true);
     expect(statSync(join(f.dir, "android-devices.json")).mode & 0o777).toBe(0o600);
     expect(new NativePush(f.dir, f.options).hasSubscribers()).toBe(true);
@@ -94,7 +94,8 @@ test("retry retains its event identity, observes mobile mode, and retires only e
 test("rejects malformed, oversized and mismatched registrations and tests only the registered phone", async () => {
   const f = fixture();
   try {
-    for (const value of [{}, {...f.value, token: "x"}, {...f.value, ignored: "x".repeat(9000)}])
+    for (const value of [{}, {...f.value, token: "x"}, {...f.value, ignored: "x".repeat(9000)},
+      {...f.value, alerts: false}, {...f.value, alerts: false, lamp: false}, {...f.value, lamp: "true"}])
       expect((await f.service.handle(request("/subscribe", value), "/subscribe")).status).toBe(400);
     expect((await f.service.handle(request("/subscribe", {...f.value, projectId: "different"}), "/subscribe")).status).toBe(409);
     expect((await f.service.handle(request("/test", f.value), "/test")).status).toBe(404);
@@ -162,4 +163,27 @@ test("a native-only phone receives new completions and input requests with mode 
     await mode.sample();
     expect(f.sent).toHaveLength(2);
   } finally { mode.stop(); f.close(); }
+});
+
+test("lamp-only installs get collapsible silent hints independently of agent alerts", async () => {
+  const f = fixture();
+  try {
+    await f.service.handle(request("/subscribe", {...f.value, alerts: false, lamp: true}), "/subscribe");
+    const reload = new NativePush(f.dir, f.options);
+    expect(reload.hasLampSubscribers()).toBe(true);
+    expect(reload.hasSubscribers()).toBe(false);
+    await reload.broadcast(message, () => true);
+    expect(f.sent).toHaveLength(0);
+    await reload.refreshLamps(() => true);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].android).toMatchObject({priority: "NORMAL", collapse_key: "floor-lamp"});
+    expect(f.sent[0].notification).toBeUndefined();
+    expect(Object.keys(f.sent[0].data).sort()).toEqual(["event", "expires", "installation", "kind"]);
+    expect(f.sent[0].data).toMatchObject({kind: "lamp-refresh", installation: id});
+    await reload.handle(request("/subscribe", f.value), "/subscribe"); // existing 1.0.9 app
+    await reload.refreshLamps(() => true);
+    expect(f.sent).toHaveLength(1);
+    expect(reload.hasSubscribers()).toBe(true);
+    expect(reload.hasLampSubscribers()).toBe(false);
+  } finally { f.close(); }
 });

@@ -78,17 +78,39 @@ object PushNotifications {
     @Synchronized fun connect(c: Context, connection: Connection) {
         check(Connection.current(c) == connection) { "S.T. connection changed. Try again." }
         check(allowed(c)) { "Allow S.T. Widgets notifications in Android settings." }
+        subscribe(c, connection, alerts = true, lamp = Widgets.ids(c, Kind.LAMP).isNotEmpty())
+    }
+
+    @Synchronized fun renew(c: Context, connection: Connection) {
+        if (Connection.current(c) != connection) return
+        val alerts = preferences(c).getBoolean("push-opted-in", false) && allowed(c)
+        val lamp = Widgets.ids(c, Kind.LAMP).isNotEmpty()
+        if (alerts || lamp) subscribe(c, connection, alerts, lamp)
+        else unsubscribe(c, connection)
+    }
+
+    private fun unsubscribe(c: Context, connection: Connection) {
+        registration(c)?.let { connection.request("$PATH/unsubscribe", it) }
+        preferences(c).edit().remove("push-token").remove("lamp-registered").putBoolean("push-registered", false).apply()
+        WorkManager.getInstance(c).cancelUniqueWork("native-push-renew")
+    }
+
+    private fun subscribe(c: Context, connection: Connection, alerts: Boolean, lamp: Boolean) {
         val response = connection.request("$PATH/config")
         check(response.optBoolean("configured")) { "Android push is not configured on S.T." }
+        val silent = lamp && response.optBoolean("lampUpdates")
+        // Older servers treat every registration as an opt-in to conversation alerts.
+        if (!alerts && !silent) return unsubscribe(c, connection)
         val config = response.getJSONObject("config")
         val messaging = initialize(c, config)
         preferences(c).edit().putString("push-config", config.toString()).commit()
         val token = Tasks.await(messaging.token, 30, TimeUnit.SECONDS)
         check(Connection.current(c) == connection) { "S.T. connection changed. Try again." }
         val value = JSONObject().put("id", installation(c)).put("token", token).put("projectId", config.getString("projectId"))
+            .put("alerts", alerts).put("lamp", silent)
         connection.request("$PATH/subscribe", value)
         check(Connection.current(c) == connection) { "S.T. connection changed. Try again." }
-        preferences(c).edit().putString("push-token", token).putBoolean("push-registered", true)
+        preferences(c).edit().putString("push-token", token).putBoolean("push-registered", alerts).putBoolean("lamp-registered", silent)
             .remove("push-error").commit()
         messaging.isAutoInitEnabled = true
         PushWorker.schedule(c)
@@ -105,6 +127,15 @@ object PushNotifications {
     }
 
     fun show(c: Context, remote: RemoteMessage) {
+        if (remote.data["kind"] == "lamp-refresh") {
+            val prefs = preferences(c)
+            val conn = Connection.current(c) ?: return
+            val event = PushMessage.lampRefresh(remote.data, prefs.getString("push-installation", null)) ?: return
+            if (Widgets.ids(c, Kind.LAMP).isEmpty() || prefs.getString("lamp-refresh-event", null) == event) return
+            LampWorker.enqueue(c, origin = conn.api)
+            prefs.edit().putString("lamp-refresh-event", event).apply()
+            return
+        }
         if (!allowed(c)) { PushWorker.enqueue(c); return }
         val prefs = preferences(c)
         if (!prefs.getBoolean("push-opted-in", false)) return
@@ -137,7 +168,7 @@ class PushWorker(context: Context, params: WorkerParameters) : Worker(context, p
     companion object {
         private fun constraints() = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         fun enqueue(c: Context) {
-            if (!preferences(c).getBoolean("push-opted-in", false)) return
+            if (Connection.current(c) == null) return
             WorkManager.getInstance(c).enqueueUniqueWork("native-push-register", ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequest.Builder(PushWorker::class.java).setConstraints(constraints()).build())
         }
@@ -149,13 +180,8 @@ class PushWorker(context: Context, params: WorkerParameters) : Worker(context, p
     override fun doWork(): Result {
         val c = applicationContext
         val connection = Connection.current(c) ?: return Result.success()
-        if (!preferences(c).getBoolean("push-opted-in", false)) return Result.success()
         return try {
-            if (PushNotifications.allowed(c)) PushNotifications.connect(c, connection)
-            else {
-                PushNotifications.registration(c)?.let { connection.request("${PushNotifications.PATH}/unsubscribe", it) }
-                preferences(c).edit().putBoolean("push-registered", false).apply()
-            }
+            PushNotifications.renew(c, connection)
             Result.success()
         } catch (_: Exception) {
             if (Connection.current(c) == connection) preferences(c).edit()

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { MedoChat, MobileModeState } from "../../integrations/ovis/app/shared/medo";
 import { createPushService, handlePushRequest } from "../../integrations/ovis/app/server/push";
 import { writePrivateState } from "../../integrations/ovis/app/server/private-state";
+import { watchLamp } from "./lamp-events";
 import { NativePush, type NativePushOptions } from "./native-push";
 
 const json = (value: unknown, status = 200) =>
@@ -35,6 +36,7 @@ export class MobileMode {
   private inFlight: Promise<void> | null = null;
   private timer?: ReturnType<typeof setInterval>;
   private stopped = false;
+  private lamp?: AbortController;
 
   constructor(stateDir: string, private readonly chats: () => Promise<MedoChat[]>, loopbackHttp = false, nativeOptions: NativePushOptions = {}) {
     const directory = join(stateDir, "st-mobile");
@@ -49,12 +51,23 @@ export class MobileMode {
   state() { return { ...this.current, phoneRegistered: this.push.hasSubscribers() || this.native.hasSubscribers(), androidPush: this.native.state() }; }
 
   start() {
-    this.timer = setInterval(() => this.wake(), pollInterval);
+    this.timer = setInterval(() => { this.wake(); this.syncLampWatch(); }, pollInterval);
     this.timer.unref();
+    this.syncLampWatch();
     this.wake();
   }
 
-  stop() { this.stopped = true; clearInterval(this.timer); }
+  stop() { this.stopped = true; clearInterval(this.timer); this.lamp?.abort(); }
+
+  private syncLampWatch() {
+    if (!this.timer || this.stopped || !this.native.hasLampSubscribers()) { this.lamp?.abort(); return; }
+    if (this.lamp) return;
+    const controller = this.lamp = new AbortController();
+    void watchLamp(controller.signal, () => {
+      void this.native.refreshLamps(() => !controller.signal.aborted).catch(() => console.warn("Could not send lamp refresh."));
+    }).catch(() => { /* An unconfigured or offline Home Assistant is retried on the next tick. */ })
+      .finally(() => { this.lamp = undefined; });
+  }
 
   private wake() {
     if (this.previous && performance.now() - this.lastRead < pollInterval) return;
@@ -136,7 +149,10 @@ export class MobileMode {
     const route = request.method + " " + path;
     if (path.startsWith("/native/")) {
       const response = await this.native.handle(request, path.slice("/native".length));
-      if (route === "POST /native/subscribe" && response.ok) this.wake();
+      if (response.ok && request.method === "POST") {
+        this.syncLampWatch();
+        if (route === "POST /native/subscribe") this.wake();
+      }
       return response;
     }
     if (["GET /push", "POST /push/subscribe", "POST /push/status", "DELETE /push/subscribe"].includes(route)) {
