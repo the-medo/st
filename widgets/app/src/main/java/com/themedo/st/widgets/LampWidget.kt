@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -65,11 +64,7 @@ class LampWidget : WidgetProvider(Kind.LAMP) {
                 val bulb = bulbs.getOrNull(i)
                 val available = bulb?.optBoolean("available") == true
                 val on = available && bulb?.value("status") == "on"
-                val color = runCatching { Color.parseColor(bulb?.value("displayColor")) }.getOrDefault(0xffffdfaa.toInt())
-                val level = bulb?.lampControl("brightness")?.optInt("value", 100) ?: 100
                 views.setViewVisibility(beams[i], if (on) View.VISIBLE else View.GONE)
-                views.setInt(beams[i], "setColorFilter", color)
-                views.setInt(beams[i], "setImageAlpha", 70 + level.coerceIn(0,100) * 185 / 100)
                 val state = when { !available -> "unavailable"; on -> "on"; else -> "off" }
                 views.setContentDescription(heads[i], "${socketNames[i]}, $state")
                 views.setOnClickPendingIntent(heads[i], tap("toggle", i))
@@ -81,6 +76,9 @@ class LampWidget : WidgetProvider(Kind.LAMP) {
             AppWidgetManager.getInstance(c).updateAppWidget(id, views(c, id, Connection.current(c), cachedLamp(c)))
         }
     }
+
+    override fun onEnabled(context: Context) { PushWorker.enqueue(context) }
+    override fun onDisabled(context: Context) { PushWorker.enqueue(context) }
 
     override fun onReceive(c: Context, intent: Intent) {
         if (intent.action != TAP) { super.onReceive(c, intent); return }
@@ -117,8 +115,9 @@ internal fun lampChange(
 
 class LampWorker(c: Context, params: WorkerParameters) : Worker(c, params) {
     companion object {
-        fun enqueue(c: Context, op: String = "refresh", slot: Int = -1, device: String? = null, value: String? = null): UUID {
-            val data = workDataOf("origin" to Connection.current(c)?.api, "op" to op, "slot" to slot, "device" to device,
+        fun enqueue(c: Context, op: String = "refresh", slot: Int = -1, device: String? = null, value: String? = null,
+                    origin: String? = Connection.current(c)?.api): UUID {
+            val data = workDataOf("origin" to origin, "op" to op, "slot" to slot, "device" to device,
                 "value" to value, "issued" to System.currentTimeMillis())
             val builder = OneTimeWorkRequest.Builder(LampWorker::class.java).setInputData(data)
             if (op != "refresh") builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

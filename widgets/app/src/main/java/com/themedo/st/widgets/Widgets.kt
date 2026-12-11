@@ -209,6 +209,7 @@ object Updates {
     fun refresh(c: Context, kind: Kind, afterWrite: Boolean = false, manual: Boolean = false) {
         if (kind == Kind.NOTE || kind == Kind.MIC || Connection.current(c) == null) return
         if (kind == Kind.LAMP) {
+            if (!preferences(c).getBoolean("lamp-registered", false)) PushWorker.enqueue(c)
             LampWorker.enqueue(c)
             return
         }

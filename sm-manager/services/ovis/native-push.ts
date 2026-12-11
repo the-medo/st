@@ -6,7 +6,8 @@ import type { PushPayload } from "../../integrations/ovis/app/shared/push";
 
 export type FirebaseConfig = { projectId: string; applicationId: string; senderId: string; apiKey: string };
 type Credentials = { project_id: string; client_email: string; private_key: string };
-type Device = { id: string; token: string; projectId: string };
+type Device = { id: string; token: string; projectId: string; alerts?: boolean; lamp?: boolean };
+type LampRefresh = { kind: "lamp-refresh" };
 export type NativePushOptions = {
   configPath?: string;
   credentialsPath?: string;
@@ -77,8 +78,10 @@ export class NativePush {
     }
   }
 
-  state() { return { configured: !!this.config, devices: this.devices.length, error: this.failure }; }
-  hasSubscribers() { return !!this.config && this.devices.length > 0; }
+  state() { return { configured: !!this.config, devices: this.devices.filter(d => d.alerts !== false).length, error: this.failure }; }
+  hasSubscribers() { return !!this.config && this.devices.some(d => d.alerts !== false); }
+
+  hasLampSubscribers() { return !!this.config && this.devices.some(d => d.lamp === true); }
 
   private save(devices: Device[]) {
     writePrivateState(this.path, devices);
@@ -109,10 +112,11 @@ export class NativePush {
     return this.authorizing;
   }
 
-  private async deliver(device: Device, message: PushPayload, canDeliver: () => boolean): Promise<boolean> {
-    const expires = Date.now() + 90_000;
+  private async deliver(device: Device, message: PushPayload | LampRefresh, canDeliver: () => boolean): Promise<boolean> {
+    const lamp = "kind" in message;
+    const expires = Date.now() + (lamp ? 30 * 60_000 : 90_000);
     const event = randomUUID();
-    const active = () => canDeliver() && this.devices.some(d => d.id === device.id && d.token === device.token) && Date.now() < expires;
+    const active = () => canDeliver() && this.devices.some(d => d.id === device.id && d.token === device.token && (lamp ? d.lamp === true : d.alerts !== false)) && Date.now() < expires;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (!active()) return false;
       try {
@@ -123,10 +127,12 @@ export class NativePush {
           headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
           body: JSON.stringify({ message: {
             token: device.token,
-            // Data messages always reach our service, including when the app is closed.
-            // It immediately posts a visible notification without fetching over Tailscale.
-            data: { title: message.title, body: message.body, tag: message.tag, url: message.url ?? "/agents", installation: device.id, expires: String(expires), event },
-            android: { priority: "HIGH", ttl: `${Math.max(1, Math.floor((expires - Date.now()) / 1000))}s`, restricted_package_name: "com.themedo.st.widgets" },
+            data: {
+              ...(lamp ? { kind: "lamp-refresh" } : { title: message.title, body: message.body, tag: message.tag, url: message.url ?? "/agents" }),
+              installation: device.id, expires: String(expires), event,
+            },
+            android: { priority: lamp ? "NORMAL" : "HIGH", ...(lamp && { collapse_key: "floor-lamp" }),
+              ttl: `${Math.max(1, Math.floor((expires - Date.now()) / 1000))}s`, restricted_package_name: "com.themedo.st.widgets" },
           } }),
         });
         if (response.ok) { this.failure = null; return true; }
@@ -153,11 +159,15 @@ export class NativePush {
   }
 
   async broadcast(message: PushPayload, canDeliver: () => boolean) {
-    await Promise.all(this.devices.map(device => this.deliver(device, message, canDeliver)));
+    await Promise.all(this.devices.filter(d => d.alerts !== false).map(device => this.deliver(device, message, canDeliver)));
+  }
+
+  async refreshLamps(canDeliver: () => boolean) {
+    await Promise.all(this.devices.filter(d => d.lamp === true).map(device => this.deliver(device, {kind: "lamp-refresh"}, canDeliver)));
   }
 
   async handle(request: Request, path: string): Promise<Response> {
-    if (path === "/config" && request.method === "GET") return json({ ...this.state(), config: this.config });
+    if (path === "/config" && request.method === "GET") return json({ ...this.state(), config: this.config, lampUpdates: true });
     if (request.method !== "POST" || !["/subscribe", "/unsubscribe", "/test"].includes(path)) return json({error: "Unknown Android push operation"}, 404);
     const value = await smallBody(request);
     if (!validId(value?.id) || !validToken(value?.token)) return json({error: "Invalid phone registration"}, 400);
@@ -170,7 +180,12 @@ export class NativePush {
     if (path === "/subscribe") {
       const others = this.devices.filter(d => d.id !== value.id && d.token !== value.token);
       if (others.length >= 32) return json({error: "Too many registered phones"}, 409);
-      this.save([...others, {id: value.id, token: value.token, projectId: this.config.projectId}]);
+      if ((value.alerts !== undefined && typeof value.alerts !== "boolean") ||
+          (value.lamp !== undefined && typeof value.lamp !== "boolean") ||
+          (value.alerts === false && value.lamp !== true))
+        return json({error: "Invalid subscription settings"}, 400);
+      this.save([...others, {id: value.id, token: value.token, projectId: this.config.projectId,
+        ...(value.alerts === false && { alerts: false }), ...(value.lamp === true && { lamp: true })}]);
       return json({registered: true});
     }
     const device = this.devices.find(d => d.id === value.id && d.token === value.token);

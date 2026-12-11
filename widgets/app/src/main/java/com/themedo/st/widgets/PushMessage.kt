@@ -4,6 +4,13 @@ import java.net.URI
 
 data class PushMessage(val title: String, val body: String, val tag: String, val path: String, val event: String) {
     companion object {
+        fun lampRefresh(data: Map<String, String>, installation: String?, now: Long = System.currentTimeMillis()): String? {
+            if (data["kind"] != "lamp-refresh" || installation.isNullOrEmpty() || data["installation"] != installation) return null
+            val expires = data["expires"]?.toLongOrNull() ?: return null
+            if (expires <= now || expires > now + 31 * 60_000) return null
+            return data["event"]?.takeIf { it.length in 1..100 }
+        }
+
         fun parse(data: Map<String, String>, installation: String?, now: Long = System.currentTimeMillis()): PushMessage? {
             if (installation.isNullOrEmpty() || data["installation"] != installation) return null
             val expires = data["expires"]?.toLongOrNull() ?: return null

@@ -1,9 +1,13 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="96dp" android:height="192dp" android:viewportWidth="96" android:viewportHeight="192">
+    android:width="96dp" android:height="177dp" android:viewportWidth="96" android:viewportHeight="177">
     <group android:translateX="60" android:translateY="123" android:rotation="-17">
-        <path android:pathData="M-7.6,9h15.2l10,30h-35.2z">
+        <path android:pathData="M-7.6,9h15.2l13,35h-41.2z">
             <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="9"
-                android:endX="0" android:endY="39" android:startColor="#88FFFFFF" android:endColor="#00FFFFFF"/></aapt:attr>
+                android:endX="0" android:endY="44">
+                <item android:offset="0" android:color="#FFFFF2CA"/>
+                <item android:offset="0.45" android:color="#C6FFDB92"/>
+                <item android:offset="1" android:color="#00FFD17F"/>
+            </gradient></aapt:attr>
         </path>
         <path android:fillColor="#FFFFFF" android:pathData="M-7.6,9q7.6,-2.5 15.2,0q-7.6,3.6 -15.2,0z"/>
     </group>
