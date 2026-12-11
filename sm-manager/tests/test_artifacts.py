@@ -11,7 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import os
-from sm_manager.artifact_context import Projects, ContextError
+from sm_manager.artifact_context import AGENT_CONVERSATIONS, Projects, ContextError, conversation_id, current_conversation
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -25,6 +25,12 @@ def payload(body=b"<h1>Diagram</h1>", **extra):
         {"path": "index.html", "base64": base64.b64encode(body).decode()},
         {"path": "source/notes.md", "role": "source", "base64": base64.b64encode(b"Private editable source").decode()},
     ], **extra}
+
+
+def agent_env(**chosen):
+    """The test's environment without the calling agent's own conversation."""
+    env = {k: v for k, v in os.environ.items() if k not in {name for name, _ in AGENT_CONVERSATIONS}}
+    return {**env, **chosen}
 
 
 def project_settings(root):
@@ -118,15 +124,61 @@ class ArtifactsTests(unittest.TestCase):
         cfg = root/"config.json";cfg.write_text(json.dumps(self.library.settings))
         output = root/"diagram.html";output.write_text("<h1>Fixture</h1>")
         cli = Path(__file__).resolve().parents[1]/"scripts/artifacts.py"
-        run = subprocess.run([sys.executable,str(cli),"--config",str(cfg),"create",str(output),"--title","Fixture"],cwd=root,capture_output=True,text=True,env={**os.environ,"CODEX_THREAD_ID":thread})
+        run = subprocess.run([sys.executable,str(cli),"--config",str(cfg),"create",str(output),"--title","Fixture"],cwd=root,capture_output=True,text=True,env=agent_env(CODEX_THREAD_ID=thread))
         self.assertEqual(run.returncode,0,run.stderr)
         item = json.loads(run.stdout)
         self.assertEqual(item["source_chat"],thread)
         self.assertEqual(item["project"],"example")
         checked = self.library.checkout(item["id"])
-        saved = subprocess.run([sys.executable,str(cli),"--config",str(cfg),"save",checked["directory"]],cwd=root,capture_output=True,text=True,env={**os.environ,"CODEX_THREAD_ID":"00000000-0000-4000-8000-000000000002"})
+        saved = subprocess.run([sys.executable,str(cli),"--config",str(cfg),"save",checked["directory"]],cwd=root,capture_output=True,text=True,env=agent_env(CODEX_THREAD_ID="00000000-0000-4000-8000-000000000002"))
         self.assertEqual(saved.returncode,0,saved.stderr)
         self.assertEqual(json.loads(saved.stdout)["source_chat"],thread)
+
+    def test_conversation_ids_keep_the_agents_provider_prefix(self):
+        uid = "00000000-0000-4000-8000-00000000000A"
+        self.assertEqual(conversation_id(uid), uid.lower())
+        self.assertEqual(conversation_id("claude:" + uid), "claude:" + uid.lower())
+        self.assertEqual(conversation_id("AGY:" + uid), "agy:" + uid.lower())
+        for bad in ("claude:../x", "gemini:" + uid, "claude:", "Chat title", 42):
+            with self.assertRaises(ContextError):
+                conversation_id(bad)
+        self.assertEqual(current_conversation({}), "")
+        self.assertEqual(current_conversation({"CODEX_THREAD_ID": uid}), uid.lower())
+        self.assertEqual(current_conversation({"CLAUDE_CODE_SESSION_ID": uid}), "claude:" + uid.lower())
+        self.assertEqual(current_conversation({"ANTIGRAVITY_CONVERSATION_ID": uid}), "agy:" + uid.lower())
+        # An agent started from another agent's command also inherits the
+        # outer variable; the creator is then ambiguous and must be explicit.
+        with self.assertRaisesRegex(ContextError, "CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID"):
+            current_conversation({"CODEX_THREAD_ID": uid, "CLAUDE_CODE_SESSION_ID": uid})
+        item = self.library.save(payload(source_chat="claude:" + uid))
+        self.assertEqual(item["source_chat"], "claude:" + uid.lower())
+        older = self.library.save(payload())
+        self.assertEqual(self.library.link_origin(older["id"], "agy:" + uid)["source_chat"], "agy:" + uid.lower())
+
+    def test_cli_captures_claude_and_antigravity_conversations_and_their_projects(self):
+        root = Path(self.tmp.name)
+        sidebar = Path(self.library.settings["agents_data_dir"])
+        claude, agy = "00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000a1"
+        (sidebar/"claude-conversations.json").write_text(json.dumps({"version":1, "sessions":{claude:{"cwd":str(root/"repo"), "project":"other"}}}))
+        (sidebar/"agy-conversations.json").write_text(json.dumps({"version":1, "conversations":{agy:{"cwd":str(root/"st"/"sub")}}}))
+        cfg = root/"config.json";cfg.write_text(json.dumps(self.library.settings))
+        output = root/"page.html";output.write_text("<h1>Fixture</h1>")
+        cli = Path(__file__).resolve().parents[1]/"scripts/artifacts.py"
+        create = lambda **env: subprocess.run([sys.executable,str(cli),"--config",str(cfg),"create",str(output),"--title","Fixture"],cwd=root,capture_output=True,text=True,env=agent_env(**env))
+        # Run from an unregistered output directory: the chat's own catalog
+        # entry decides the project (explicit assignment first, then its folder).
+        run = create(CLAUDE_CODE_SESSION_ID=claude)
+        self.assertEqual(run.returncode,0,run.stderr)
+        self.assertEqual((json.loads(run.stdout)["source_chat"], json.loads(run.stdout)["project"]), ("claude:"+claude, "other"))
+        run = create(ANTIGRAVITY_CONVERSATION_ID=agy)
+        self.assertEqual(run.returncode,0,run.stderr)
+        self.assertEqual((json.loads(run.stdout)["source_chat"], json.loads(run.stdout)["project"]), ("agy:"+agy, "st"))
+        run = create(CODEX_THREAD_ID=agy, CLAUDE_CODE_SESSION_ID=claude)
+        self.assertEqual(run.returncode,1)
+        self.assertIn("Several agent conversations", run.stderr)
+        explicit = subprocess.run([sys.executable,str(cli),"--config",str(cfg),"create",str(output),"--title","Fixture","--conversation",""],cwd=root,capture_output=True,text=True,env=agent_env(CODEX_THREAD_ID=agy, CLAUDE_CODE_SESSION_ID=claude))
+        self.assertEqual(explicit.returncode,0,explicit.stderr)
+        self.assertEqual(json.loads(explicit.stdout)["source_chat"], "")
 
     def test_diagram_editor_survives_revisions_checkout_and_restore_with_private_source(self):
         editor = {"type": "excalidraw", "source": "source/diagram.excalidraw"}

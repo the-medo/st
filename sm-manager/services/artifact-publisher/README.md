@@ -36,12 +36,18 @@ Unmatched or ambiguous labels become No project. Folders are hidden and no
 longer assigned. If the catalog is unavailable, migration waits and existing IDs
 remain intact; a new explicit project assignment fails with a useful error.
 
-Creation records `CODEX_THREAD_ID`, or the CLI's explicit `--conversation` UUID,
-in `source_chat`. Saves, restores and project changes preserve it. The owner-only
+Creation records the calling agent's conversation in `source_chat`, using the
+chat IDs Agents uses: a Codex thread UUID from `CODEX_THREAD_ID`, `claude:UUID`
+from Claude Code's `CLAUDE_CODE_SESSION_ID`, or `agy:UUID` from Antigravity's
+`ANTIGRAVITY_CONVERSATION_ID`. When more than one is set, as in an agent started
+from another agent's command, the CLI refuses to guess and needs an explicit
+`--conversation` (empty for none). Project inference reads Claude Code and
+Antigravity chats from the Agents catalogs (`claude-conversations.json`,
+`agy-conversations.json`). Saves, restores and project changes preserve it. The owner-only
 Original conversation dialog reads the existing Agents saved-history API with
 pagination and no terminal resume, prompt submission or read-receipt mutation.
 Direct browser creations may have no origin. For an older artifact with verified
-creation evidence, `link-origin ID --conversation UUID` fills an empty origin;
+creation evidence, `link-origin ID --conversation UUID` (or `claude:UUID`, `agy:UUID`) fills an empty origin;
 it cannot replace a different existing one.
 
 ## Install
@@ -50,7 +56,8 @@ From `sm-manager`, run `bun install --frozen-lockfile` and `bun run build`, then
 `bun node_modules/playwright-core/cli.js install chromium` if Chromium is not
 already installed. Run `python3 scripts/install-artifacts.py --publish-url
 https://your-publishing-domain.example`. This installs the CLI and a discoverable
-Codex skill independently of the checkout, along with private configuration and
+skill for Codex (`$CODEX_HOME/skills`) and Claude Code (`$CLAUDE_CONFIG_DIR/skills`,
+default `~/.claude/skills`) independently of the checkout, along with private configuration and
 a generated publisher credential. Re-run after changes to update the runtime.
 For a custom Agents catalog location, pass `--agents-data-dir /path/to/sidebar`,
 using the same value as the Agents service's `ST_OVIS_SIDEBAR_DATA` (or its older
