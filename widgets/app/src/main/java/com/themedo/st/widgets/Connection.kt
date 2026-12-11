@@ -41,6 +41,7 @@ data class Connection(val api: String, val web: String) {
             if (token != null) http.setRequestProperty("X-SM-Token", token)
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
+                if (path == "/api/device-dashboard") http.setRequestProperty("X-ST-Device-Control", "1")
                 http.requestMethod = "POST"
                 http.doOutput = true
                 http.setRequestProperty("Content-Type", "application/json")

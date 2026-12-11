@@ -1,4 +1,5 @@
 import type { ServerWebSocket } from "bun";
+import { deviceDashboardRequest } from "./home-assistant";
 import { widgetRequest } from "./widgets";
 import { isAllowedLogin, ownerAuth, type OwnerAuthConfig } from "./owner-auth";
 import { RecentHistory } from "./recent-history";
@@ -15,6 +16,7 @@ export type GatewayConfig = {
   ownerAuth?: OwnerAuthConfig;
   ovisToken?: string;
   recentHistoryPath?: string;
+  homeAssistantConfigPath?: string;
 };
 type Bridge = {
   upstream: WebSocket;
@@ -39,7 +41,7 @@ const blocked =
 // Cross-site links may open the app shell; APIs, assets and embedded documents
 // still require the usual origin checks. Keep these routes aligned with web.py.
 const shellPath =
-  /^\/(?:overview|projects|containers|github|storage|artifacts|shopping-stats|wren|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|devices(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
+  /^\/(?:overview|projects|containers|github|storage|artifacts|shopping-stats|device-dashboard|wren|zed|dbs|air-quality|faceplate|assistant|notes(?:\/\d+)?|devices(?:\/\d+)?|agents(?:\/(?:token-activity|(?:chat|session)\/.*))?|planner\/(?:tasks|calendar|contacts|journals))?$/;
 const closeCode = (code: number) =>
   code === 1000 || code === 1001 || (code >= 3000 && code <= 4999)
     ? code
@@ -131,6 +133,12 @@ export function createGateway(config: GatewayConfig) {
           { status: "ok" },
           { headers: { "cache-control": "no-store" } },
         );
+      if (url.pathname === "/api/device-dashboard") {
+        if (!auth && !localHosts.has(host) &&
+            !isAllowedLogin(request.headers.get("tailscale-user-login"), config.ownerLogin, config.allowedLogins))
+          return Response.json({ error: "Household access required." }, { status: 403 });
+        return deviceDashboardRequest(request, config.homeAssistantConfigPath);
+      }
       const recentRoute = url.pathname === "/api/recent-conversations";
       const ovisRoute =
         url.pathname === "/agents/ws" ||

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { fixtureApi } from "./v2-fixtures";
 import { verifyShoppingTooltips } from "./shopping-browser";
 import { verifyDevices } from "./devices-browser";
+import { verifyDeviceDashboard } from "./device-dashboard-browser";
 import { verifyGitHub } from "./github-browser";
 import { verifyCatalogs } from "./catalog-browser";
 import { verifyAirQuality } from "./air-browser";
@@ -353,6 +354,7 @@ try {
   await verifyGitHub(page, base);
   await verifyShoppingTooltips(page, base);
   await verifyDevices(page, base);
+  await verifyDeviceDashboard(page, base);
 
   const touch = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -360,6 +362,7 @@ try {
     hasTouch: true,
   });
   touch.on("pageerror", (error) => errors.push(error.message));
+  await verifyDeviceDashboard(touch, base);
   await touch.goto(base);
   await touch.getByRole("button", { name: "More", exact: true }).tap();
   await touch

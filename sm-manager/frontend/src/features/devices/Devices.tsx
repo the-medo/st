@@ -756,6 +756,7 @@ export function Devices() {
   return (
     <div className="st-devices" data-mode={overview ? "overview" : "list"} data-detail={selectedId !== null}>
       <div className="st-devices-toolbar">
+        {overview && <Link className="st-devices-back" to={withWorkmode("/device-dashboard", workmode)}><House size={16} /> Device dashboard</Link>}
         {!overview && (
           <Link
             className="st-devices-back"

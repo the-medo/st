@@ -239,6 +239,27 @@ Data comes from STapp's
 check as Notes. See [STapp devices](../stapp/docs/cli.md#devices) for the data
 model and CLI.
 
+### Device dashboard
+
+Open **Devices → Device dashboard** in the React console to see connected WiZ lights,
+VeSync purifiers and Xiaomi washers. The gateway uses the local Home Assistant
+connection in `~/.config/stapp/homeassistant.json` (`api_url` and `token`) and
+the console's existing household access policy. The browser receives device readings
+and the controls available for each device. The visible dashboard checks Home Assistant
+every ten seconds. For WiZ bulbs, it shows the active scene, RGB colour or white
+temperature as reported by the bulb. Washer consumption readings include the
+unit and last change time when Home Assistant provides them. The washer sensors
+do not specify a usage period.
+
+The living room lamp uses the three Home Assistant device registry IDs in the
+private `device-dashboard-lamp.json` beside `homeassistant.json`. Its `bulbs`
+array runs from the top shade to the bottom. **Arrange bulbs** saves the order
+for everyone. Slide to 0% to switch a bulb off, or tap its shade to toggle power
+and keep its brightness setting. The gateway remembers dimmer levels across
+clients in `device-dimmer-levels.sqlite` beside the connection file. **Warm white**
+returns the floor lamp bulb to 2700 K at its current brightness. Other lights keep
+their individual controls.
+
 ## Tasks and Calendar
 
 With DAVe configured, the sidebar opens **Tasks** at `/planner/tasks` and
