@@ -10,6 +10,7 @@ import { verifyDeviceDashboard } from "./device-dashboard-browser";
 import { verifyGitHub } from "./github-browser";
 import { verifyCatalogs } from "./catalog-browser";
 import { verifyAirQuality } from "./air-browser";
+import { verifyAudiobookshelf } from "./audiobookshelf-browser";
 import { verifyOverviewCharts } from "./overview-browser";
 import { verifyNavigation } from "./navigation-browser";
 import { verifyShortcuts } from "./shortcuts-browser";
@@ -85,6 +86,7 @@ try {
   });
   page.on("pageerror", (e) => errors.push(e.message));
   const base = `http://127.0.0.1:${server.port}`;
+  await verifyAudiobookshelf(page, base);
   await verifyNavigation(page, base);
   await verifyShortcuts(page, base);
   await page.goto(base);
@@ -419,7 +421,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "Console browser acceptance passed: routes, GitHub sprint/backlog/PRs, Agents styling, history, worktree detail, planner draft, night mode, mobile navigation, aligned catalogs, restored Air Quality charts, and mouse/keyboard/touch tooltips.",
+    "Console browser acceptance passed for routes, Audiobookshelf playback, GitHub sprint/backlog/PRs, Agents styling, history, worktree detail, planner draft, night mode, mobile navigation, aligned catalogs, restored Air Quality charts, and mouse/keyboard/touch tooltips.",
   );
 } finally {
   await browser.close();

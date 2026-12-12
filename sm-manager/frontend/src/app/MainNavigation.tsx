@@ -16,6 +16,7 @@ import {
   FolderGit2,
   GitPullRequest,
   HardDrive,
+  Headphones,
   House,
   LayoutDashboard,
   Monitor,
@@ -48,6 +49,7 @@ export const navigation = [
   ["storage", "Storage", "storage", "S"],
   ["shopping-stats", "Shopping stats", "shopping", "B"],
   ["notes", "Notes", "notes", "E"],
+  ["audiobookshelf", "Audiobookshelf", "books", "K"],
   ["devices", "Devices", "devices", "I"],
   ["zed", "Zed", "/zed.svg", "Z"],
   ["dbs", "DBs", "/db.svg", "D"],
@@ -66,6 +68,7 @@ const icons = {
   tasks: CheckSquare,
   calendar: CalendarDays,
   notes: NotebookPen,
+  books: Headphones,
   devices: MonitorSmartphone,
   assistant: AudioLines,
   faceplate: Monitor,
@@ -210,18 +213,20 @@ export function MainNavigation({
         !workmode,
       ),
     );
-  const system: Destination[] = navigation.map(([path, label, icon, key]) => ({
-    path: `/${path}`,
-    label,
-    icon,
-    key,
-    count:
-      path === "projects"
-        ? (projectCount ?? "—")
-        : path === "containers"
-          ? (containerCount ?? "—")
-          : undefined,
-  }));
+  const system: Destination[] = navigation
+    .filter(([path]) => path !== "audiobookshelf" || config?.audiobookshelf_url)
+    .map(([path, label, icon, key]) => ({
+      path: `/${path}`,
+      label,
+      icon,
+      key,
+      count:
+        path === "projects"
+          ? (projectCount ?? "—")
+          : path === "containers"
+            ? (containerCount ?? "—")
+            : undefined,
+    }));
   const home: Destination = {
     path: "/",
     label: "Home",

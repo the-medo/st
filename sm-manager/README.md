@@ -40,6 +40,7 @@ inserting a shortcut letter into a draft. Reduced-motion preferences apply.
 | C | Calendar | F | Faceplate |
 | R | Prusa Connect (new tab) | Q | Air quality |
 | W | Toggle Workmode | L | Artifacts |
+| K | Audiobookshelf | | |
 
 Only currently available sidebar items have active shortcuts. Workmode hides
 device shortcuts, and navigation retains the current Workmode setting and the
@@ -141,8 +142,8 @@ remain an alias for it.
 
 Prusa Local uses `printer_url`; Planner appears when DAVe is configured.
 Home links with `"category": "Media"` appear together in a **Media server** box
-below the other service boxes. They use their configured name and HTTPS
-destination, open in a new tab, and appear only once. The box is hidden
+below the other service boxes. Audiobookshelf opens inside the React console.
+Other media services open their configured HTTPS destinations in a new tab. The box is hidden
 when no media links are configured. Use the app names Jellyfin, Seerr,
 Audiobookshelf, Sonarr, Radarr, Chaptarr, Prowlarr and qBittorrent for their bundled
 logos; other media services use a link icon. Mark the existing Audiobookshelf
@@ -151,8 +152,8 @@ entry as Media to include it in the box.
 The box shows a linked diagram of the media stack: Seerr requests movies and TV;
 Prowlarr finds releases for Sonarr, Radarr and Chaptarr; these managers send work
 to qBittorrent inside Gluetun's VPN. Completed downloads are imported into media
-libraries used by Jellyfin and Audiobookshelf. Amber boxes open apps in a new
-tab; green boxes represent folders. Hovering or focusing an app highlights its
+libraries used by Jellyfin and Audiobookshelf. Amber boxes open apps and
+green boxes represent folders. Hovering or focusing an app highlights its
 connections. The diagram describes the deployment topology, not live health.
 Unconfigured apps and their connections are omitted, and other media links
 remain available below the diagram. On narrow screens the diagram scrolls
@@ -172,7 +173,7 @@ monitor. Entries appear before the built-in services, in configuration order:
       "name": "Audiobookshelf",
       "url": "https://books.example.com",
       "description": "Audiobooks, podcasts and your next chapter.",
-      "category": "Listen",
+      "category": "Media",
       "icon": "headphones",
       "tone": "amber"
     }
@@ -185,6 +186,25 @@ are optional. Icons: `headphones`, `printer`, `calendar`, `air`, `screen`, `syst
 `link`. Tones: `amber`, `coral`, `violet`, `mint`, `blue`, `slate`. Unknown icon/tone
 values fall back to `link`/`slate`; invalid links are skipped. External services
 open in a new tab. No external icons, fonts or service-status checks are loaded.
+
+## Audiobookshelf
+
+Open **Audiobookshelf** from the sidebar, the Home media diagram, or **More**
+on a phone. The page at `/audiobookshelf` loads the existing web player on
+first visit. Start a book and switch to another S.T. page in the same tab to
+keep listening. Return to the page for playback controls. Reloading the
+player or closing the tab ends playback there.
+
+Keep the native phone app connected to its current Audiobookshelf server.
+Use the same Audiobookshelf account on both devices to share listening progress.
+The web player handles its own sign-in, library, streaming and synchronization.
+S.T. stores no Audiobookshelf credentials or playback state.
+
+The React console uses the first valid HTTPS `home_links` entry named
+`Audiobookshelf` (case insensitive). Any category works. The legacy dashboard
+still opens the original link. Before rollout, [allow the S.T. origin in the
+Audiobookshelf proxy](PRODUCTION_V2.md#audiobookshelf). If a browser blocks
+the embedded player, **Open in new tab** takes you to the configured site.
 
 ## What it does
 

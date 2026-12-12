@@ -16,7 +16,10 @@ class ConsoleAssetsTests(unittest.TestCase):
     def test_external_links_can_open_only_top_level_console_pages(self):
         with tempfile.TemporaryDirectory() as directory, patch('sm_manager.web.WEB', Path(directory)):
             (Path(directory) / 'index.html').write_text('<h1>Console fixture</h1>')
-            config = {'frontend': 'react', 'port': 0, 'allowed_hosts': ['localhost']}
+            config = {'frontend': 'react', 'port': 0, 'allowed_hosts': ['localhost'], 'home_links': [
+                {'name': 'Audiobookshelf', 'url': 'https://books.example:9443/audiobookshelf/'},
+                {'name': 'Other', 'url': 'https://other.example'},
+            ]}
             server = ThreadingHTTPServer(('127.0.0.1', 0), handler_for(None, config))
             config['port'] = server.server_port
             thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -30,16 +33,23 @@ class ConsoleAssetsTests(unittest.TestCase):
                     'Sec-Fetch-Dest': 'document', **(headers or {}),
                 })
                 response = connection.getresponse()
+                policy = response.getheader("Content-Security-Policy")
+                if response.status == 200:
+                    self.assertIn("frame-src 'self' https://books.example:9443", policy.split("; "))
+                    self.assertIn("frame-ancestors 'none'", policy)
+                    self.assertNotIn("other.example", policy)
+                else:
+                    self.assertNotIn("books.example", policy)
                 result = response.status, response.read()
                 connection.close()
                 return result
 
             try:
                 for path in ['/', '/overview?workmode=1', '/projects', '/artifacts', '/assistant', '/agents', '/agents/chat/example',
-                             '/agents/session/example', '/planner/tasks', '/planner/calendar']:
+                             '/agents/session/example', '/planner/tasks', '/planner/calendar', '/audiobookshelf']:
                     self.assertEqual(request(path), (200, b'<h1>Console fixture</h1>'), path)
                 for path in ['/api/snapshot', '/api/assistant', '/api/night-mode', '/planner/api/tasks',
-                             '/planner/calendar?st-embedded=1', '/assets/example.js']:
+                             '/planner/calendar?st-embedded=1', '/assets/example.js', '/audiobookshelf/api']:
                     self.assertEqual(request(path)[0], 403, path)
                 for headers in [{'Sec-Fetch-Mode': 'cors'}, {'Sec-Fetch-Mode': 'no-cors'},
                                 {'Sec-Fetch-Dest': 'iframe'}, {'Sec-Fetch-Dest': 'empty'},

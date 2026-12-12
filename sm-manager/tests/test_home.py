@@ -22,6 +22,26 @@ class Links(HTMLParser):
 
 
 class HomeTests(unittest.TestCase):
+    def test_audiobookshelf_uses_the_existing_server_and_one_console_page(self):
+        url = "https://books.example:8443/audiobookshelf/"
+        config = {"home_links": [
+            {"name": "  AudioBookShelf ", "url": url, "category": "Media"},
+            {"name": "Other", "url": "https://other.example/", "category": "Media"},
+        ]}
+        ui = ui_config(config)
+        self.assertEqual(ui["audiobookshelf_url"], url)
+        self.assertEqual(ui["services"][0]["url"], "/audiobookshelf")
+        self.assertEqual(ui["services"][0]["category"], "Media")
+        self.assertEqual(ui["services"][1]["url"], "https://other.example/")
+        self.assertEqual(Links(service_cards(config)).links[0]["href"], url)
+
+    def test_frame_destination_requires_a_named_https_origin(self):
+        for url in ["https://*.example", "https://books.example;script-src", "https://books.example,",
+                    "https://user:secret@books.example", "https://books.example:bad", "http://books.example"]:
+            ui = ui_config({"home_links": [{"name": "Audiobookshelf", "url": url}]})
+            self.assertNotIn("audiobookshelf_url", ui)
+            self.assertNotIn("/audiobookshelf", [s["url"] for s in ui["services"]])
+
     def test_configured_services_and_optional_integrations(self):
         html = service_cards({"home_links": [{"name": "Books", "url": "https://books.example.com", "icon": "headphones", "tone": "amber"}], "printer_url": "https://print.example.com", "dave_port": 18647})
         links = Links(html).links

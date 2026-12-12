@@ -7,6 +7,7 @@ import paperlessLogo from "../assets/service-logos/paperless-ngx.png";
 import { PhoneNotifications } from "./PhoneNotifications";
 import { HomeTokenActivity } from "./token-activity/HomeTokenActivity";
 import { MediaServer, isMediaService } from "./media/MediaServer";
+import { ServiceLink } from "./ServiceLink";
 import "./home-dashboard.css";
 import { useEffect, useState } from "react";
 import { isWorkmode, withWorkmode } from "../lib/workmode";
@@ -38,26 +39,17 @@ function ServiceMark({ service }: { service: Service }) {
   return <Icon size={28} aria-hidden="true" />;
 }
 
-function ServiceCard({ service, workmode }: { service: Service; workmode: boolean }) {
-  const { url, name, description, tone } = service;
-  const contents = (
-    <>
+function ServiceCard({ service }: { service: Service }) {
+  const { name, description, tone } = service;
+  return (
+    <ServiceLink service={service} className={`home-service-card service-${tone}`}>
       <span className="home-service-mark"><ServiceMark service={service} /></span>
       <span className="home-service-copy">
         <strong>{name}</strong>
         <span className="home-service-description">{description}</span>
       </span>
-    </>
+    </ServiceLink>
   );
-  const className = `home-service-card service-${tone}`;
-  if (/^https:/i.test(url)) {
-    return (
-      <a className={className} href={url} target="_blank" rel="noopener noreferrer"
-        aria-label={`${name} (opens in a new tab)`}>{contents}</a>
-    );
-  }
-  const path = url.startsWith("#") || url.startsWith("/#") ? "/" + url.split("#")[1] : url;
-  return <Link className={className} to={withWorkmode(path, workmode)}>{contents}</Link>;
 }
 
 function Sparkline({ points, gap }: { points: ChartPoint[]; gap: number }) {
@@ -217,7 +209,7 @@ export function Home({
           {!config && <Notice>Loading services…</Notice>}
           {config && <ul className="home-service-list">
             {config.services.filter(service => !isMediaService(service)).map(service => <li key={service.url + service.name}>
-              <ServiceCard service={service} workmode={workmode} />
+              <ServiceCard service={service} />
             </li>)}
           </ul>}
           {config && <MediaServer services={config.services.filter(isMediaService)} />}

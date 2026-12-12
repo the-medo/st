@@ -27,7 +27,7 @@ from .token_activity import TokenActivity
 from .dbs import read_db_catalog
 from .history import RETENTION_HOURS
 from .github import GitHubDashboard
-from .home import service_cards, ui_config
+from .home import audiobookshelf_link, service_cards, ui_config
 from . import web, assistant, artifact_http, planner_projects
 from .zed import read_catalog
 from .night_mode import request as night_request
@@ -85,13 +85,14 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
     wren_session = secrets.token_urlsafe(32)
     token = secrets.token_urlsafe(32)
     dave = DaveBridge(config["dave_port"], config["dave_credentials_path"]) if config.get("dave_port") else None
+    books = audiobookshelf_link(config.get("home_links"))
     class Handler(BaseHTTPRequestHandler):
         server_version = "SMManager"
 
         def log_message(self, format, *args):
             logging.getLogger("http").debug(format, *args)
 
-        def respond(self, status, payload, content_type="application/json", icon=False, cache=None):
+        def respond(self, status, payload, content_type="application/json", icon=False, cache=None, console_shell=False):
             body = json.dumps(payload, separators=(",", ":")).encode() if content_type == "application/json" and not isinstance(payload, bytes) else payload
             # Only static code/styles/HTML are compressed or given validators.
             # Account data and mutation/session responses always remain no-store.
@@ -122,6 +123,10 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                 policy = policy.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
                 policy = policy.replace("img-src 'self' data:", "img-src 'self' data: blob: https://cdn.rohlik.cz")
                 policy += "; worker-src 'self' blob:; font-src 'self' data:; media-src 'self' blob: data:"
+                # The React shell can reach the player from any starting page.
+                # Keep the embedded planner and other HTML responses unchanged.
+                if books and console_shell:
+                    policy += f"; frame-src 'self' https://{urlsplit(books['url']).netloc}"
             url = urlsplit(self.path)
             if (not icon and status == 200 and content_type.startswith("text/html") and
                     url.path.removeprefix(PREFIX) in PAGES and url.path.startswith(PREFIX + "/") and
@@ -345,7 +350,7 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                 if found:
                     file, cache = found
                     mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-                    return self.respond(200, file.read_bytes(), mime, cache=cache)
+                    return self.respond(200, file.read_bytes(), mime, cache=cache, console_shell=file.name == "index.html")
                 if shell_path in web.PAGES:
                     return self.respond(503, {"error": "Console assets are not built. Run the console build."})
             planner_shell = (dave is not None and url.path.startswith(PREFIX + "/") and

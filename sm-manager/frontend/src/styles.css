@@ -591,18 +591,20 @@ body {
   }
   :scope:has(.st-ovis-section:not([hidden])),
   :scope:has(.st-planner-section:not([hidden])),
+  :scope:has(.st-books-section:not([hidden])),
   :scope:has(.st-notes-section:not([hidden])) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
   }
-  .st-main:has(> :is(.st-ovis-section, .st-planner-section, .st-notes-section):not([hidden])) {
+  .st-main:has(> :is(.st-ovis-section, .st-planner-section, .st-books-section, .st-notes-section):not([hidden])) {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-height: 0;
   }
   .st-ovis-section,
+  .st-books-section,
   .st-planner-section,
   .st-notes-section {
     flex: 1;
@@ -610,11 +612,13 @@ body {
     margin-inline: -18px;
     overflow: hidden;
   }
+  .st-books-section,
   .st-planner-section,
   .st-notes-section {
     display: flex;
     flex-direction: column;
   }
+  .st-books-section iframe,
   .st-planner {
     display: block;
     width: 100%;
@@ -624,6 +628,7 @@ body {
   }
   @media (max-width: 1000px) {
     .st-ovis-section,
+    .st-books-section,
     .st-planner-section,
     .st-notes-section {
       margin-inline: -12px;
@@ -641,6 +646,7 @@ body {
       margin-top: 0;
     }
     .st-ovis-section,
+    .st-books-section,
     .st-planner-section,
     .st-notes-section {
       margin-inline: -10px;

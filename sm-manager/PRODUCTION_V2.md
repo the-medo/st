@@ -97,6 +97,30 @@ Tailscale identity headers. Test other local accounts and any dedicated
 display clients after changing host policy. Do not copy production keys to
 development previews.
 
+## Audiobookshelf
+
+For installations with the [Audiobookshelf home link](README.md#audiobookshelf),
+allow the exact S.T. HTTPS origin to frame the player before enabling the page.
+Keep both services on their own private origins, preferably under the same site
+so the browser can send the existing session cookie. Include a nonstandard port
+in the origin when applicable. S.T. adds only the configured player origin to
+the console's `frame-src`.
+
+If Audiobookshelf sends `Content-Security-Policy: frame-ancestors 'self'`, add
+the following line **inside the existing Audiobookshelf reverse_proxy block**
+in the private Caddyfile, substituting the console's real origin. The exact
+match leaves any other policy intact.
+
+```caddyfile
+header_down Content-Security-Policy "^frame-ancestors 'self'$" "frame-ancestors 'self' https://st.example.com"
+```
+
+Keep the other routes, authentication, cookies and WebSocket origin checks
+intact. Validate and gracefully reload the proxy. Check the final HTML response
+after redirects, then verify the library in S.T. and the original phone server
+address. For rollback, remove just this header rule and reload the proxy.
+Keep any worktree preview permission isolated from the live proxy.
+
 ## Verification and rollback
 
 Verify all three service states, the update timer, `/api/health`, `/api/snapshot`,
