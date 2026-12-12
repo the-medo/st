@@ -1,6 +1,7 @@
 """Scoped adapters to the installed local monitor's business APIs."""
 import json
 import os
+from pathlib import Path
 import urllib.error
 import urllib.request
 from mcp import tool, S, I
@@ -40,12 +41,24 @@ def invoke(name, args):
     # Fixed loopback endpoint and fixed paths; model input cannot choose a host/URL.
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     base = f'http://127.0.0.1:{port}'
-    request = base + PATHS[name]
+    # The assistant only gets the monitor operations listed above. Bind the
+    # credential to its assigned port and never pass it to a redirect target.
+    config = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
+    file = config / 'sm-manager' / 'v2' / 'assistant.json'
+    credential = json.loads(file.read_text()) if file.is_file() else None
+
+    def local(path, data=None, headers=None):
+        request = urllib.request.Request(base + path, data=data, headers=headers or {})
+        if credential and credential['port'] == port:
+            request.add_unredirected_header('X-ST-Local', credential['token'])
+        return request
+
+    request = local(PATHS[name])
     if name == 'update_shopping_category':
-        with opener.open(base + PATHS['shopping_categories'], timeout=10) as auth:
+        with opener.open(local(PATHS['shopping_categories']), timeout=10) as auth:
             token = json.load(auth)['token']
-        request = urllib.request.Request(
-            request, json.dumps(args).encode(),
+        request = local(
+            PATHS[name], json.dumps(args).encode(),
             headers={'Content-Type': 'application/json', 'X-SM-Token': token},
         )
     try:

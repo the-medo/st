@@ -178,15 +178,25 @@ class Deployment:
     def healthy(self, timeout=45):
         config = json.loads(Path(self.settings["config_path"]).read_text())
         origin = f"http://127.0.0.1:{int(config['port'])}"
+        credential = None
         paths = ["/api/health"]
         if config.get("v2"):
+            file = Path(self.settings["config_path"]).parent / "v2" / "health.json"
+            if file.is_file():
+                credential = json.loads(file.read_text())
+                if credential.get("port") != int(config["port"]) or not credential.get("token"):
+                    return False
             paths += ["/api/gateway-health", "/agents/api/health?scope=bridge"]
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
                 for path in paths:
-                    with opener.open(origin + path, timeout=2) as response:
+                    request = origin + path
+                    if credential:
+                        request = urllib.request.Request(request)
+                        request.add_unredirected_header("X-ST-Local", credential["token"])
+                    with opener.open(request, timeout=2) as response:
                         data = json.load(response)
                         if not isinstance(data, dict) or (not path.startswith("/agents/") and data.get("status") != "ok"):
                             raise ValueError("Service is not ready")

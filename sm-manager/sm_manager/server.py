@@ -140,6 +140,12 @@ def handler_for(collector, config, air_quality=None, night_control=night_request
                 pass
 
         def access_error(self):
+            if "gateway_token" in config:
+                expected = config["gateway_token"]
+                presented = self.headers.get_all("X-ST-Monitor", [])
+                if (not expected or len(presented) != 1 or
+                        not secrets.compare_digest(presented[0].encode(), expected.encode())):
+                    return "Gateway credential required"
             # Host validation blocks DNS rebinding. Never enable wildcard hosts or CORS.
             host = self.headers.get("Host", "").lower()
             allowed = {str(h).lower() for h in config["allowed_hosts"]}

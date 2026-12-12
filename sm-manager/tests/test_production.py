@@ -62,6 +62,25 @@ class ProductionTests(unittest.TestCase):
             # systemd returns zero even when it ignores a malformed EnvironmentFile.
             self.assertEqual(result.stderr.strip(), '')
 
+    def test_local_roles_and_monitor_have_separate_private_credentials(self):
+        from sm_manager.config import cli_headers
+        units = production.render_units(self.config, self.runtime, '/bin')
+        base, monitor, gateway, _ = production.paths(self.config)
+        saved = json.loads(gateway.read_text())
+        self.assertEqual(json.loads(monitor.read_text())['gateway_token'], saved['monitorToken'])
+        keys = [saved['monitorToken'], saved['ovisToken'], *saved['localAuth'].values()]
+        self.assertEqual(len(set(keys)), 5)
+        for name in ('cli', 'assistant', 'health'):
+            file = base / (name + '.json')
+            self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(file.read_text()), {'port': 8790, 'token': saved['localAuth'][name]})
+            self.assertNotIn(saved['localAuth'][name], str(units))
+        self.assertEqual(cli_headers(self.config, self.config_path), {'X-ST-Local': saved['localAuth']['cli']})
+        with self.assertRaises(RuntimeError):
+            cli_headers(dict(self.config, port=8794), self.config_path)
+        production.render_units(self.config, self.runtime, '/bin')
+        self.assertEqual(json.loads(gateway.read_text())['localAuth'], saved['localAuth'])
+
     def test_household_access_survives_reinstall_and_can_be_revoked(self):
         self.config['v2']['allowed_logins'] = ['member@example.test']
         production.render_units(self.config, self.runtime, '/bin')
@@ -136,6 +155,8 @@ class ProductionTests(unittest.TestCase):
 
     def test_health_requires_monitor_gateway_and_authenticated_agents(self):
         self.config_path.write_text(json.dumps(self.config))
+        production.render_units(self.config, self.runtime, '/bin')
+        key = json.loads((self.root / 'v2/health.json').read_text())['token']
         deployment = object.__new__(updater.Deployment)
         deployment.settings = {'config_path': str(self.config_path)}
         for authenticated in (False, True):
@@ -146,7 +167,10 @@ class ProductionTests(unittest.TestCase):
                 opener.return_value.open.side_effect = [io.BytesIO(json.dumps(value).encode()) for value in
                     ({'status': 'ok'}, {'status': 'ok'}, {'ok': True, 'auth': {'authenticated': authenticated}})]
                 self.assertEqual(deployment.healthy(), authenticated)
-                urls = [call.args[0] for call in opener.return_value.open.call_args_list]
+                requests = [call.args[0] for call in opener.return_value.open.call_args_list]
+                self.assertTrue(all(r.get_header('X-st-local') == key for r in requests))
+                self.assertTrue(all('X-st-local' not in r.headers for r in requests))
+                urls = [r.full_url for r in requests]
                 self.assertEqual(urls, ['http://127.0.0.1:8790' + path for path in
                     ('/api/health', '/api/gateway-health', '/agents/api/health?scope=bridge')])
 

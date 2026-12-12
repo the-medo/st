@@ -88,8 +88,7 @@ export function ownerAuth(
   };
   return {
     origin: identity,
-    check(request: Request, local: boolean): Response | null {
-      if (local) return null;
+    check(request: Request): Response | null {
       const url = new URL(request.url),
         host = request.headers.get("host");
       const atIdentity = host === identity.host;

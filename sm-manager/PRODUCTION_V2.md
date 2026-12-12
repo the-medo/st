@@ -74,6 +74,29 @@ is never sent to the browser. Reinstall preserves the signing secret, so session
 survive service restarts. Invalidate all sessions by replacing that private secret
 and restarting the gateway. No Serve reset, Funnel or TLS route changes are needed.
 
+## Local client access
+
+After upgrading from a release that trusts localhost, run
+`python3 scripts/manage.py install --auto-update` from the updated source
+using the existing production profile. This updates the installed health
+checker, generates private credentials in the profile's `v2` directory and
+restarts the console. Also install the matching STapp assistant adapter.
+
+Opening a console page on localhost redirects to the configured HTTPS site.
+The existing identity handoff issues its session there. Local API requests
+require a client credential. The CLI, STapp tool adapter and updater use
+separate mode-0600 files (`cli.json`, `assistant.json` and `health.json`).
+Each is bound to the gateway port and checked against a method and path list.
+The gateway removes the client header and authenticates separately to the
+monitor and Agents. Reinstallation preserves existing credentials.
+
+Local programs running as the owner can read these files. On shared hosts,
+restrict access to the loopback listeners and the machine's own Tailscale
+identity URL at the OS level. Only trusted forwarding services may supply
+Tailscale identity headers. Test other local accounts and any dedicated
+display clients after changing host policy. Do not copy production keys to
+development previews.
+
 ## Verification and rollback
 
 Verify all three service states, the update timer, `/api/health`, `/api/snapshot`,

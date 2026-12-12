@@ -10,7 +10,7 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from sm_manager.collector import Collector, cleanup_plan
 from sm_manager.config import load_config
@@ -291,6 +291,23 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.request("/workmode.js")[0], 200)
         self.assertEqual(self.request("/ydistri.svg")[0], 200)
         self.assertEqual(self.request("/api/snapshot", method="POST")[0], 501)
+
+    def test_private_monitor_requires_its_own_gateway_credential(self):
+        config = {"allowed_hosts": ["localhost"], "port": 0, "gateway_token": "fixture-secret"}
+        collector = Mock()
+        collector.get_snapshot.return_value = {"stale": False, "timestamp": time.time()}
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler_for(collector, config))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for headers, status in [({}, 403), ({"X-ST-Local": "fixture-secret"}, 403),
+                                ({"X-ST-Monitor": "wrong"}, 403), ({"X-ST-Monitor": "fixture-secret"}, 200)]:
+            with self.subTest(headers=headers):
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                conn.request("GET", "/api/health", headers={"Host": "localhost", **headers})
+                self.assertEqual(conn.getresponse().status, status)
+                conn.close()
 
     def test_host_origin_and_static_path_boundaries(self):
         self.assertEqual(self.request("/api/snapshot", headers={"Host": "evil.example"})[0], 403)

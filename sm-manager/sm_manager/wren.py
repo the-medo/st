@@ -10,7 +10,7 @@ import re
 import sys
 from tempfile import NamedTemporaryFile
 
-from .config import config_path, load_config
+from .config import cli_headers, config_path, load_config
 
 
 CLASSIC_PORTFOLIO_ID = 12
@@ -54,9 +54,9 @@ def connect(token, path):
         temporary.unlink(missing_ok=True)
 
 
-def recorded_tokens(config):
+def recorded_tokens(config, path=None):
     with closing(HTTPConnection("127.0.0.1", config["port"], timeout=10)) as conn:
-        conn.request("GET", "/api/agent-token-activity")
+        conn.request("GET", "/api/agent-token-activity", headers=cli_headers(config, path))
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError(f"S.T. token activity returned HTTP {response.status}. Check the monitor configuration.")
@@ -110,7 +110,7 @@ def main():
                 path = path.with_name("wren-test-token")  # Credentials saved by earlier versions.
             if not path.is_file():
                 parser.exit(1, "Run the connect command first.\n")
-            total = recorded_tokens(load_config(args.config))
+            total = recorded_tokens(load_config(args.config), args.config)
             token = path.read_text(encoding="utf-8").strip()
             tonnes, usd = preview(token, total)
             label = "Wren sandbox preview" if token.startswith("wren_test_") else "Wren preview"

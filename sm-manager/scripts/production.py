@@ -16,6 +16,7 @@ OVIS = 'sm-manager-ovis.service'
 PREPARE = 'sm-manager-prepare.service'
 CHILDREN = (MONITOR, OVIS, PREPARE)
 OWNER = 'ST v2 production v1'
+LOCAL_CLIENTS = ('cli', 'assistant', 'health')
 
 
 def write(path, value):
@@ -53,6 +54,14 @@ def render_units(config, runtime, service_path):
                'ovisOrigin': f"http://127.0.0.1:{settings['ovis_port']}",
                'ownerLogin': settings['owner_login'],
                'allowedLogins': settings.get('allowed_logins', []), 'ovisToken': token}
+    if 'project_visibility_defaults' in settings:
+        gateway['projectVisibilityDefaults'] = settings['project_visibility_defaults']
+    # Keep local credentials separate from the owner signing secret and Agents.
+    local = previous.get('localAuth', {})
+    gateway['localAuth'] = {name: local.get(name) or secrets.token_urlsafe(48) for name in LOCAL_CLIENTS}
+    gateway['monitorToken'] = previous.get('monitorToken') or secrets.token_urlsafe(48)
+    for name, key in gateway['localAuth'].items():
+        write(base / f'{name}.json', json.dumps({'port': config['port'], 'token': key}) + '\n')
     stapp_dir = Path.home() / '.config/stapp'
     panel_key = stapp_dir / 'panel.key'
     if panel_key.is_file():
@@ -72,6 +81,7 @@ def render_units(config, runtime, service_path):
         gateway['ownerAuth'] = {'origin': identity_origin,
             'sessionSecret': previous.get('ownerAuth', {}).get('sessionSecret') or secrets.token_urlsafe(48)}
     monitor = {**config, 'port': settings['monitor_port'], 'frontend': 'react', 'ovis_enabled': True}
+    monitor['gateway_token'] = gateway['monitorToken']
     monitor.pop('v2', None)
     monitor.pop('deployment_dir', None)
     monitor['allowed_hosts'] = list(dict.fromkeys([*config['allowed_hosts'],
@@ -120,7 +130,8 @@ def backup(config):
     directory.mkdir(parents=True, mode=0o700)
     files = [manage.config_path(), manage.CLI, *[manage.UNIT.with_name(name) for name in
         (manage.SERVICE, manage.FACEPLATE_SERVICE, manage.UPDATE_SERVICE, manage.UPDATE_TIMER, *CHILDREN)],
-        base / 'owner', base / 'rollback', *private, Path(config['deployment_dir']) / 'updater.py']
+        base / 'owner', base / 'rollback', *private, *(base / f'{name}.json' for name in LOCAL_CLIENTS),
+        Path(config['deployment_dir']) / 'updater.py']
     entries = []
     for index, path in enumerate(files):
         exists = path.is_file()

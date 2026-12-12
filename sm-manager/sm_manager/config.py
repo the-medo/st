@@ -52,3 +52,17 @@ def load_config(path=None):
         if not config["dave_credentials_path"] or not config["dave_source_archive"]:
             raise ValueError("DAVe requires a private credentials file and its source archive")
     return config
+
+
+def cli_headers(config, path=None):
+    """Only the CLI talks to the configured production loopback port with this key."""
+    if not config.get("v2"):
+        return {}
+    file = (Path(path) if path else config_path()).parent / "v2" / "cli.json"
+    try:
+        credential = json.loads(file.read_text())
+        if int(config["port"]) == credential["port"] and credential["token"]:
+            return {"X-ST-Local": credential["token"]}
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    raise RuntimeError("Missing or mismatched local CLI credential. Reinstall the v2 profile.")

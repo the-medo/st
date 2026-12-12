@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .config import load_config
+from .config import cli_headers, load_config
 from .server import serve
 from . import night_mode, console_cli
 
@@ -34,14 +34,26 @@ def main():
         os.umask(0o077)
         night_mode.serve(config)
         return
+    if args.command in {"night", "status", "cleanup-plan"}:
+        try:
+            headers_for_cli = cli_headers(config, args.config)
+        except RuntimeError as error:
+            parser.exit(1, f"{error}\n")
+
+    def local_request(url, data=None, headers=None):
+        request = urllib.request.Request(url, data, headers or {})
+        for key, value in headers_for_cli.items():
+            request.add_unredirected_header(key, value)
+        return request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), console_cli.NoRedirect())
     if args.command == "night":
         url = f"http://127.0.0.1:{config['port']}/api/night-mode"
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            with opener.open(url, timeout=35) as response:
+            with opener.open(local_request(url), timeout=35) as response:
                 data = json.load(response)
             if args.action != "status":
-                request = urllib.request.Request(url, json.dumps({"action": args.action}).encode(),
+                request = local_request(url, json.dumps({"action": args.action}).encode(),
                     headers={"Content-Type": "application/json", "X-SM-Token": data["token"]})
                 with opener.open(request, timeout=35) as response:
                     data = json.load(response)
@@ -73,7 +85,7 @@ def main():
         return
     endpoint = "/api/snapshot" if args.command == "status" else "/api/cleanup-plan/" + urllib.parse.quote(args.worktree_id, safe="")
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{config['port']}{endpoint}", timeout=10) as response:
+        with opener.open(local_request(f"http://127.0.0.1:{config['port']}{endpoint}"), timeout=10) as response:
             data = json.load(response)
     except (OSError, urllib.error.URLError) as error:
         parser.exit(1, f"Monitor unavailable: {error}. Start it with python3 -m sm_manager serve\n")

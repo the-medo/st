@@ -7,6 +7,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .config import cli_headers
+
 
 def positive(value):
     number = int(value)
@@ -120,7 +122,8 @@ class ConsoleHttpError(RuntimeError):
 
 
 class Console:
-    def __init__(self, config):
+    def __init__(self, config, config_file=None):
+        self.headers = cli_headers(config, config_file)
         self.origin = f"http://127.0.0.1:{int(config['port'])}"
         # Private owner calls stay on loopback even with HTTP_PROXY set.
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -130,7 +133,7 @@ class Console:
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         request = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(),
-            headers={"Accept": "application/json", "Content-Type": "application/json", "Origin": self.origin})
+            headers={**self.headers, "Accept": "application/json", "Content-Type": "application/json", "Origin": self.origin})
         try:
             with self.opener.open(request, timeout=80 if path.endswith("/workspace/create") else 35) as response:
                 result = json.load(response)
@@ -298,7 +301,7 @@ def display(data, args):
 
 def run(args, config, parser):
     try:
-        console = Console(config)
+        console = Console(config, args.config)
         if args.command == "mobile-mode":
             data = console.mobile_mode(args)
         elif args.command == "agents":

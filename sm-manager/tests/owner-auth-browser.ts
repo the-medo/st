@@ -79,6 +79,8 @@ gateway = createGateway({
   monitorOrigin: `http://127.0.0.1:${backend.port}`,
   ovisOrigin: `http://127.0.0.1:${backend.port}`,
   ownerLogin: owner,
+  localAuth: {cli: "a".repeat(48), assistant: "b".repeat(48), health: "c".repeat(48)},
+  monitorToken: "d".repeat(48),
   allowedLogins: ["member@example.test"],
   ovisToken: "fixture-secret",
   ownerAuth: {
@@ -139,6 +141,13 @@ try {
   assert.equal(api.authenticated, true);
   await page.reload();
   await page.getByRole("heading", { name: "ST fixture" }).waitFor();
+  // Local navigation must take a fresh browser through the private sign-in.
+  const local = await browser.newPage({ignoreHTTPSErrors: true});
+  await local.goto(`http://127.0.0.1:${gateway.port}/overview?from=desktop`);
+  await local.getByRole("heading", { name: "ST fixture" }).waitFor({timeout: 10000});
+  assert.equal(local.url(), origin + "/overview?from=desktop");
+  assert((await local.context().cookies()).some(c => c.name === "__Host-st_owner" && c.domain === "st.example.test"));
+  await local.close();
   // An explicitly allowed member completes the same browser handoff.
   owner = "member@example.test";
   const member = await browser.newPage({ ignoreHTTPSErrors: true });

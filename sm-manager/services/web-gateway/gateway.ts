@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { deviceDashboardRequest } from "./home-assistant";
 import { widgetRequest } from "./widgets";
 import { isAllowedLogin, ownerAuth, type OwnerAuthConfig } from "./owner-auth";
+import { authorizedLocal, validateLocalAuth, type LocalAuth } from "./local-auth";
 import { RecentHistory } from "./recent-history";
 import { parseRecentTarget } from "../../packages/recent-conversations";
 export type GatewayConfig = {
@@ -15,6 +16,8 @@ export type GatewayConfig = {
   allowedLogins?: string[];
   ownerAuth?: OwnerAuthConfig;
   ovisToken?: string;
+  localAuth?: LocalAuth;
+  monitorToken?: string;
   recentHistoryPath?: string;
   homeAssistantConfigPath?: string;
 };
@@ -57,6 +60,11 @@ export function createGateway(config: GatewayConfig) {
     (stapp && !["127.0.0.1", "localhost", "[::1]"].includes(stapp.hostname))
   )
     throw new Error("Upstreams must use loopback");
+  if (config.localAuth) {
+    validateLocalAuth(config.localAuth, config.monitorToken);
+    if (publicUrl.protocol !== "https:" || !config.ownerLogin)
+      throw new Error("Local authentication requires a private HTTPS owner origin");
+  }
   const auth = config.ownerAuth
     ? ownerAuth(config.publicOrigin, config.ownerLogin ?? "", config.ownerAuth, config.allowedLogins)
     : null;
@@ -88,8 +96,24 @@ export function createGateway(config: GatewayConfig) {
         `localhost:${server.port}`,
       ]);
       const publicHost = publicHosts.get(host);
-      if (!publicHost && !localHosts.has(host))
+      const local = localHosts.has(host);
+      if (!publicHost && !local)
         return new Response("Host not allowed", { status: 403 });
+      if (local && (config.localAuth || auth)) {
+        if (request.method === "GET" && !request.headers.has("upgrade") &&
+            request.headers.get("accept")?.includes("text/html") &&
+            shellPath.test(url.pathname) && !url.pathname.startsWith("//")) {
+          // A __Host- session belongs to HTTPS. Never issue or copy one on localhost.
+          const destination = new URL(publicUrl.origin);
+          destination.pathname = url.pathname;
+          destination.search = url.search;
+          return new Response(null, {status: 302, headers: {
+            location: destination.href, "cache-control": "no-store", "referrer-policy": "no-referrer",
+          }});
+        }
+        if (!config.localAuth || !authorizedLocal(request, url, config.localAuth))
+          return new Response("Local credential required", {status: 401, headers: {"cache-control": "no-store"}});
+      }
       // These two GET endpoints use a one-use code plus the vanity-domain nonce cookie.
       // Cross-site navigation is necessary for the Tailscale identity handoff.
       if (
@@ -97,7 +121,7 @@ export function createGateway(config: GatewayConfig) {
         ["/_st/auth/login", "/_st/auth/callback"].includes(url.pathname)
       )
         return (
-          auth.check(request, false) ??
+          auth.check(request) ??
           new Response("Invalid sign-in request", { status: 400 })
         );
       const origin = request.headers.get("origin");
@@ -122,8 +146,11 @@ export function createGateway(config: GatewayConfig) {
             !new Set([publicHost?.origin, `http://${host}`]).has(origin)))
       )
         return new Response("Origin not allowed", { status: 403 });
+      if (config.localAuth && !local && !auth && !artifactPreview &&
+          !isAllowedLogin(request.headers.get("tailscale-user-login"), config.ownerLogin, config.allowedLogins))
+        return new Response("Household access required", {status: 403});
       const denial =
-        !artifactPreview && auth?.check(request, localHosts.has(host));
+        !artifactPreview && !local && auth?.check(request);
       if (denial) return denial;
       if (url.pathname.startsWith("/api/widgets/") || url.pathname === "/api/task-date") return widgetRequest(request, config);
       if (/^\/ovis(?:\/|$)/.test(url.pathname))
@@ -238,6 +265,10 @@ export function createGateway(config: GatewayConfig) {
         );
       const headers = new Headers(request.headers);
       hop.forEach((h) => headers.delete(h));
+      headers.delete("x-st-local");
+      headers.delete("x-st-monitor");
+      if (config.monitorToken && !ovisRoute && !notesRoute)
+        headers.set("x-st-monitor", config.monitorToken);
       // The gateway only listens on loopback. The public ingress is the owned Tailscale
       // Serve route, which supplies identity. Keep its identity and public Host intact:
       // treating the downstream peer as a fresh local owner would bypass Ovis policy.
