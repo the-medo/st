@@ -606,3 +606,20 @@ assert.deepEqual(observedActivities, unchangedActivities);
 console.log(
   "House routes, construction stages, carried possessions, physical watering and reload continuity passed.",
 );
+
+// Real activity follows the same doors as the clock routine and rejoins it
+// without interrupting a build or depending on the time a browser opened.
+for (const [kind, room] of [
+  ["washer","kitchen"], ["printer","workroom"], ["game","reading"],
+  ["movie","reading"], ["agents","workroom"], ["purifier","greenhouse"],
+] as const) {
+  const start = 700, end = 830;
+  const live = createHouseWorld({}, property, [], {signals: {}, trip: {kind, start, end}});
+  assert.equal(live.life.sample(765).room, room);
+  assert.deepEqual(live.life.sample(start - 1), sampleLife(start - 1));
+  assert.deepEqual(live.life.sample(end), sampleLife(end));
+  for (let t=start; t<=end; t+=.125)
+    assert.ok(worldDistance(live.life.sample(t), live.life.sample(t-.125)) < .4, kind+" crossed a wall at "+t);
+  const job: Job = {id:"test",phase:"designing",startedAt:600};
+  assert.deepEqual(live.life.sample(765, job), sampleLife(765, job));
+}

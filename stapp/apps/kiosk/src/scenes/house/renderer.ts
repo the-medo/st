@@ -23,6 +23,7 @@ import { createRobotFurnishings } from "../robotFurnishings";
 import { createInterior } from "./interiors";
 import { createOutdoors } from "./outdoors";
 import { cameraPassage } from "./passage";
+import { createHouseholdProps } from "./household";
 import { createShell } from "./shell";
 import { lightsOff, property, roomById, roomDepth, type Grip, type Job, type Lighting, type RoomId } from "./plan";
 import { defaultWorld, type HouseWorld } from "./life";
@@ -129,6 +130,7 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     const bounds = new Box3().setFromObject(group).expandByScalar(0.35);
     views.set(id, {group, bounds, shell, site, decor, authored});
   }
+  const household = createHouseholdProps(views);
   let lastEmptyFrame: string | null = null;
   let previousNight: boolean | undefined;
   const frustum = new Frustum(), projection = new Matrix4(), actor = new Sphere(new Vector3(), 1.65);
@@ -216,7 +218,11 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     const visible = listening || (frustum.intersectsSphere(actor) && z - actor.radius <= frontCut.constant);
     const dark = lightsOff(lighting, now);
     const movingLandscape = landscape?.animateFrom?.includes(id);
-    const ambient = room.decor?.ambientMotion || room.authored?.ambientMotion || movingLandscape;
+    const spec = roomById[id];
+    const trip = world.household?.trip;
+    const visiting = !!trip && !job && !life.parcel && epoch >= trip.start && epoch < trip.end;
+    const motion = household.draw(world.household, epoch, id, !!spec.openAir || id === "patio" || id === "garden", visiting);
+    const ambient = motion || room.decor?.ambientMotion || room.authored?.ambientMotion || movingLandscape;
     const emptyFrame = visible ? null : [
       id, dark, ambient ? Math.floor(epoch * 4) : 0, life.construction?.target,
       Math.round((life.construction?.stage ?? Infinity) * 50), life.heldItem, life.harvestOnDish,
@@ -225,7 +231,11 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
     if (!force && emptyFrame !== null && lastEmptyFrame === emptyFrame) return;
     lastEmptyFrame = emptyFrame;
     for (const [zone, view] of views) {
-      prepareRoom(zone, view, dark, life, zone === id);
+      // Auto keeps the rest of the house asleep. Only the occupied station
+      // needs task lighting, and the cinema has its own screen light.
+      const working = visiting && lighting === "auto" && zone === life.room &&
+        (life.activity === "working" || life.activity === "using");
+      prepareRoom(zone, view, dark && !working, life, zone === id);
       const center = view.group.position;
       const neighbor = zone === life.room ? pass?.other : zone === pass?.other ? life.room : undefined;
       view.shell.setDoors(x - center.x, z - center.z, neighbor, pass?.blend);
@@ -275,6 +285,14 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       droid.model.rotation.y = life.yaw;
       const worldGrip: Grip | undefined = grip && [origin.x + grip[0], grip[1], origin.z + grip[2]];
       droid.animate(life.activity, life.seconds, life.progress, life.carryingHarvest, worldGrip);
+      if (visiting && (life.activity === "sitting" || life.activity === "using")) {
+        const prop = household.focus(trip.kind);
+        if (prop) {
+          prop.getWorldPosition(eyes);
+          if (trip.kind === "game" || trip.kind === "movie") eyes.y += 1.4;
+          droid.faceCamera(eyes);
+        }
+      }
       if (life.activity === "idle") droid.faceCamera(camera.position);
       shadow.mesh.position.set(life.x, 0.018, life.z);
     }
@@ -418,6 +436,7 @@ export async function createHouse(host: HTMLElement, world = defaultWorld) {
       reading.dispose();
       droid.dispose();
       for (const { view } of belongings) view.dispose();
+      household.dispose();
       shadow.dispose();
       sun.shadow.dispose();
       renderer.dispose();

@@ -37,6 +37,7 @@ let events: ReadableStreamDefaultController<string> | undefined;
 let power: ReadableStreamDefaultController<string> | undefined;
 let night = false;
 let worldReads = 0;
+let household: unknown = null;
 const projectKeys: string[] = [];
 let galleryPhotos: string[] = [];
 const previousPhotos: (string | null)[] = [];
@@ -51,6 +52,7 @@ const server = Bun.serve({
       return new Response(property.html.replace("</head>",()=>"<script>"+clockShim+"</script></head>"),
         {headers: {"Content-Type":"text/html","Content-Security-Policy":propertyCSP}});
     }
+    if (path === "/api/household") return Response.json(household);
     if (path === "/droid-world/state.json") {
       worldReads++;
       return Response.json(world, {headers: {"Cache-Control": "no-store"}});
@@ -244,6 +246,24 @@ try {
       assert.deepEqual(await robot.locator("canvas").boundingBox(), { x: 0, y: 0, width: 800, height: 480 });
       assert.equal(await page.locator(".clock-reading").count(), 0);
       assert.equal(await home.isVisible(), false);
+      const sampledAt = Math.floor(await page.evaluate(() => Date.now()/1000));
+      household = {sampledAt, signals: {washer: "busy", printer: "done"},
+        notices: [{kind: "printer", at: sampledAt}],
+        trip:{kind: "washer", start: sampledAt-60, end: sampledAt+65}};
+      await robot.locator('.scene[data-resident-room="kitchen"][data-activity="using"]').waitFor({timeout:12000});
+      await page.getByRole("button", {name:"Dismiss household alert"}).tap();
+      await robot.getByRole("button", {name:"Around the house"}).tap();
+      const around = page.getByRole("dialog",{name:"Around the house"});
+      await around.getByText("Your print is ready").waitFor();
+      const mirror = around.getByRole("switch", {name:"Mirror activity"});
+      await mirror.tap();
+      assert.equal(await mirror.getAttribute("aria-checked"), "false");
+      await robot.getByText("Household", {exact:true}).waitFor();
+      await mirror.tap();
+      await around.getByRole("button", {name:"Close household"}).tap();
+      await robot.getByText("Live", {exact:true}).waitFor();
+      assert.equal(await page.locator(".house-notice").count(),0);
+      household = null;
       const houseMap = robot.getByRole("button", { name: "Open house map" });
       await houseMap.tap();
       const plan = robot.getByRole("dialog", { name: "House map" });
@@ -282,6 +302,7 @@ try {
       await preview.goto(server.url.href + "?house=map&draft=fixture-two", {waitUntil:"domcontentloaded"});
       const draft = preview.frameLocator("iframe.property-frame");
       await draft.getByRole("button", {name:"Watch Toolroom"}).tap();
+      assert.equal(await draft.locator(".household-launch").count(),0);
       await draft.locator('.scene[data-room="toolroom"] .scene-description').waitFor({state:"attached"});
       await draft.locator('html[data-saved-window="unset"]').waitFor({state:"attached"});
       assert.equal(await preview.locator("iframe").getAttribute("src"), "/droid-world/releases/fixture-two/index.html#map");

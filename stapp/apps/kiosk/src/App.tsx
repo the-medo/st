@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronDown, Clock, Folder, House, Images, LayoutGrid, MessageSquare, X } from "lucide-react";
 import { Dialog } from "./Dialog";
 import { ClockScene } from "./Scene";
+import { useHousehold } from "./HouseholdPanel";
 import { DroidHouse } from "./DroidHouse";
 import { Gallery } from "./Gallery";
 import { defaultHouse, type HouseSettings } from "./propertyProtocol";
@@ -226,6 +227,7 @@ export default function App() {
     setNotice("Previewing theme offline.");
     setMenu(null);
   }
+  const household = useHousehold();
   const [, expireAttention] = useState(0);
   const now = Date.now();
   const listening = (panel.listeningUntil ?? 0) > now;
@@ -241,7 +243,7 @@ export default function App() {
   }, [listening]);
   if ((listening || delivery) && panel.spec.model !== "robot") {
     return <main className="shell"><div className="console scene-layout"><section className="stage">
-      <DroidHouse listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse} />
+      <DroidHouse household={household.world} onHousehold={household.show} listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse} />
     </section></div></main>;
   }
   const dashboard = panel.spec.kind === "dashboard";
@@ -251,6 +253,7 @@ export default function App() {
   const model = panel.spec.model === "robot" ? "robot" : "clock";
   return (
     <main className="shell" data-theme={theme.id}>
+      {!listening && !delivery && household.panel}
       <div className={"console" + (dashboard ? " dash-layout" : fullScreen ? " scene-layout" : "")}>
         {!dashboard && !fullScreen && (
           <header className="masthead">
@@ -267,7 +270,7 @@ export default function App() {
         {scene && (
           <section className="stage" aria-label={model === "robot" ? "3D robot" : "3D clock"}>
             {model === "robot"
-              ? <DroidHouse listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse}
+              ? <DroidHouse household={household.world} onHousehold={household.show} listening={listening} settings={panel.house ?? defaultHouse} onChange={chooseHouse}
                   onControls={() => !listening && document.getElementById("faceplate-toolbar")?.showPopover()} />
               : <ClockScene theme={theme} />}
             <button
