@@ -26,7 +26,7 @@ const agentRead = /^\/agents\/api\/(?:machines\/[\w.-]+\/)?(?:agents|session|pan
 const agentWrite = /^\/agents\/api\/(?:machines\/[\w.-]+\/)?(?:workspace\/create|pane\/(?:input|keys|prompt\/answer)|agent\/rename)$/;
 
 // Local callers never acquire a browser session or an unrestricted proxy.
-// Keep this allowlist in sync with console_cli.py, capabilities.py and updater.py.
+// Keep this allowlist in sync with console_cli.py, capabilities.py, lamp.py and updater.py.
 export function authorizedLocal(request: Request, url: URL, keys: LocalAuth) {
   const value = request.headers.get("x-st-local") ?? "";
   if (!value || request.headers.has("upgrade") || request.headers.has("sec-fetch-site"))
@@ -35,7 +35,9 @@ export function authorizedLocal(request: Request, url: URL, keys: LocalAuth) {
   const path = url.pathname;
   if (matches(value, keys.health)) return get && health.has(path + url.search);
   if (matches(value, keys.assistant))
-    return (get && assistantReads.has(path)) || (post && path === "/api/shopping/category-action");
+    return (get && assistantReads.has(path)) || (post && path === "/api/shopping/category-action") ||
+      // STapp's floor lamp adapter (stapp/runtime/lamp.py), for the living-room TV.
+      ((get || post) && path === "/api/device-dashboard");
   if (!matches(value, keys.cli)) return false;
   if (get)
     return cliReads.has(path) || agentRead.test(path) || /^\/api\/cleanup-plan\/[\w.-]+$/.test(path);

@@ -155,6 +155,14 @@ The installer downloads local speech models and the English Piper voice. The roo
 
 The TV's S.T. app generates its own Ed25519 key. Copy only its public key to the Steam Machine and, as the STapp owner, run `deploy/steamos/pair-device tv /path/to/key.pub`. The TV reaches OpenSSH on the machine's home LAN address with that key. Its forced-command bridge fixes the `tv` identity, keeps its requests and inbox separate from the PC and room, and streams the TV's own microphone to the shared Fluid worker like the room client. The TV skips the wake phrase because holding Home starts each recording (Google's remote service keeps the remote's Assistant button and its microphone to itself). S.T. answers the TV in English whatever language the transcript comes out in, because far-field transcripts sometimes arrive in another language or script.
 
+The TV's key may also open one SSH tunnel, to the Audiobookshelf proxy on the host's loopback port 13378, and nowhere else. The TV's audiobook player uses it, so Audiobookshelf stays off the home network. A TV paired before this was added gets the tunnel by running `pair-device tv` again with the same key; the script upgrades that key's line in place.
+
+The TV also switches the floor lamp's three bulbs through the bridge's `lamp` request, which only the TV and the owner's own `stctl` may use. `{"op":"lamp"}` returns the bulbs top to bottom as `{"bulbs":[{"id","name","on","available"}]}`. Adding `"on": true|false` switches every bulb, or the one named by `"bulb"`, and waits briefly for the bulbs to confirm. A `"problem"` string explains a bulb that is unavailable or didn't confirm. `runtime/lamp.py` goes through the device dashboard on this host, the same API as the phone's lamp widget. Point it at the production gateway's loopback address in the integrations environment file (`~/.config/stapp/integrations.env`), then restart STapp:
+
+```sh
+STAPP_DEVICE_DASHBOARD_URL=http://127.0.0.1:8790/api/device-dashboard
+```
+
 ## Connect the front screen
 
 For continuous operation across TV input changes, games and SteamOS mode switches, connect SCR-SM1’s HDMI and touch USB to an **independently powered display host**. Leave the Steam Machine’s HDMI connected to the TV. A Raspberry Pi or similar Linux computer with a Wayland desktop, Chromium and `grim` can run the faceplate. Configure graphical autologin, disable screen blanking/suspend in that desktop, and join the same tailnet. The AXAGON adapter also permits a direct-attached KDE Desktop Mode trial. Continuous direct-attached output in native Gaming Mode requires a physical test.

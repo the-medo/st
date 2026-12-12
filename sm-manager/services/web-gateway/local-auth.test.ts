@@ -48,6 +48,12 @@ test("production local API clients have disjoint permissions and browser sign-in
     expect((await call("/api/snapshot", keys.assistant, "POST")).status).toBe(401);
     expect((await call("/api/shopping/category-action", keys.assistant, "POST")).status).toBe(200);
     expect((await call("/api/night-mode", keys.assistant)).status).toBe(401);
+    // The floor lamp: only the assistant credential reaches the device dashboard (no Home Assistant here).
+    expect((await call("/api/device-dashboard", keys.assistant)).status).not.toBe(401);
+    expect((await call("/api/device-dashboard", keys.assistant, "POST")).status).not.toBe(401);
+    expect((await call("/api/device-dashboard", keys.cli)).status).toBe(401);
+    expect((await call("/api/device-dashboard", keys.health)).status).toBe(401);
+    expect((await call("/api/device-dashboard")).status).toBe(401);
     expect((await call("/api/night-mode", keys.cli, "POST")).status).toBe(200);
     expect((await call("/agents/api/pane/input", keys.assistant, "POST")).status).toBe(401);
     expect((await call("/agents/api/pane/input", keys.cli, "POST")).status).toBe(200);

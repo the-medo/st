@@ -1,3 +1,4 @@
+mod adapter;
 mod assistant;
 mod devices;
 mod devices_http;
@@ -5,6 +6,7 @@ mod devices_store;
 mod droid;
 mod droid_proposals;
 mod enex;
+mod lamp;
 mod night_mode;
 mod notes;
 mod notes_http;
@@ -554,6 +556,9 @@ async fn asset(
     Ok(([(header::CONTENT_TYPE, mime)], data).into_response())
 }
 async fn call(a: &App, device: &str, v: &Value) -> Result<Value> {
+    if v["op"] == "lamp" {
+        return lamp::request(device, v).await;
+    }
     if v["op"] == "room_reply_intent" || v["op"] == "room_reply_available" {
         let context = room_reply::invitation(&a.store.lock().unwrap().db, device, v)?;
         if v["op"] == "room_reply_available" {

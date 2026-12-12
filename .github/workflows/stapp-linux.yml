@@ -28,9 +28,9 @@ jobs:
       - run: cargo test --locked -p st-audio -p st-core
       - run: python3 tests/integration.py && python3 tests/droid_property.py
       - run: python3 tests/assistant.py && python3 tests/assistant_management.py
-      - run: python3 tests/photos.py
+      - run: python3 tests/photos.py && python3 tests/floor_lamp.py
       - run: python3 tests/cli.py && python3 tests/immich_access.py
-      - run: python3 -m unittest deploy/paperless/test_mail_policy.py deploy/paperless/test_auto_label.py deploy/steamos/test_faceplate_leds.py -v
+      - run: python3 -m unittest deploy/paperless/test_mail_policy.py deploy/paperless/test_auto_label.py deploy/steamos/test_faceplate_leds.py deploy/steamos/test_pair_device.py -v
       - run: python3 -m venv .cache/planner-venv && .cache/planner-venv/bin/pip install -r runtime/planner-requirements.txt
       - run: .cache/planner-venv/bin/python tests/planner.py
       - run: python3 ../sm-manager/scripts/build-dave.py --checkout .cache/dave --source-archive .cache/dave-source.tar.gz
