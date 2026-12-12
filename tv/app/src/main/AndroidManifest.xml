@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Backs up HomeKeeper in letting the home screen come forward from the background; granted over
+         adb with `appops set com.themedo.st.tv SYSTEM_ALERT_WINDOW allow`. Nothing is drawn over other apps. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Talk to S.T.: the remote's microphone, only while its listening screen is open. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Waking up: which screen the TV just brought up, so Google's home is covered before it draws (WakeWatch,
+         HomeRole.kt). Granted over adb with `appops set com.themedo.st.tv GET_USAGE_STATS allow`. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Android 11 package visibility: the Apps row and the Inputs tile. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="com.android.tv.action.VIEW_INPUTS" />
+        </intent>
+        <!-- Which app the Home button opens, and Google TV's own home screen. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
+    <!-- Jellyfin is reached over plain HTTP on the home network. -->
+    <application
+        android:name=".StTvApp"
+        android:banner="@drawable/banner"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.StTv"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- A home screen candidate. On Google TV the launcher outranks it, hence HomeKeeper. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".PlayerActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.StTv.Player" />
+
+        <!-- Audiobooks from Audiobookshelf, through the S.T. host (BookPlayerActivity.kt). -->
+        <activity
+            android:name=".BookPlayerActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.StTv.Player" />
+
+        <!-- Talk to S.T., over whatever is on screen; its own task so closing it returns there. -->
+        <activity
+            android:name=".VoiceActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.themedo.st.tv.voice"
+            android:theme="@style/Theme.StTv.Overlay" />
+
+        <!-- Takes the Home button from Google TV's launcher: see HomeRole.kt. -->
+        <service
+            android:name=".HomeKeeper"
+            android:exported="true"
+            android:label="@string/home_keeper_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/home_keeper" />
+        </service>
+    </application>
+</manifest>

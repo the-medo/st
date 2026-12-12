@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">S.T. TV</string>
+    <string name="home_keeper_label">S.T. home screen</string>
+    <string name="home_keeper_description">Keeps S.T. as the TV\'s home screen: opens S.T. for Home and whenever Google TV\'s home appears, and Talk to S.T. when Home is held. Reads no screen content.</string>
+</resources>
