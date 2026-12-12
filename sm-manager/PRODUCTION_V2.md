@@ -97,6 +97,22 @@ Tailscale identity headers. Test other local accounts and any dedicated
 display clients after changing host policy. Do not copy production keys to
 development previews.
 
+## Audiobookshelf
+
+The v2 gateway takes `booksUrl` from the existing HTTPS home link named
+`Audiobookshelf` when generating its profile. Regenerate the v2 profile
+after adding the link or upgrading an installation that already has it.
+A root link uses the server's `/audiobookshelf` base. An explicit path
+is used as configured. Keep the existing private proxy and trusted sign-in
+restricted to the S.T. host. The server must allow the gateway to sign in
+at `auth/trusted-proxy` as the owner of the listening history.
+
+Check the Books page from Home using the configured owner identity. The
+gateway only accepts the owner session or the owner's Tailscale identity
+and keeps the upstream access token in memory. Guest sessions have no
+access to this library through S.T. Range requests, images, bookmarks
+and progress use the same private gateway. No frame policy change is needed.
+
 ## Verification and rollback
 
 Verify all three service states, the update timer, `/api/health`, `/api/snapshot`,

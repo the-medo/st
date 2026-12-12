@@ -113,6 +113,7 @@ export type Service = {
 };
 export type UiConfig = {
   services: Service[];
+  audiobookshelf_url?: string;
   planner: boolean;
   ovis: boolean;
   printer_url: string | null;

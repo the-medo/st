@@ -89,6 +89,9 @@ test.each(["owner@example.test", "MEMBER@example.test"])("vanity domain verifies
     expect(session).not.toContain(config.ovisToken);
     expect((await request(callback, { cookie: nonce })).status).toBe(403);
     const cookie = session.split(";")[0]!;
+    // This gateway has no library configured. Only the owner reaches the handler.
+    expect((await request(config.publicOrigin + "/api/books/library", { cookie })).status)
+      .toBe(loginName === config.ownerLogin ? 503 : 403);
     expect((await request(config.publicOrigin + "/api/recent-conversations", { cookie })).status).toBe(200);
     const response = await request(config.publicOrigin + "/agents/api/health", {
       cookie,

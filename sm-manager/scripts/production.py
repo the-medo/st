@@ -10,6 +10,7 @@ import time
 from urllib.parse import urlsplit
 
 from scripts import manage, updater
+from sm_manager.home import audiobookshelf_link
 
 MONITOR = 'sm-manager-monitor.service'
 OVIS = 'sm-manager-ovis.service'
@@ -54,6 +55,8 @@ def render_units(config, runtime, service_path):
                'ovisOrigin': f"http://127.0.0.1:{settings['ovis_port']}",
                'ownerLogin': settings['owner_login'],
                'allowedLogins': settings.get('allowed_logins', []), 'ovisToken': token}
+    if books := audiobookshelf_link(config.get('home_links')):
+        gateway['booksUrl'] = books['url']
     if 'project_visibility_defaults' in settings:
         gateway['projectVisibilityDefaults'] = settings['project_visibility_defaults']
     # Keep local credentials separate from the owner signing secret and Agents.

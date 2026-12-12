@@ -44,6 +44,10 @@ class NotificationsActivity : Activity() {
                 "Test sent. Check your notification tray."
             } }
         }
+        layout.addView(Button(this).apply {
+            text = "Open Books"
+            setOnClickListener { startActivity(Intent(this@NotificationsActivity, BooksActivity::class.java)) }
+        })
         layout.addView(enable)
         layout.addView(test)
         layout.addView(Button(this).apply {

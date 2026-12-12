@@ -74,7 +74,7 @@ export function ownerAuth(
     const value = `${Math.floor(Date.now() / 1000) + lifetime}.${randomBytes(24).toString("base64url")}.${Buffer.from(login).toString("base64url")}`;
     return `${value}.${sign(value)}`;
   };
-  const valid = (request: Request) => {
+  const valid = (request: Request, additional = allowedLogins) => {
     const value = cookies(request).get(SESSION) ?? "";
     const parts = value.split(".");
     return (
@@ -83,11 +83,12 @@ export function ownerAuth(
       same(parts.at(-1)!, sign(parts.slice(0, -1).join("."))) &&
       // Existing three-part cookies were issued only to the owner. New cookies
       // bind the login so removing an allowed user also revokes their sessions.
-      isAllowedLogin(parts.length === 3 ? owner : Buffer.from(parts[2]!, "base64url").toString(), owner, allowedLogins)
+      isAllowedLogin(parts.length === 3 ? owner : Buffer.from(parts[2]!, "base64url").toString(), owner, additional)
     );
   };
   return {
     origin: identity,
+    isOwner: (request: Request) => valid(request, []),
     check(request: Request): Response | null {
       const url = new URL(request.url),
         host = request.headers.get("host");

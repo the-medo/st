@@ -1,6 +1,7 @@
 import { Clapperboard, FolderOpen, Link as LinkIcon, MoveHorizontal, ShieldCheck } from "lucide-react";
 import { useId, useState, type CSSProperties } from "react";
 import type { Service } from "../../lib/types";
+import { ServiceLink } from "../ServiceLink";
 import audiobookshelf from "../../assets/service-logos/audiobookshelf.svg";
 import jellyfin from "../../assets/service-logos/jellyfin.png";
 import seerr from "../../assets/service-logos/seerr.svg";
@@ -80,7 +81,7 @@ export function MediaServer({ services }: { services: Service[] }) {
         Seerr sends requests to Sonarr and Radarr. Prowlarr finds releases for Sonarr, Radarr and Chaptarr.
         These library managers send downloads to qBittorrent, which runs through Gluetun's VPN.
         Completed downloads are imported by the managers into the movie, TV, book and audiobook libraries.
-        Jellyfin plays movies and TV; Audiobookshelf opens books and audiobooks. App links open in a new tab.
+        Jellyfin plays movies and TV. Audiobookshelf opens books and audiobooks.
       </p>
       <div className="media-map-scroll" tabIndex={0} role="group" aria-label="Media stack diagram"
         aria-describedby={`${id}-description`}>
@@ -111,14 +112,13 @@ export function MediaServer({ services }: { services: Service[] }) {
             {available.has("video") && available.has("jellyfin") && <text x="214" y="414" className="media-wire-label">plays</text>}
             {available.has("books") && available.has("audiobookshelf") && <text x="214" y="520" className="media-wire-label">plays</text>}
           </svg>
-          {nodes.map(node => <a className="media-node media-app" key={node.id} style={position(node)}
-            href={node.service.url} target="_blank" rel="noopener noreferrer" data-app={node.id}
-            aria-label={`${node.service.name} (opens in a new tab)`}
+          {nodes.map(node => <ServiceLink service={node.service} className="media-node media-app"
+            key={node.id} style={position(node)} data-app={node.id}
             onPointerEnter={() => setHovered(node.id)} onPointerLeave={() => setHovered(null)}
             onFocus={() => setFocused(node.id)} onBlur={() => setFocused(null)}>
             <img src={node.logo} alt="" width="26" height="26" />
             <span><strong>{node.service.name}</strong><small>{node.description}</small></span>
-          </a>)}
+          </ServiceLink>)}
           {storageNodes.filter(node => available.has(node.id)).map(node => <div key={node.id}
             className="media-node media-storage" style={position(node)}>
             <FolderOpen size={22} aria-hidden="true" /><span><strong>{node.name}</strong><small>{node.description}</small></span>
@@ -133,9 +133,9 @@ export function MediaServer({ services }: { services: Service[] }) {
     </>}
     {!!extras.length && <ul className="media-extra-links">
       {extras.map(service => <li key={service.name + service.url}>
-        <a href={service.url} target="_blank" rel="noopener noreferrer" aria-label={`${service.name} (opens in a new tab)`}>
+        <ServiceLink service={service}>
           <LinkIcon size={16} aria-hidden="true" />{service.name}
-        </a>
+        </ServiceLink>
       </li>)}
     </ul>}
   </section>;

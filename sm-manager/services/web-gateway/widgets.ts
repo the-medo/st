@@ -5,7 +5,7 @@ const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 // A browser may omit Content-Length on HTTP/2. Enforce the limit on the bytes read.
-async function smallJson(request: Request, limit: number): Promise<Record<string, unknown> | null> {
+export async function smallJson(request: Request, limit: number): Promise<Record<string, unknown> | null> {
   if (!request.headers.get("content-type")?.startsWith("application/json") ||
       Number(request.headers.get("content-length")) > limit || !request.body) return null;
   const reader = request.body.getReader();

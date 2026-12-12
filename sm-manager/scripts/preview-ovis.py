@@ -106,7 +106,9 @@ def main():
             parser.error('Service name already belongs to another checkout')
     config_path = p.BASE / 'monitor.json'
     old_unit, old_config, old_profile = p.UNIT.read_text(), config_path.read_text(), saved.read_text()
+    from sm_manager.home import audiobookshelf_link
     config = json.loads(old_config)
+    books = audiobookshelf_link(config.get('home_links'))
     config.update(port=ports[0], ovis_enabled=True)
     config['allowed_hosts'] = list(dict.fromkeys([*config['allowed_hosts'], profile['host'], f'127.0.0.1:{port}', f'localhost:{port}']))
     # This entry explicitly has no self updater. Existing private catalog, lock,
@@ -121,7 +123,7 @@ def main():
     }, auth_file=p.BASE / 'agents-auth.env'))
     p.write(config_path, json.dumps(config, indent=2) + '\n')
     p.write(p.BASE / 'gateway.json', json.dumps({'port':port,'publicOrigin':profile['url'],
-        'monitorOrigin':f'http://127.0.0.1:{ports[0]}','ovisOrigin':f'http://127.0.0.1:{ports[1]}','ownerLogin':login, **stapp}) + '\n')
+        'monitorOrigin':f'http://127.0.0.1:{ports[0]}','ovisOrigin':f'http://127.0.0.1:{ports[1]}','ownerLogin':login, 'booksUrl':books and books['url'], **stapp}) + '\n')
     _, token = provision_auth(p.BASE / 'gateway.json')
     try:
         p.run('systemctl','--user','daemon-reload')

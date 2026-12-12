@@ -8,6 +8,7 @@ import { usePoll } from "../lib/api";
 import type { UiConfig } from "../lib/types";
 import { useMonitor } from "../features/MonitorContext";
 import { Planner } from "../features/Planner";
+import { Audiobookshelf } from "../features/media/Audiobookshelf";
 import { Agents } from "../features/ovis/Agents";
 import { ShortcutIndicator } from "../components/ShortcutIndicator";
 import { useSidebarShortcuts } from "./useSidebarShortcuts";
@@ -63,8 +64,11 @@ export function App() {
   const config = usePoll<UiConfig>("/api/ui-config", 60000);
   const { snapshot: monitor, projects } = useMonitor();
   const planner = location.pathname.startsWith("/planner/");
+  const books = location.pathname === "/audiobookshelf";
+  const booksUrl = config.data?.audiobookshelf_url;
   const tokenActivity = location.pathname === "/agents/token-activity";
-  const monitorNotices = !tokenActivity && location.pathname !== "/shopping-stats" && location.pathname !== "/device-dashboard" && location.pathname !== "/wren";
+  const monitorNotices = !books && !tokenActivity &&
+    !["/shopping-stats", "/device-dashboard", "/wren"].includes(location.pathname);
   const agents = !tokenActivity && (
     location.pathname === "/agents" || location.pathname.startsWith("/agents/"));
   const notes =
@@ -83,7 +87,7 @@ export function App() {
       : monitor.data.stale
         ? "Stale"
         : "Connected";
-  const title = tokenActivity ? "Token activity" : agents
+  const title = books ? "Books" : tokenActivity ? "Token activity" : agents
     ? agentsTitle
     : notes
       ? "Notes"
@@ -139,7 +143,7 @@ export function App() {
           id="dashboard"
           data-view={location.pathname.slice(1) || "home"}
           className="st-content"
-          hidden={planner || agents || notes}
+          hidden={planner || agents || notes || (books && !!booksUrl)}
         >
           {config.error && (
             <Notice retry={config.refresh}>{config.error}</Notice>
@@ -184,6 +188,16 @@ export function App() {
               ))}
               <Route path="/devices" element={<Devices />} />
               <Route path="/devices/:id" element={<Devices />} />
+              <Route
+                path="/audiobookshelf"
+                element={!booksUrl && !config.error && (
+                  <Notice>
+                    {config.data
+                      ? "Audiobookshelf is not configured on this instance."
+                      : "Opening Audiobookshelf…"}
+                  </Notice>
+                )}
+              />
               <Route path="/planner/*" element={null} />
               <Route path="/agents/token-activity" element={<TokenActivity returnTo={withWorkmode(agentsAddress.current, workmode)} />} />
               <Route path="/agents/*" element={null} />
@@ -200,6 +214,7 @@ export function App() {
             </Routes>
           </Suspense>
         </div>
+        {booksUrl && <Audiobookshelf key={booksUrl} url={booksUrl} active={books} />}
         {notesOpened && (
           <Suspense fallback={notes ? <Notice>Loading Notes…</Notice> : null}>
             <Notes active={notes} workmode={workmode} />

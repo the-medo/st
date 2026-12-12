@@ -141,8 +141,8 @@ remain an alias for it.
 
 Prusa Local uses `printer_url`; Planner appears when DAVe is configured.
 Home links with `"category": "Media"` appear together in a **Media server** box
-below the other service boxes. They use their configured name and HTTPS
-destination, open in a new tab, and appear only once. The box is hidden
+below the other service boxes. Audiobookshelf opens inside the React console.
+Other media services open their configured HTTPS destinations in a new tab. The box is hidden
 when no media links are configured. Use the app names Jellyfin, Seerr,
 Audiobookshelf, Sonarr, Radarr, Chaptarr, Prowlarr and qBittorrent for their bundled
 logos; other media services use a link icon. Mark the existing Audiobookshelf
@@ -151,8 +151,8 @@ entry as Media to include it in the box.
 The box shows a linked diagram of the media stack: Seerr requests movies and TV;
 Prowlarr finds releases for Sonarr, Radarr and Chaptarr; these managers send work
 to qBittorrent inside Gluetun's VPN. Completed downloads are imported into media
-libraries used by Jellyfin and Audiobookshelf. Amber boxes open apps in a new
-tab; green boxes represent folders. Hovering or focusing an app highlights its
+libraries used by Jellyfin and Audiobookshelf. Amber boxes open apps and
+green boxes represent folders. Hovering or focusing an app highlights its
 connections. The diagram describes the deployment topology, not live health.
 Unconfigured apps and their connections are omitted, and other media links
 remain available below the diagram. On narrow screens the diagram scrolls
@@ -172,7 +172,7 @@ monitor. Entries appear before the built-in services, in configuration order:
       "name": "Audiobookshelf",
       "url": "https://books.example.com",
       "description": "Audiobooks, podcasts and your next chapter.",
-      "category": "Listen",
+      "category": "Media",
       "icon": "headphones",
       "tone": "amber"
     }
@@ -185,6 +185,24 @@ are optional. Icons: `headphones`, `printer`, `calendar`, `air`, `screen`, `syst
 `link`. Tones: `amber`, `coral`, `violet`, `mint`, `blue`, `slate`. Unknown icon/tone
 values fall back to `link`/`slate`; invalid links are skipped. External services
 open in a new tab. No external icons, fonts or service-status checks are loaded.
+
+## Audiobookshelf
+
+Use **Home → Media server → Audiobookshelf** to open Books. The React
+console routes the existing Audiobookshelf tile to `/audiobookshelf`.
+The original site is available from the external link in the header.
+Search the library, browse by author or series, and select a cover to
+start a book or jump straight to a chapter. The player stays at the bottom
+of the window as you navigate. Expand it for timers, bookmarks and speed.
+
+The player rechecks Audiobookshelf on resume and saves on pause, seek and
+during playback. A pending browser save is kept locally until acknowledged.
+If both positions changed, choose where to resume. A missing connection
+stops browser resume. For downloadable books, open Books in S.T. Widgets.
+
+Use the same [Audiobookshelf home link](PRODUCTION_V2.md#audiobookshelf)
+and owner account for the web and Android players. Run `bun test services/web-gateway/books.test.ts`
+and `bun tests/v2-browser.ts` after building to exercise synchronization on test data.
 
 ## What it does
 

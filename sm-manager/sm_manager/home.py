@@ -1,6 +1,7 @@
 """Home service cards. Private destinations belong in the local configuration."""
 
 import json
+import re
 from html import escape
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,6 +19,17 @@ def external_url(value):
         return url.scheme == "https" and bool(url.hostname) and not url.username and not url.password
     except ValueError:
         return False
+
+
+def audiobookshelf_link(links):
+    """Find the configured HTTPS server for the home tile and Books gateway."""
+    for link in links if isinstance(links, list) else []:
+        if not isinstance(link, dict) or str(link.get("name", "")).strip().lower() != "audiobookshelf":
+            continue
+        url = link.get("url")
+        if external_url(url) and re.fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?", urlsplit(url).netloc):
+            return link
+    return None
 
 
 def deployed_services(registered):
@@ -76,12 +88,16 @@ def services(config, *, console=False):
 
 def ui_config(config):
     """Only browser-facing, validated configuration; never expose the config dict."""
-    return {
+    result = {
         "services": services(config, console=True),
         "planner": bool(config.get("dave_port")),
         "ovis": bool(config.get("ovis_enabled")),
         "printer_url": config.get("printer_url") if external_url(config.get("printer_url")) else None,
     }
+    if books := audiobookshelf_link(result["services"]):
+        result["audiobookshelf_url"] = books["url"]
+        books["url"] = "/audiobookshelf"
+    return result
 
 
 def service_cards(config):
