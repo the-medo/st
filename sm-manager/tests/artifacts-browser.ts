@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -57,13 +58,34 @@ await Bun.write(
     codex_home: join(temporary, "codex"),
   }),
 );
-const probe = Bun.serve({
+// Use a real signed browser session. Keep both synthetic HTTPS origins
+// on loopback so Playwright's download client can use the same cookies.
+const key = join(temporary, "key.pem"), cert = join(temporary, "cert.pem");
+execFileSync("openssl", [
+  "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
+  "-out", cert, "-days", "1", "-subj", "/CN=localhost",
+], { stdio: "ignore" });
+let gateway: ReturnType<typeof createGateway>;
+const ingress = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: () => new Response(),
+  tls: { key: Bun.file(key), cert: Bun.file(cert) },
+  async fetch(request) {
+    const url = new URL(request.url);
+    const headers = new Headers(request.headers);
+    headers.delete("tailscale-user-login");
+    if (url.hostname === "localhost")
+      headers.set("tailscale-user-login", "fixture@example.test");
+    return fetch(`http://127.0.0.1:${gateway.port}${url.pathname}${url.search}`, {
+      headers,
+      method: request.method,
+      body: request.body,
+      decompress: false,
+      redirect: "manual",
+    });
+  },
 });
-const gatewayPort = probe.port;
-probe.stop(true);
+const base = `https://127.0.0.1:${ingress.port}`;
 const fixture = Bun.spawn(["python3", "-u", "tests/serve_v2_fixture.py"], {
   stdin: "pipe",
   stdout: "pipe",
@@ -71,7 +93,7 @@ const fixture = Bun.spawn(["python3", "-u", "tests/serve_v2_fixture.py"], {
   env: {
     ...process.env,
     ST_ARTIFACTS_FIXTURE_CONFIG: config,
-    ST_ARTIFACTS_FIXTURE_GATEWAY_PORT: String(gatewayPort),
+    ST_ARTIFACTS_FIXTURE_GATEWAY_PORT: String(ingress.port),
   },
 });
 const routes = [
@@ -99,18 +121,18 @@ const reader = fixture.stdout.getReader();
 const port = new TextDecoder().decode((await reader.read()).value).trim();
 assert.match(port, /^\d+$/);
 const upstream = `http://127.0.0.1:${port}`;
-const gateway = createGateway({
-  port: gatewayPort!,
-  publicOrigin: "https://st.example.test",
+gateway = createGateway({
+  port: 0,
+  publicOrigin: base,
   ownerLogin: "fixture@example.test",
   ownerAuth: {
-    origin: "https://node.example.ts.net",
+    origin: `https://localhost:${ingress.port}`,
     sessionSecret: "synthetic-preview-signing-secret-32-characters",
   },
   monitorOrigin: upstream,
   ovisOrigin: upstream,
 });
-const base = `http://127.0.0.1:${gateway.port}`;
+const local = `http://127.0.0.1:${gateway.port}`;
 const browsers = join(homedir(), ".cache/ms-playwright");
 const version = readdirSync(browsers)
   .filter((name) => name.startsWith("chromium-"))
@@ -122,17 +144,21 @@ const executable = [
 ].find(existsSync);
 const browser = await chromium.launch({
   headless: true,
-  executablePath: executable,
+  executablePath: process.env.BROWSER_EXECUTABLE ?? executable,
   args: ["--no-sandbox"],
 });
 const errors: string[] = [];
 const html = `<!doctype html><html><head><meta charset="utf-8"><script src="helper.js"></script><style>body{margin:0;padding:56px;background:#f2f3ef;color:#223530;font:18px system-ui}small{color:#608071;letter-spacing:3px}h1{font-size:44px;letter-spacing:-2px;margin:20px 0 12px}.flow{display:flex;align-items:center;gap:20px;margin-top:64px}.box{background:white;border:1px solid #c8d7cb;border-radius:14px;padding:28px;font-size:19px}.arrow{color:#6f8e7b}.legend{margin-top:40px;color:#6a7972}</style></head><body><small>EXAMPLE PROJECT / ARCHITECTURE</small><h1>From idea to artifact</h1><p>A little work, with a lasting place.</p><div class="flow"><div class="box">Create</div><span class="arrow">→</span><div class="box">Keep & improve</div><span class="arrow">→</span><div class="box">Share</div></div><p class="legend">Private by default. Published when ready.</p><script>document.body.dataset.ready='yes';try{parent.document.body.dataset.escape='bad'}catch{document.body.dataset.isolated='yes'}</script></body></html>`;
 try {
   const page = await browser.newPage({
+    ignoreHTTPSErrors: true,
     viewport: { width: 1440, height: 1000 },
   });
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(base + "/artifacts");
+  assert.equal((await fetch(local + "/api/artifacts")).status, 401);
+  await page.goto(local + "/artifacts");
+  assert.equal(page.url(), base + "/artifacts");
+  assert((await page.context().cookies(base)).some(c => c.name === "__Host-st_owner" && c.httpOnly && c.secure));
   await page
     .getByRole("heading", { name: "A home for what you make" })
     .waitFor();
@@ -183,18 +209,18 @@ try {
     .locator(".artifact-preview iframe")
     .getAttribute("src");
   const publicHeaders = {
-    host: "st.example.test",
+    host: new URL(base).host,
     origin: "null",
     "sec-fetch-site": "cross-site",
   };
   assert.equal(
-    (await fetch(base + privatePreview, { headers: publicHeaders })).status,
+    (await fetch(local + privatePreview, { headers: publicHeaders })).status,
     200,
   );
   assert.equal(
     (
       await fetch(
-        base + privatePreview!.replace("index.html", "source/notes.md"),
+        local + privatePreview!.replace("index.html", "source/notes.md"),
         { headers: publicHeaders },
       )
     ).status,
@@ -202,7 +228,7 @@ try {
   );
   assert.equal(
     (
-      await fetch(base + privatePreview!.replace(artifactId, "b".repeat(32)), {
+      await fetch(local + privatePreview!.replace(artifactId, "b".repeat(32)), {
         headers: publicHeaders,
       })
     ).status,
@@ -210,7 +236,7 @@ try {
   );
   assert.equal(
     (
-      await fetch(base + "/api/artifacts", {
+      await fetch(local + "/api/artifacts", {
         headers: publicHeaders,
         redirect: "manual",
       })
@@ -438,6 +464,7 @@ try {
   );
 } finally {
   await browser.close();
+  ingress.stop(true);
   gateway.stop(true);
   fixture.kill();
   await fixture.exited;
