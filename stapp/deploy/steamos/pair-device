@@ -7,30 +7,81 @@ import fcntl
 import os
 from pathlib import Path
 
-p = argparse.ArgumentParser(description=__doc__)
-p.add_argument("device", choices=["pc", "room", "tv"])
-p.add_argument("public_key", type=Path)
-args = p.parse_args()
-parts = args.public_key.read_text().strip().split()
-if len(parts) < 2 or parts[0] != "ssh-ed25519":
-    p.error("Expected an Ed25519 public key")
-base64.b64decode(parts[1], validate=True)
-binary = Path.home() / ".local/lib/stapp/stctl"
-if not binary.exists():
-    p.error("Install the host first")
-line = f'restrict,command="{binary} --device {args.device} bridge" {parts[0]} {parts[1]} stapp-{args.device}'
-ssh = Path.home() / ".ssh"
-ssh.mkdir(mode=0o700, exist_ok=True)
-path = ssh / "authorized_keys"
-with os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+") as keys:
-    fcntl.flock(keys, fcntl.LOCK_EX)
-    content = keys.read()
-    if line in content.splitlines():
-        print("Device already paired")
-    elif any(parts[1] in row.split() for row in content.splitlines()):
-        p.error("Use a dedicated device key")
-    else:
-        keys.write(
-            ("" if not content or content.endswith("\n") else "\n") + line + "\n"
-        )
-        print("Paired", args.device)
+# The TV may also tunnel to the Audiobookshelf proxy on this host's loopback, and nowhere else.
+TUNNELS = {"tv": ["127.0.0.1:13378"]}
+
+
+def key_line(device, binary, key_type, key):
+    options = ["restrict"]
+    if TUNNELS.get(device):
+        options.append("port-forwarding")
+        options += [f'permitopen="{target}"' for target in TUNNELS[device]]
+    options.append(f'command="{binary} --device {device} bridge"')
+    return f"{','.join(options)} {key_type} {key} stapp-{device}"
+
+
+def own_line(row, device, key_type, key):
+    """An earlier line for this same device and key, written by an older pair-device."""
+    return row.endswith(f" {key_type} {key} stapp-{device}") and f' --device {device} bridge"' in row
+
+
+def open_locked(path):
+    """authorized_keys, locked; reopened if another pairing replaced the file meanwhile."""
+    while True:
+        handle = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT, 0o600), "r+")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        if os.fstat(handle.fileno()).st_ino == os.stat(path).st_ino:
+            return handle
+        handle.close()
+
+
+def replace_file(path, content):
+    temporary = path.with_name(path.name + ".pair-device")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w") as out:
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("device", choices=["pc", "room", "tv"])
+    p.add_argument("public_key", type=Path)
+    args = p.parse_args()
+    parts = args.public_key.read_text().strip().split()
+    if len(parts) < 2 or parts[0] != "ssh-ed25519":
+        p.error("Expected an Ed25519 public key")
+    base64.b64decode(parts[1], validate=True)
+    binary = Path.home() / ".local/lib/stapp/stctl"
+    if not binary.exists():
+        p.error("Install the host first")
+    line = key_line(args.device, binary, parts[0], parts[1])
+    ssh = Path.home() / ".ssh"
+    ssh.mkdir(mode=0o700, exist_ok=True)
+    path = ssh / "authorized_keys"
+    with open_locked(path) as keys:
+        content = keys.read()
+        rows = content.splitlines()
+        if line in rows:
+            print("Device already paired")
+            return
+        using = [i for i, row in enumerate(rows) if parts[1] in row.split()]
+        if not using:
+            keys.write(("" if not content or content.endswith("\n") else "\n") + line + "\n")
+            print("Paired", args.device)
+        elif len(using) == 1 and own_line(rows[using[0]], args.device, parts[0], parts[1]):
+            rows[using[0]] = line
+            replace_file(path, "\n".join(rows) + "\n")
+            print("Updated", args.device)
+        else:
+            p.error("Use a dedicated device key")
+
+
+if __name__ == "__main__":
+    main()
