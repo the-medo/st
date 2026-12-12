@@ -31,6 +31,9 @@ The script synchronizes the React and legacy consoles, faceplate, Windows
 shortcuts, legacy tray and repository favicon. The consoles' `/st-logo.svg` remains an alias
 for the ivory mark for existing planner integrations. The faceplate imports
 its assets through Vite so they are versioned and cached for offline use.
+The Android TV home in `tv/` gets Android vector drawables: the bare ivory mark
+for use inside the app, the launcher icon's foreground and its 16:9 banner on ink.
+Its opening animation draws the two forms itself, from `res/values/seam.xml`.
 The native Windows package includes `st-icon.ico` beside the executable; its
 Start menu controls use that icon. The legacy Python client's 64px tray icon
 lives beside `client.py`. Ovis and third-party service marks retain their own identity.
