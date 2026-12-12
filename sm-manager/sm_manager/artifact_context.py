@@ -13,13 +13,36 @@ class ContextError(ValueError):
     pass
 
 
+# Agents names Claude Code and Antigravity chats with a provider prefix and
+# Codex threads with the bare UUID; artifacts store the same chat ID.
+PROVIDERS = ("claude:", "agy:")
+# The variable each agent sets for its own tool commands.
+AGENT_CONVERSATIONS = (("CODEX_THREAD_ID", ""), ("CLAUDE_CODE_SESSION_ID", "claude:"), ("ANTIGRAVITY_CONVERSATION_ID", "agy:"))
+
+
 def conversation_id(value):
     if not value:
         return ""
+    if not isinstance(value, str):
+        raise ContextError("Choose a conversation UUID, not a terminal or chat title.")
+    prefix = next((p for p in PROVIDERS if value.lower().startswith(p)), "")
     try:
-        return str(uuid.UUID(value))
+        return prefix + str(uuid.UUID(value[len(prefix):]))
     except (ValueError, TypeError, AttributeError):
         raise ContextError("Choose a conversation UUID, not a terminal or chat title.") from None
+
+
+def current_conversation(environ=os.environ):
+    """The calling agent's own chat ID, or "" outside an agent.
+
+    An agent started from another agent's command inherits the outer agent's
+    variable as well, so more than one means the creator cannot be known.
+    """
+    found = [(name, prefix + environ[name]) for name, prefix in AGENT_CONVERSATIONS if environ.get(name)]
+    if len(found) > 1:
+        names = ", ".join(name for name, _ in found)
+        raise ContextError(f"Several agent conversations are set ({names}). Pass --conversation with the creating one, or --conversation '' for none.")
+    return conversation_id(found[0][1]) if found else ""
 
 
 def _name(value):
@@ -101,7 +124,17 @@ class Projects:
         if self.error:
             return ""
         row = {"id":thread, "cwd":str(Path(cwd).resolve())}
-        if thread:
+        if thread.startswith(PROVIDERS):
+            # Agents records each Claude Code and Antigravity chat's folder and
+            # project in its own catalog; read it without opening the chat.
+            catalog, key = ("claude-conversations.json", "sessions") if thread.startswith("claude:") else ("agy-conversations.json", "conversations")
+            try:
+                saved = json.loads((self.root / catalog).read_text()).get(key, {}).get(thread.split(":", 1)[1])
+                if isinstance(saved, dict) and isinstance(saved.get("cwd"), str):
+                    row = {"id":thread, "cwd":saved["cwd"], "project_id":saved.get("project")}
+            except (OSError, ValueError, AttributeError):
+                pass
+        elif thread:
             # An agent may invoke the CLI from a temporary output directory.
             # Read only its own thread metadata; never resume or modify a chat.
             home = Path(self.settings.get("codex_home") or os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()

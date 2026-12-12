@@ -31,11 +31,14 @@ def main():
     data_root = Path.home() / ".local/share/herdr-artifacts"
     runtime = data_root / "runtime"
     cli = Path.home() / ".local/bin/herdr-artifacts"
-    skill = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "skills/herdr-artifacts/SKILL.md"
-    for target in (cli, skill):
+    skills = [
+        Path(os.environ.get(variable) or Path.home() / folder) / "skills/herdr-artifacts/SKILL.md"
+        for variable, folder in (("CODEX_HOME", ".codex"), ("CLAUDE_CONFIG_DIR", ".claude"))
+    ]
+    for target in (cli, *skills):
         if target.exists() and MARKER not in target.read_text():
             parser.error(f"{target} already exists and belongs to another installation.")
-    for folder in (config_root, runtime / "scripts", runtime / "sm_manager", cli.parent, skill.parent):
+    for folder in (config_root, runtime / "scripts", runtime / "sm_manager", cli.parent, *(skill.parent for skill in skills)):
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     config_path = config_root / "config.json"
     settings = json.loads(config_path.read_text()) if config_path.exists() else {}
@@ -67,11 +70,12 @@ os.environ.setdefault("HERDR_ARTIFACTS_CONFIG", {str(config_path)!r})
 runpy.run_path({str(runtime / 'scripts/artifacts.py')!r}, run_name="__main__")
 ''')
     cli.chmod(0o755)
-    shutil.copyfile(ROOT / "skills/herdr-artifacts/SKILL.md", skill)
-    shutil.copytree(ROOT / "skills/herdr-artifacts/references", skill.parent / "references", dirs_exist_ok=True)
+    for skill in skills:
+        shutil.copyfile(ROOT / "skills/herdr-artifacts/SKILL.md", skill)
+        shutil.copytree(ROOT / "skills/herdr-artifacts/references", skill.parent / "references", dirs_exist_ok=True)
     config_path.write_text(json.dumps(settings, indent=2) + "\n")
     config_path.chmod(0o600)
-    print(json.dumps({"cli": str(cli), "skill": str(skill), "config": str(config_path), "publish_url": settings["publish_url"]}, indent=2))
+    print(json.dumps({"cli": str(cli), "skills": [str(skill) for skill in skills], "config": str(config_path), "publish_url": settings["publish_url"]}, indent=2))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,6 @@
 import argparse
 import base64
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +10,7 @@ import shutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sm_manager.artifacts import ArtifactError, Library, MAX_BYTES, MAX_FILES, read_settings, safe_path
-from sm_manager.artifact_context import conversation_id
+from sm_manager.artifact_context import conversation_id, current_conversation
 
 
 def render_diagram(path, settings):
@@ -75,7 +74,7 @@ def main(argv=None):
     create.add_argument("--title", required=True)
     create.add_argument("--project")
     create.add_argument("--folder", help=argparse.SUPPRESS)  # Older skill copies: accepted but no longer used.
-    create.add_argument("--conversation", default=os.environ.get("CODEX_THREAD_ID", ""), help="Creating conversation UUID (defaults to the current agent thread)")
+    create.add_argument("--conversation", help="Creating conversation: a Codex thread UUID, claude:UUID or agy:UUID (defaults to the calling agent's conversation)")
     create.add_argument("--bundle", type=Path, help="Explicit output directory containing the entrypoint and assets")
     create.add_argument("--source", type=Path, action="append", default=[], help="Editable source kept private when sharing")
     diagram = commands.add_parser("diagram", help="Create an editable diagram from native .excalidraw or compact JSON; render SVG/PNG locally")
@@ -83,7 +82,7 @@ def main(argv=None):
     diagram.add_argument("--title", required=True)
     diagram.add_argument("--project")
     diagram.add_argument("--folder", help=argparse.SUPPRESS)
-    diagram.add_argument("--conversation", default=os.environ.get("CODEX_THREAD_ID", ""), help="Creating conversation UUID (defaults to the current agent thread)")
+    diagram.add_argument("--conversation", help="Creating conversation: a Codex thread UUID, claude:UUID or agy:UUID (defaults to the calling agent's conversation)")
     save = commands.add_parser("save", help="Save a checked-out directory as the next revision of the same artifact")
     save.add_argument("directory", type=Path)
     save.add_argument("--note", default="")
@@ -109,7 +108,7 @@ def main(argv=None):
         elif args.command == "checkout":
             result = library.checkout(args.id)
         elif args.command == "diagram":
-            thread = conversation_id(args.conversation)
+            thread = current_conversation() if args.conversation is None else conversation_id(args.conversation)
             bundle = render_diagram(args.file.expanduser(), library.settings)
             result = library.save({**bundle, "title": args.title, "project": library.projects.infer(Path.cwd(), thread) if args.project is None else args.project, "source_chat": thread})
         elif args.command == "create":
@@ -132,7 +131,7 @@ def main(argv=None):
                 if total > MAX_BYTES:
                     raise ArtifactError("An artifact revision can contain up to 32 MiB.")
                 files.append(file_entry(source, "source/" + source.name, "source"))
-            thread = conversation_id(args.conversation)
+            thread = current_conversation() if args.conversation is None else conversation_id(args.conversation)
             result = library.save({"title": args.title, "project": library.projects.infer(Path.cwd(), thread) if args.project is None else args.project, "source_chat": thread, "entrypoint": entrypoint, "files": files})
         elif args.command == "save":
             directory = args.directory.expanduser().resolve()

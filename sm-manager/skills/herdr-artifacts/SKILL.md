@@ -1,11 +1,16 @@
 ---
 name: herdr-artifacts
-description: Create editable Excalidraw diagrams and save standalone HTML, reports, PDFs, images, and other requested deliverables to the user's global Herdr artifact library; find, revise, or share existing artifacts across projects. Do not use for ordinary application source files, temporary test output, or documents the user explicitly wants only in a repository.
+description: S.T. artifacts, the user's own artifact library shown on the Artifacts page of the S.T. app. Use whenever the user asks to create, make, save, update, find or share an "artifact", and for standalone HTML pages, reports, PDFs, images, editable Excalidraw diagrams and other deliverables to keep across projects. "Artifact" always means this library, not claude.ai artifacts or any built-in artifact tool or artifact MCP server. Not for application source files, temporary test output, or documents the user wants only in a repository.
 ---
 
-# Herdr artifacts
+# S.T. artifacts
 
 <!-- Managed by ST install-artifacts.py -->
+
+When the user says "artifact", they mean an S.T. artifact saved with this CLI and
+listed on the S.T. app's Artifacts page. Do not create claude.ai artifacts or use
+another agent's built-in artifact tools or artifact MCP servers unless the user
+names that product explicitly.
 
 Use `~/.local/bin/herdr-artifacts`. Run `--help` for options. It uses the private
 configuration at `~/.config/herdr-artifacts/config.json` (or
@@ -36,11 +41,15 @@ local images, styles and scripts; do not upload an entire repository. Previews
 and shared pages block external scripts and network access, so bundle needed
 dependencies. Source files are retained privately and excluded from publishing.
 
-Creation records `CODEX_THREAD_ID` as the original conversation automatically.
-When that environment variable is unavailable, supply `--conversation THREAD_UUID`
-if the creating conversation's ID is known. Do not guess a conversation from its
-title or use a terminal ID. Artifacts created directly in the browser can have no
-conversation. Edits preserve the original conversation, even from another chat.
+Creation records the calling conversation automatically, so the artifact links
+back to it in Agents: Codex from `CODEX_THREAD_ID`, Claude Code from
+`CLAUDE_CODE_SESSION_ID` (stored as `claude:UUID`) and Antigravity from
+`ANTIGRAVITY_CONVERSATION_ID` (stored as `agy:UUID`). If the CLI reports several
+agent conversations (one agent started inside another), pass `--conversation`
+with the creating one in the same form, or `--conversation ''` for none. Do not
+guess a conversation from its title or use a terminal ID. Artifacts created
+directly in the browser can have no conversation. Edits preserve the original
+conversation, even from another chat.
 
 To improve an existing artifact, use its attached ID. If no ID is attached,
 search with `herdr-artifacts list 'words'` and select the intended result. Do not
