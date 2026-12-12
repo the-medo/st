@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 NOT_CONFIGURED = "Lamp control isn't configured on the host"
 UNARRANGED = "Set up the floor lamp in the device dashboard."
@@ -47,6 +48,24 @@ def dashboard_url(env):
     return raw
 
 
+def local_credential(env, port):
+    """S.T.'s assistant credential for the gateway's local API, when it was issued for this port.
+
+    A gateway with local authentication (sm-manager PRODUCTION_V2.md, "Local client access") refuses
+    loopback requests without one; an older gateway ignores the header.
+    """
+    home = Path(env.get("HOME") or Path.home())
+    config = Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    try:
+        credential = json.loads((config / "sm-manager" / "v2" / "assistant.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if (isinstance(credential, dict) and credential.get("port") == port
+            and isinstance(credential.get("token"), str) and credential["token"]):
+        return credential["token"]
+    return None
+
+
 def bulbs(snapshot):
     """The lamp's bulbs, top to bottom, as the phone widget reads them; None if it isn't set up."""
     order = (snapshot.get("floorLamp") or {}).get("bulbs") if isinstance(snapshot, dict) else None
@@ -70,10 +89,11 @@ def bulbs(snapshot):
 
 
 class Dashboard:
-    def __init__(self, url, deadline, clock=time.monotonic):
+    def __init__(self, url, deadline, clock=time.monotonic, credential=None):
         self.url = url
         self.deadline = deadline
         self.clock = clock
+        self.credential = credential
 
     def remaining(self):
         return self.deadline - self.clock()
@@ -82,6 +102,9 @@ class Dashboard:
         timeout = min(timeout, self.remaining())
         if timeout <= 0.2:
             raise TimeoutError("Out of time")
+        if self.credential:
+            # Never handed on to a redirect target (redirects are refused anyway).
+            request.add_unredirected_header("X-ST-Local", self.credential)
         with OPENER.open(request, timeout=timeout) as response:
             data = response.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
@@ -119,7 +142,9 @@ def gateway_error(error):
 def handle(message, env=os.environ, sleep=time.sleep, clock=time.monotonic):
     if not isinstance(message, dict):
         raise ValueError("Expected a lamp request")
-    dashboard = Dashboard(dashboard_url(env), clock() + BUDGET_S, clock)
+    url = dashboard_url(env)
+    credential = local_credential(env, urllib.parse.urlsplit(url).port)
+    dashboard = Dashboard(url, clock() + BUDGET_S, clock, credential)
     try:
         current = bulbs(dashboard.read())
     except (OSError, ValueError) as error:

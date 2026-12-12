@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from unittest.mock import patch
 
 import importlib.util
@@ -35,6 +36,7 @@ class FakeDashboard:
             BOTTOM: {"name": "Bottom", "status": "off", "available": True},
         }
         self.posts = []
+        self.credentials = []
         self.refuse = None
         self.lag_reads = 0
         dashboard = self
@@ -52,6 +54,7 @@ class FakeDashboard:
                 self.wfile.write(data)
 
             def do_GET(self):
+                dashboard.credentials.append(self.headers.get("X-ST-Local"))
                 if self.path != "/api/device-dashboard":
                     return self.reply(404, {"error": "Not found"})
                 # Only reads after a command lag behind it, as a slow WiZ report would.
@@ -63,6 +66,7 @@ class FakeDashboard:
                 self.reply(200, snapshot)
 
             def do_POST(self):
+                dashboard.credentials.append(self.headers.get("X-ST-Local"))
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 dashboard.posts.append((body, self.headers.get("X-ST-Device-Control"), self.headers.get("Content-Type")))
                 if dashboard.refuse:
@@ -88,8 +92,27 @@ class FakeDashboard:
 class Adapter(unittest.TestCase):
     def setUp(self):
         self.dashboard = FakeDashboard(self)
-        self.env = {"STAPP_DEVICE_DASHBOARD_URL": self.dashboard.url}
+        # Never the real ~/.config: a test must not read the host's credentials.
+        self.config = tempfile.TemporaryDirectory()
+        self.addCleanup(self.config.cleanup)
+        self.env = {"STAPP_DEVICE_DASHBOARD_URL": self.dashboard.url, "XDG_CONFIG_HOME": self.config.name}
         self.sleeps = []
+
+    def credential(self, port):
+        folder = Path(self.config.name, "sm-manager", "v2")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "assistant.json").write_text(json.dumps({"port": port, "token": "k" * 48}))
+
+    def test_the_assistant_credential_goes_with_every_request(self):
+        self.credential(self.dashboard.server.server_port)
+        self.handle({"on": True, "bulb": TOP})
+        self.assertTrue(self.dashboard.credentials)
+        self.assertEqual({"k" * 48}, set(self.dashboard.credentials))
+
+    def test_a_credential_for_another_port_is_not_sent(self):
+        self.credential(self.dashboard.server.server_port + 1)
+        self.handle({})
+        self.assertEqual([None], self.dashboard.credentials)
 
     def handle(self, message):
         return lamp.handle(message, env=self.env, sleep=self.sleeps.append)
