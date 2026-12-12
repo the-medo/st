@@ -22,6 +22,8 @@ android {
 }
 
 dependencies {
+    implementation("androidx.activity:activity:1.10.1")
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.work:work-runtime:2.10.3")
     implementation("com.google.firebase:firebase-messaging:26.0.2")
     testImplementation("org.json:json:20250517")

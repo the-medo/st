@@ -35,7 +35,7 @@ class ConsoleAssetsTests(unittest.TestCase):
                 response = connection.getresponse()
                 policy = response.getheader("Content-Security-Policy")
                 if response.status == 200:
-                    self.assertIn("frame-src 'self' https://books.example:9443", policy.split("; "))
+                    self.assertNotIn("books.example", policy)
                     self.assertIn("frame-ancestors 'none'", policy)
                     self.assertNotIn("other.example", policy)
                 else:

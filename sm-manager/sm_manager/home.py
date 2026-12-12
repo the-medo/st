@@ -22,7 +22,7 @@ def external_url(value):
 
 
 def audiobookshelf_link(links):
-    """Only a concrete HTTPS host may become a frame-src in the console."""
+    """Find the configured HTTPS server for the home tile and Books gateway."""
     for link in links if isinstance(links, list) else []:
         if not isinstance(link, dict) or str(link.get("name", "")).strip().lower() != "audiobookshelf":
             continue

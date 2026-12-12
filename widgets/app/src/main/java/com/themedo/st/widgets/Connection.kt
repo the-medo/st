@@ -40,6 +40,7 @@ data class Connection(val api: String, val web: String) {
             if (readTimeoutMs != null) http.readTimeout = readTimeoutMs
             if (token != null) http.setRequestProperty("X-SM-Token", token)
             if (body != null) {
+                if (path.startsWith(BOOKS)) http.setRequestProperty("X-ST-Books", "1")
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)
                 if (path == "/api/device-dashboard") http.setRequestProperty("X-ST-Device-Control", "1")
                 http.requestMethod = "POST"

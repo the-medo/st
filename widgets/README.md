@@ -1,6 +1,6 @@
 # S.T. Widgets
 
-Upcoming, Agenda, Upcoming tasks, Agents, Agent usage, Gallery, Floor lamp, Add note, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
+Books, Upcoming, Agenda, Upcoming tasks, Agents, Agent usage, Gallery, Floor lamp, Add note, Talk to S.T. and Mobile mode for Android 12 and later. The companion appears in the home-screen widget picker. The existing Chrome installation handles planner editors and conversations.
 
 ## Install
 
@@ -26,6 +26,14 @@ The list widgets remember their last data on the phone and refresh about every 3
 Conversation links from widgets and new phone notifications reopen the conversation with its message composer, including after its previous terminal has ended. Older saved-history links offer **Continue conversation**. Archived or unavailable conversations stay in their history view.
 
 To check link handling, long-press the **S.T. web app** icon, tap **App info → Open by default** and enable **Open supported links**. If **Add link** appears, select the console’s hostname. If App info shows Chrome, open the S.T. home page in Chrome and choose **Install app** from the menu. A plain home-screen shortcut opens in a browser tab.
+
+## Books
+
+Pair with the same S.T. instance as your other widgets. Open **S.T. Widgets → Open Books** or tap the **Books** widget. The Books web page also offers a headphone icon on Android. Books requires the [owner's Audiobookshelf connection](../sm-manager/PRODUCTION_V2.md#audiobookshelf).
+
+Tap a cover for streaming or download options. Download a book before going offline, then find it under **Downloads**. The first play after switching devices checks the saved time, including an intentional rewind. If the check fails, choose **Retry** or explicitly **Play offline** using the phone's copy. Pending progress retries when connected. When both devices have moved, the player asks which time to use. Check the phone before removing a download or clearing app data.
+
+The widget adapts to the available space. Resize it vertically for a larger cover, progress and saved time. Playback also works with Android's media controls and headphones. The system controls the lock-screen layout. Tap the player to open chapters, skip ten seconds, add bookmarks, change speed or set a sleep timer. The service streams original tracks or plays private downloads in the background.
 
 ## Mobile mode
 

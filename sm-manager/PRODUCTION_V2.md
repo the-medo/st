@@ -99,27 +99,19 @@ development previews.
 
 ## Audiobookshelf
 
-For installations with the [Audiobookshelf home link](README.md#audiobookshelf),
-allow the exact S.T. HTTPS origin to frame the player before enabling the page.
-Keep both services on their own private origins, preferably under the same site
-so the browser can send the existing session cookie. Include a nonstandard port
-in the origin when applicable. S.T. adds only the configured player origin to
-the console's `frame-src`.
+The v2 gateway takes `booksUrl` from the existing HTTPS home link named
+`Audiobookshelf` when generating its profile. Regenerate the v2 profile
+after adding the link or upgrading an installation that already has it.
+A root link uses the server's `/audiobookshelf` base. An explicit path
+is used as configured. Keep the existing private proxy and trusted sign-in
+restricted to the S.T. host. The server must allow the gateway to sign in
+at `auth/trusted-proxy` as the owner of the listening history.
 
-If Audiobookshelf sends `Content-Security-Policy: frame-ancestors 'self'`, add
-the following line **inside the existing Audiobookshelf reverse_proxy block**
-in the private Caddyfile, substituting the console's real origin. The exact
-match leaves any other policy intact.
-
-```caddyfile
-header_down Content-Security-Policy "^frame-ancestors 'self'$" "frame-ancestors 'self' https://st.example.com"
-```
-
-Keep the other routes, authentication, cookies and WebSocket origin checks
-intact. Validate and gracefully reload the proxy. Check the final HTML response
-after redirects, then verify the library in S.T. and the original phone server
-address. For rollback, remove just this header rule and reload the proxy.
-Keep any worktree preview permission isolated from the live proxy.
+Check the Books page from Home using the configured owner identity. The
+gateway only accepts the owner session or the owner's Tailscale identity
+and keeps the upstream access token in memory. Guest sessions have no
+access to this library through S.T. Range requests, images, bookmarks
+and progress use the same private gateway. No frame policy change is needed.
 
 ## Verification and rollback
 

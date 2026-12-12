@@ -618,7 +618,6 @@ body {
     display: flex;
     flex-direction: column;
   }
-  .st-books-section iframe,
   .st-planner {
     display: block;
     width: 100%;

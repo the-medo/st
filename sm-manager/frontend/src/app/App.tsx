@@ -87,7 +87,7 @@ export function App() {
       : monitor.data.stale
         ? "Stale"
         : "Connected";
-  const title = tokenActivity ? "Token activity" : agents
+  const title = books ? "Books" : tokenActivity ? "Token activity" : agents
     ? agentsTitle
     : notes
       ? "Notes"

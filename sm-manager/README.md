@@ -40,7 +40,6 @@ inserting a shortcut letter into a draft. Reduced-motion preferences apply.
 | C | Calendar | F | Faceplate |
 | R | Prusa Connect (new tab) | Q | Air quality |
 | W | Toggle Workmode | L | Artifacts |
-| K | Audiobookshelf | | |
 
 Only currently available sidebar items have active shortcuts. Workmode hides
 device shortcuts, and navigation retains the current Workmode setting and the
@@ -189,22 +188,21 @@ open in a new tab. No external icons, fonts or service-status checks are loaded.
 
 ## Audiobookshelf
 
-Open **Audiobookshelf** from the sidebar, the Home media diagram, or **More**
-on a phone. The page at `/audiobookshelf` loads the existing web player on
-first visit. Start a book and switch to another S.T. page in the same tab to
-keep listening. Return to the page for playback controls. Reloading the
-player or closing the tab ends playback there.
+Use **Home → Media server → Audiobookshelf** to open Books. The React
+console routes the existing Audiobookshelf tile to `/audiobookshelf`.
+The original site is available from the external link in the header.
+Search the library, browse by author or series, and select a cover to
+start a book or jump straight to a chapter. The player stays at the bottom
+of the window as you navigate. Expand it for timers, bookmarks and speed.
 
-Keep the native phone app connected to its current Audiobookshelf server.
-Use the same Audiobookshelf account on both devices to share listening progress.
-The web player handles its own sign-in, library, streaming and synchronization.
-S.T. stores no Audiobookshelf credentials or playback state.
+The player rechecks Audiobookshelf on resume and saves on pause, seek and
+during playback. A pending browser save is kept locally until acknowledged.
+If both positions changed, choose where to resume. A missing connection
+stops browser resume. For downloadable books, open Books in S.T. Widgets.
 
-The React console uses the first valid HTTPS `home_links` entry named
-`Audiobookshelf` (case insensitive). Any category works. The legacy dashboard
-still opens the original link. Before rollout, [allow the S.T. origin in the
-Audiobookshelf proxy](PRODUCTION_V2.md#audiobookshelf). If a browser blocks
-the embedded player, **Open in new tab** takes you to the configured site.
+Use the same [Audiobookshelf home link](PRODUCTION_V2.md#audiobookshelf)
+and owner account for the web and Android players. Run `bun test services/web-gateway/books.test.ts`
+and `bun tests/v2-browser.ts` after building to exercise synchronization on test data.
 
 ## What it does
 

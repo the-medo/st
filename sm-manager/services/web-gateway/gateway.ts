@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { deviceDashboardRequest } from "./home-assistant";
+import { booksApi } from "./books";
 import { widgetRequest } from "./widgets";
 import { isAllowedLogin, ownerAuth, type OwnerAuthConfig } from "./owner-auth";
 import { authorizedLocal, validateLocalAuth, type LocalAuth } from "./local-auth";
@@ -12,6 +13,7 @@ export type GatewayConfig = {
   ovisOrigin: string;
   stappOrigin?: string;
   stappToken?: string;
+  booksUrl?: string;
   ownerLogin?: string;
   allowedLogins?: string[];
   ownerAuth?: OwnerAuthConfig;
@@ -71,6 +73,7 @@ export function createGateway(config: GatewayConfig) {
   const publicHosts = new Map(
     [publicUrl, ...(auth ? [auth.origin] : [])].map((url) => [url.host, url]),
   );
+  const books = booksApi(config.booksUrl);
   const recentHistory = new RecentHistory(config.recentHistoryPath);
   const server = Bun.serve<Bridge>({
     hostname: "127.0.0.1",
@@ -152,6 +155,14 @@ export function createGateway(config: GatewayConfig) {
       const denial =
         !artifactPreview && !local && auth?.check(request);
       if (denial) return denial;
+      if (url.pathname.startsWith("/api/books/")) {
+        // The NAS proxy signs in as one person. Never share that account with guest sessions.
+        const owner = !local && (auth && publicHost === publicUrl
+          ? auth.isOwner(request)
+          : isAllowedLogin(request.headers.get("tailscale-user-login"), config.ownerLogin));
+        if (!owner) return new Response("Owner required", { status: 403 });
+        return books(request);
+      }
       if (url.pathname.startsWith("/api/widgets/") || url.pathname === "/api/task-date") return widgetRequest(request, config);
       if (/^\/ovis(?:\/|$)/.test(url.pathname))
         return new Response("Not found", { status: 404 });

@@ -35,7 +35,7 @@ class HomeTests(unittest.TestCase):
         self.assertEqual(ui["services"][1]["url"], "https://other.example/")
         self.assertEqual(Links(service_cards(config)).links[0]["href"], url)
 
-    def test_frame_destination_requires_a_named_https_origin(self):
+    def test_books_destination_requires_a_named_https_origin(self):
         for url in ["https://*.example", "https://books.example;script-src", "https://books.example,",
                     "https://user:secret@books.example", "https://books.example:bad", "http://books.example"]:
             ui = ui_config({"home_links": [{"name": "Audiobookshelf", "url": url}]})
