@@ -166,6 +166,43 @@ async fn snapshot(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>, Htt
     auth(&a, &h)?;
     Ok(Json(display_snapshot(&a).await.map_err(err)?))
 }
+// The collector's clock and deduplication state stay outside the static web root.
+// Never pass its internal event history or door readings through to the panel.
+async fn household(State(a): State<App>, h: HeaderMap) -> Result<Response, HttpError> {
+    auth(&a, &h)?;
+    let reading = tokio::fs::read(a.data.join("household.json"))
+        .await
+        .ok()
+        .filter(|data| data.len() <= 8192)
+        .and_then(|data| serde_json::from_slice::<Value>(&data).ok())
+        .filter(|value| {
+            value["sampledAt"]
+                .as_u64()
+                .is_some_and(|at| (epoch_ms() / 1000).abs_diff(at) <= 45)
+        })
+        .and_then(|mut value| {
+            value.as_object_mut()?.retain(|key, _| {
+                matches!(key.as_str(), "sampledAt" | "signals" | "trip" | "notices")
+            });
+            value["signals"].as_object_mut()?.retain(|key, _| {
+                matches!(
+                    key.as_str(),
+                    "washer"
+                        | "printer"
+                        | "purifier"
+                        | "agents"
+                        | "lights"
+                        | "game"
+                        | "movie"
+                        | "parcel"
+                        | "rain"
+                        | "openMeteo"
+                )
+            });
+            Some(value)
+        });
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(reading)).into_response())
+}
 async fn gallery_next(
     State(a): State<App>,
     h: HeaderMap,
@@ -850,6 +887,7 @@ async fn main() -> Result<()> {
             get(|| async { Json(json!({"status":"ok"})) }),
         )
         .route("/api/display", get(snapshot).post(view))
+        .route("/api/household", get(household))
         .route("/api/records/{id}", post(edit_record))
         .route("/api/planner", get(planner_read).post(planner_write))
         .route("/api/events", get(updates))

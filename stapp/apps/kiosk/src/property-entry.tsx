@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { readHousehold, type Household } from "./household";
 import { PropertyHouse } from "./PropertyHouse";
 import { defaultHouse, roomById, type HouseSettings, type Job } from "./scenes/house/plan";
 import { emptyMemory, readDeliveries, type Delivery, propertyProtocol, lightingMode, readJob, readObjects } from "./propertyProtocol";
@@ -17,6 +18,8 @@ function Property() {
   const [job, setJob] = useState<Job | null>(null);
   const [listening, setListening] = useState(false);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [household, setHousehold] = useState<Household>();
+  const [showHousehold, setShowHousehold] = useState(false);
   const [objects, setObjects] = useState(emptyMemory);
   useEffect(() => {
     function configure(event: MessageEvent) {
@@ -29,6 +32,9 @@ function Property() {
       setSettings(previous => previous.camera === camera && previous.lighting === selection.lighting
         ? previous : {camera, lighting: selection.lighting});
       setListening(event.data.listening === true);
+      const home = readHousehold(event.data.household);
+      setHousehold(old => JSON.stringify(old) === JSON.stringify(home) ? old : home);
+      setShowHousehold(event.data.showHousehold === true);
       const orders = readDeliveries(event.data.deliveries);
       setDeliveries(old => JSON.stringify(old) === JSON.stringify(orders) ? old : orders);
       const next = readJob(event.data.job);
@@ -44,7 +50,7 @@ function Property() {
     <section className="stage" aria-label="S.T.’s house" onClick={event => {
       if (event.target instanceof Element && event.target.closest(".scene")) send("controls");
     }}>
-      <PropertyHouse listening={listening} deliveries={deliveries} settings={settings} job={job} objects={objects} startOnMap={location.hash === "#map"}
+      <PropertyHouse household={household} onHousehold={showHousehold ? () => send("household") : undefined} listening={listening} deliveries={deliveries} settings={settings} job={job} objects={objects} startOnMap={location.hash === "#map"}
         onChange={patch => {
           if (embedded) {
             if (patch.camera !== undefined) send("camera", patch.camera);

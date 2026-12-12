@@ -116,6 +116,21 @@ class Daemon(unittest.TestCase):
         with urllib.request.urlopen(request, timeout=3) as response:
             return response.read(), response.headers
 
+    def test_household_requires_auth_and_fresh_data(self):
+        with self.assertRaises(urllib.error.HTTPError) as failed:
+            self.http("/api/household")
+        self.assertEqual(failed.exception.code, 401)
+        path = self.data / "household.json"
+        for invalid in ("", "{}", '{"sampledAt":1}', "x"*9000):
+            path.write_text(invalid)
+            self.assertIsNone(json.loads(self.http("/api/household", "test-panel")[0]))
+        value = {"sampledAt": int(time.time()), "signals": {"washer": "busy"}}
+        path.write_text(json.dumps({**value, "lastVisit":{}, "laundryAt":1,
+                                   "signals":{**value["signals"], "closed": True, "washEnd":1}}))
+        body, headers = self.http("/api/household", "test-panel")
+        self.assertEqual(json.loads(body), value)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+
     def test_attention_stream_bypasses_slow_planner(self):
         self.stop()
         # The planner accepts connections but never produces its first calendar response.

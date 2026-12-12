@@ -243,3 +243,10 @@ dialog::backdrop { background: #08090ab8; backdrop-filter: blur(6px); }
 .replay-position { display: grid; flex: 1; min-width: 46px; gap: 3px; font-size: 11px; }
 .replay-position input { width: 100%; margin: 0; height: 22px; accent-color: #e8ba79; }
 .replay-controls output { font: 12px var(--numerals); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.household-launch {
+  position:absolute; z-index:1; top:12px; right:12px; display:flex; align-items:center; gap:7px;
+  min-height:44px; padding:0 13px; border:1px solid #fff3; border-radius:12px;
+  background:#19201ee6; color:#faf6ea; font:600 14px "DM Sans",sans-serif;
+}
+.household-launch[data-live=true] svg {color:#92efbe}

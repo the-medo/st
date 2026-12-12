@@ -14,6 +14,8 @@ import {
 
 import { emptyMemory, type Delivery, type ObjectMemory } from "../../propertyProtocol";
 
+import type { Household, Visit } from "../../household";
+
 type Gait = "walking" | "running";
 type Pose = Point & { room: RoomId; yaw: number };
 export type Handling = { item: string; action: "take" | "use" | "return" };
@@ -574,14 +576,53 @@ function deliveryTrip(plan: Plan, routine: (t:number) => Sample, order: Delivery
   });
 }
 
-export function createHouseWorld(memory: ObjectMemory = emptyMemory, source = property, deliveries: Delivery[] = []) {
+// A visit is a bounded detour. Its two endpoints are samples of the same
+// ordinary clock, so following from another panel or reopening needs no history.
+function householdVisit(plan: Plan, routine: (epoch: number) => Sample, trip: Visit, active: boolean) {
+  const { start, end, kind } = trip;
+  const destination: Record<Visit["kind"], [Pose, DroidActivity, string]> = {
+    agents: [at(desk), "working", "Working with the agents"],
+    movie: [at(reading), "sitting", "Watching a film"],
+    game: [at(reading), "sitting", "Playing a game"],
+    washer: [{room: "kitchen", x: -.31, z: -.48, yaw: -2.11}, "using", "Checking the laundry"],
+    printer: [{room: "workroom", x: -.64, z: .58, yaw: -1.02}, "using", "Watching the print"],
+    purifier: [{room: "greenhouse", x: 0, z: .78, yaw: 2.92}, "using", "Checking the air"],
+    parcel: [{...waiting, yaw: 1.10}, "using", "Checking the new parcel"],
+  };
+  const [pose, activity, label] = destination[kind];
+  if (!plan.roomById[pose.room]) return routine;
+  const first = routine(start);
+  const depart = start + (first.handling && first.handling.action !== "use" ? first.duration - first.seconds : 0);
+  const origin = routine(depart);
+  const last = routine(end);
+  const join = last.handling && last.handling.action !== "use" ? end - last.seconds - .01 : end;
+  const target = routine(join);
+  const walk = writer(plan, origin, origin.heldItem);
+  leaveForRoutine(plan, walk, origin.heldItem, pose);
+  const back = writer(plan, pose);
+  leaveForRoutine(plan, back, undefined, target);
+  const dwell = join - depart - walk.time - back.time;
+  if (dwell < 1) return routine;
+  walk.hold(activity, dwell, active ? label : "Wrapping up");
+  leaveForRoutine(plan, walk, undefined, target);
+  const track = walk.finish();
+  return (epoch: number): Sample => {
+    if (epoch < depart || epoch >= join) return routine(epoch);
+    return {...sampleTrack(track, epoch - depart), cropSize: origin.cropSize,
+      harvestOnDish: origin.harvestOnDish, carryingHarvest: false};
+  };
+}
+
+export function createHouseWorld(memory: ObjectMemory = emptyMemory, source = property, deliveries: Delivery[] = [], household?: Household) {
   const plan = applyObjectMemory(source, memory);
   const routine = createLife(plan);
+  const signal = household?.trip && household.signals[household.trip.kind];
+  const visit = household?.trip && householdVisit(plan, routine.sample, household.trip, signal === true || signal === "busy");
   let current: Delivery | undefined, previousJob: Job | null | undefined;
   let trip: ReturnType<typeof deliveryTrip>;
   function sample(epoch:number, job?: Job | null) {
     const order = plan.roomById[yard] && deliveries.find(d => epoch >= d.startedAt && epoch < d.clearAt);
-    if (!order) return routine.sample(epoch, job);
+    if (!order) return !job && visit ? visit(epoch) : routine.sample(epoch, job);
     if (order !== current || job !== previousJob) {
       current = order;
       previousJob = job;
@@ -589,7 +630,7 @@ export function createHouseWorld(memory: ObjectMemory = emptyMemory, source = pr
     }
     return trip(epoch);
   }
-  return { plan, life: {cycleSeconds:routine.cycleSeconds, sample}, deliveries };
+  return { plan, life: {cycleSeconds:routine.cycleSeconds, sample}, deliveries, household };
 }
 export type HouseWorld = ReturnType<typeof createHouseWorld>;
 export const defaultWorld = createHouseWorld();

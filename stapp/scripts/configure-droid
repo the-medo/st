@@ -41,6 +41,22 @@ temp.chmod(0o600)
 temp.replace(path)
 units = Path.home() / ".config/systemd/user"
 unit = "st-droid-builder.service"
+household = "st-droid-household.service"
+(units / household).write_text(f"""[Unit]
+Description=S.T. household activity for the droid
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 "{installed}/household.py"
+Environment=PATH={Path.home()}/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=STAPP_DATA={env["STAPP_DATA"]}
+UMask=0077
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+""")
 (units / unit).write_text(f"""[Unit]
 Description=S.T. virtual property builder
 After=network.target
@@ -71,3 +87,5 @@ else:
             check=True,
         )
     subprocess.run(["systemctl", "--user", "enable", "--now", unit], check=True)
+    subprocess.run(["systemctl", "--user", "enable", household], check=True)
+    subprocess.run(["systemctl", "--user", "restart", household], check=True)

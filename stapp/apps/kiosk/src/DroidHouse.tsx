@@ -1,3 +1,5 @@
+import { useHousehold } from "./HouseholdPanel";
+import type { Household } from "./household";
 import type { Playback } from "./HouseReplay";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -13,6 +15,8 @@ type Props = {
   draft?: string | null;
   onControls?: () => void;
   playback?: Playback;
+  household?: Household;
+  onHousehold?: () => void;
 };
 
 type World = { revision: string | null; job: PropertyJob | null; objects: ObjectMemory; deliveries?: Delivery[] };
@@ -30,7 +34,7 @@ function cachedWorld(): World {
   return { revision: revisionId(revision) ? revision : null, job: null, objects: emptyMemory };
 }
 
-export function DroidHouse({ listening = false, settings, onChange, onControls, draft, playback, startOnMap = false }: Props) {
+export function DroidHouse({ household, onHousehold, listening = false, settings, onChange, onControls, draft, playback, startOnMap = false }: Props) {
   const iframe = useRef<HTMLIFrameElement>(null);
   const [world, setWorld] = useState(cachedWorld);
   const [unavailable, setUnavailable] = useState(false);
@@ -92,8 +96,10 @@ export function DroidHouse({ listening = false, settings, onChange, onControls, 
     if (clock.current) iframe.current?.contentWindow?.postMessage({
       protocol:propertyProtocol, type:"clock", epoch:clock.current.epoch, playing:clock.current.playing,
     }, "*");
-    iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job, objects, listening, deliveries: draft == null && !replaying ? world.deliveries : []}, "*");
-  }, [settings.camera, settings.lighting, job, objects, listening, world.deliveries, draft, replaying]);
+    iframe.current?.contentWindow?.postMessage({protocol: propertyProtocol, type: "context", settings, job, objects, listening,
+      ...(draft == null && !replaying && onHousehold ? {household, showHousehold: true} : {}),
+      deliveries: draft == null && !replaying ? world.deliveries : []}, "*");
+  }, [household, onHousehold, settings.camera, settings.lighting, job, objects, listening, world.deliveries, draft, replaying]);
   useEffect(() => {
     if (playback) sync();
   }, [playback?.epoch, playback?.playing, sync]);
@@ -103,6 +109,7 @@ export function DroidHouse({ listening = false, settings, onChange, onControls, 
       const message = event.data;
       if (!message || message.protocol !== propertyProtocol) return;
       if (message.type === "ready") sync();
+      if (message.type === "household" && draft == null && !replaying) onHousehold?.();
       if (message.type === "controls") onControls?.();
       if (message.type === "camera" && cameraId(message.value)) onChange({camera: message.value});
       if (message.type === "lighting" && lightingMode(message.value)) onChange({lighting: message.value});
@@ -125,6 +132,7 @@ export function DroidHouse({ listening = false, settings, onChange, onControls, 
 export function HousePreview() {
   const [settings, setSettings] = useState(defaultHouse);
   const draft = new URLSearchParams(location.search).get("draft");
+  const household = useHousehold(draft === null);
   const [listening, setListening] = useState(false);
   useEffect(() => {
     if (draft) return;
@@ -142,7 +150,8 @@ export function HousePreview() {
   }, [draft]);
   return <main className="shell" data-theme="bluehour"><div className="console scene-layout">
     <section className="stage" aria-label="S.T.’s house">
-      <DroidHouse listening={listening} settings={settings} onChange={patch => setSettings(previous => ({...previous, ...patch}))}
+      {!draft && !listening && household.panel}
+      <DroidHouse household={household.world} onHousehold={household.show} listening={listening} settings={settings} onChange={patch => setSettings(previous => ({...previous, ...patch}))}
         startOnMap draft={draft} />
     </section>
   </div></main>;

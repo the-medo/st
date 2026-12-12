@@ -35,7 +35,7 @@ class Panel(SimpleHTTPRequestHandler):
         if not self.allowed():
             self.send_error(403)
             return
-        if self.path.startswith("/api/"):
+        if self.path.startswith(("/api/", "/droid-world/")):
             self.proxy()
         else:
             super().do_GET()
@@ -56,12 +56,14 @@ class Panel(SimpleHTTPRequestHandler):
             self.path
             not in (
                 "/api/display",
+                "/api/household",
                 "/api/events",
                 "/api/events?attention=true",
                 "/api/faceplate-power",
                 "/api/planner",
             )
             and not self.path.startswith("/api/asset/")
+            and not re.fullmatch(r"/droid-world/(?:state\.json|releases/[A-Za-z0-9_-]{1,128}/index\.html)", self.path)
             and not (self.command == "POST" and self.record_path())
         ):
             self.send_error(404)

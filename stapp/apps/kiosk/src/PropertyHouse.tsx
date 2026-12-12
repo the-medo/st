@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Map as MapIcon } from "lucide-react";
+import type { Household } from "./household";
+import { Radio, Map as MapIcon } from "lucide-react";
 import { HouseMap } from "./HouseMap";
 import {emptyMemory,type ObjectMemory,type Delivery} from "./propertyProtocol";
 import { activityLabel, lightsOff, roomById, type HouseSettings, type Job } from "./scenes/house/plan";
@@ -11,12 +12,14 @@ type Props = {
   onChange: (patch: Partial<HouseSettings>) => void;
   startOnMap?: boolean;
   job: Job | null;
+  household?: Household;
+  onHousehold?: () => void;
   objects?:ObjectMemory; listening?:boolean; deliveries?: Delivery[];
 };
 
 
-export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, listening=false, deliveries, startOnMap = false }: Props) {
-  const world = useMemo(()=>createHouseWorld(objects, undefined, deliveries),[objects, deliveries]);
+export function PropertyHouse({ household, onHousehold, settings, onChange, job, objects=emptyMemory, listening=false, deliveries, startOnMap = false }: Props) {
+  const world = useMemo(()=>createHouseWorld(objects, undefined, deliveries, household),[objects, deliveries, household]);
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Awaited<ReturnType<typeof createHouse>> | null>(null);
   const [mapOpen, setMapOpen] = useState(startOnMap);
@@ -116,6 +119,11 @@ export function PropertyHouse({ settings, onChange, job, objects=emptyMemory, li
       </div>
       {order && !listening && <output className="delivery-countdown" aria-live="off">{order.name} · {epoch < order.arrivesAt
         ? "Van in " + Math.ceil(order.arrivesAt - epoch) + "s" : epoch < order.unloadedAt ? "Van at the door" : "Delivered"}</output>}
+      {onHousehold && !attending && !showMap && <button
+        className="household-launch" data-live={!!household} aria-haspopup="dialog"
+        aria-label="Around the house" onClick={onHousehold}>
+        <Radio size={18}/>{household ? "Live" : "Household"}
+      </button>}
       {!listening && <button
         className="house-map-launch"
         aria-label="Open house map"
